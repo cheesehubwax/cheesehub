@@ -64,3 +64,47 @@ export async function saveHistory(account: string, mode: PrivacyMode, rows: Chai
     } catch { resolve(); }
   });
 }
+/**
+ * Account-blind room-stream ciphertext (public CRYPT2 copies to eosio.null) so a reload shows room history
+ * before the next stream read lands. Stores no keys, decrypted text or room membership; bounded and final-only.
+ */
+export const ROOM_STREAM_CACHE_MAX = 3000;
+export interface RoomStreamSnapshot { version: 1; mode: PrivacyMode; rows: ChainMemo[] }
+export function validateRoomStream(value: unknown, mode: PrivacyMode): ChainMemo[] | null {
+  const s = value as Partial<RoomStreamSnapshot> | null;
+  if (!s || s.version !== 1 || s.mode !== mode || !Array.isArray(s.rows)) return null;
+  const rows: ChainMemo[] = [];
+  for (const r of s.rows) {
+    if (!r || typeof r.txId !== 'string' || typeof r.from !== 'string' || r.to !== 'eosio.null' ||
+        typeof r.memo !== 'string' || !r.memo.startsWith('CRYPT2:') || typeof r.quantity !== 'string' ||
+        !Number.isFinite(r.time) || r.time > Date.now()) continue;
+    rows.push({ txId: r.txId, time: r.time, from: r.from, to: r.to, memo: r.memo, quantity: r.quantity });
+  }
+  return mergeMemos([], rows).slice(0, ROOM_STREAM_CACHE_MAX);
+}
+const roomKey = (mode: PrivacyMode) => `room-stream:${mode}`;
+export async function loadRoomStream(mode: PrivacyMode): Promise<ChainMemo[]> {
+  const db = await open();
+  if (!db) return [];
+  return new Promise(resolve => {
+    try {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(roomKey(mode));
+      req.onsuccess = () => resolve(validateRoomStream(req.result, mode) ?? []);
+      req.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
+export async function saveRoomStream(mode: PrivacyMode, rows: ChainMemo[]): Promise<void> {
+  const finalBefore = Date.now() - FINAL_AGE_MS;
+  const kept = validateRoomStream({ version: 1, mode, rows: rows.filter(r => r.time <= finalBefore) }, mode) ?? [];
+  const db = await open();
+  if (!db) return;
+  await new Promise<void>(resolve => {
+    try {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).put({ version: 1, mode, rows: kept }, roomKey(mode));
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => resolve();
+    } catch { resolve(); }
+  });
+}

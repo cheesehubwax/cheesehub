@@ -4,7 +4,7 @@ import { explorerTx } from '@/lib/explorer';
 // CHEESECrypt — encrypted on-chain messages paid in CHEESE.
 // Intentionally not linked from the header or menus: reachable at /crypt only.
 import { deliveryState } from '@/lib/cryptDelivery';
-import { loadHistory, saveHistory } from '@/lib/cryptHistoryCache';
+import { loadHistory, loadRoomStream, saveHistory, saveRoomStream } from '@/lib/cryptHistoryCache';
 import { fetchMessageDelta } from '@/lib/cheeseCrypt';
 import { useCryptLib } from '@/hooks/useCryptLib';
 import { loadVerified, setVerified, verifyState } from '@/lib/cryptSafety';
@@ -754,16 +754,28 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const roomKeyOffs = useMemo(() => collectRoomKeyOffs(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
   const roomKeysNow = useMemo(() => currentRoomKeys(roomKeyList, roomKeyOffs), [roomKeyList, roomKeyOffs]);
   // Account-blind: reads the same crypt.cheese stream every user reads, only while I hold a room key.
+  // Maximum privacy keeps nothing on disk; otherwise the last-good ciphertext shows instantly after reload.
+  const persistRoomStream = privacyMode !== 'maximum';
+  const { data: roomStreamCache } = useQuery({
+    queryKey: ['crypt-room-stream-cache', privacyMode], enabled: !!key && persistRoomStream,
+    queryFn: () => loadRoomStream(privacyMode), staleTime: Infinity,
+  });
   const { data: roomStream } = useQuery({
     queryKey: ['crypt-room-stream', account], enabled: !!key && roomKeyList.length > 0, queryFn: () => fetchRoomStream(),
-    staleTime: 10_000, refetchInterval: () => (document.visibilityState === 'visible' ? LIVE_POLL_MS : false), retry: false,
+    staleTime: 10_000, refetchInterval: () => (document.visibilityState === 'visible' ? LIVE_POLL_MS : false),
+    // Reads are idempotent; back off across slow history nodes instead of waiting for the next poll.
+    retry: 4, retryDelay: attempt => Math.min(1500 * 2 ** attempt, 15_000),
   });
+  useEffect(() => {
+    if (!persistRoomStream || !roomStream?.length) return;
+    void saveRoomStream(privacyMode, mergeMemos(roomStreamCache ?? [], roomStream));
+  }, [persistRoomStream, privacyMode, roomStream, roomStreamCache]);
   const roomEntries = useMemo(() => {
     if (!roomKeyList.length) return [];
     const own = visibleAll.filter(m => m.to === ROOM_STREAM_TO);
-    const rows = mergeMemos(own, (roomStream ?? []).filter(m => !blocked.includes(m.from)));
+    const rows = mergeMemos(own, mergeMemos(persistRoomStream ? roomStreamCache ?? [] : [], roomStream ?? []).filter(m => !blocked.includes(m.from)));
     return decodeRoomStream(rows, roomKeyList, invites, account);
-  }, [roomKeyList, visibleAll, roomStream, blocked, invites, account]);
+  }, [roomKeyList, visibleAll, roomStream, roomStreamCache, persistRoomStream, blocked, invites, account]);
   useEffect(() => {
     // Owners and members can both have admissions outside the fast first page.
     // Finish each read before increasing depth; failures must not skip recovery pages.
