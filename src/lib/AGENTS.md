@@ -1,5 +1,7 @@
 # Connection rules
 
+- Crypt reaction replacement/removal uses one encrypted R2 set/clear through existing send paths, with legacy R1 decoding and the target message's inclusive edit window enforced during replay; one control avoids partial replacement and duplicate broadcasts.
+
 - Room-stream sender subkeys are reused only within one decode call, never persisted; this reduces repeated hashing without retaining secrets across locks or key/roster changes.
 
 - Crypt device stores use cryptStorage with tab-local failed-write overlays and visible persistence warnings; recovery clears only allowlisted reconstructible lookups, never keys, contacts, decisions, receipts or authenticated controls. Instant secrets stay in sessionStorage and fail closed on failed persistence.

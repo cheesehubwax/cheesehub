@@ -1,6 +1,7 @@
 import { explorerTx } from '@/lib/explorer';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { MUTE_MINUTES, type MuteMinutes } from '@/lib/cryptInviteGroups';
 
@@ -112,11 +113,11 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       </div>
       </>}
       {!hidden && reactions && reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">
-        {reactions.map(r => <button key={r.emoji} type="button" disabled={!onReact} onClick={() => onReact?.(r.emoji)}
-          title={r.from.map(nameFor).join(', ')} aria-label={`${r.emoji} ${r.count}${r.mine ? ', including you' : ''}`} aria-pressed={r.mine}
-          className={cn('rounded-full border px-1.5 py-0.5 text-xs leading-none', r.mine ? 'border-cheese bg-cheese/20' : 'border-border bg-background/60', onReact && 'hover:bg-cheese/30')}>
+        {reactions.map(r => <Button key={r.emoji} type="button" variant="ghost" disabled={!onReact} onClick={() => onReact?.(r.emoji)}
+          title={`${r.from.map(nameFor).join(', ')}${r.mine && onReact ? ' · Remove your reaction' : ''}`} aria-label={`${r.emoji} ${r.count}${r.mine ? ', including you' : ''}`} aria-pressed={r.mine}
+          className={cn('h-auto rounded-full border px-1.5 py-0.5 text-xs leading-none', r.mine ? 'border-cheese bg-cheese/20' : 'border-border bg-background/60', onReact && 'hover:bg-cheese/30')}>
           {r.emoji} {r.count}
-        </button>)}
+        </Button>)}
       </div>}
       <p className="text-[10px] opacity-70 mt-1">
         {delivery && <span className={cn('mr-1 font-semibold', delivery === 'permanent' && 'text-cheese')} role="img"
@@ -132,8 +133,9 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
     </ContextMenuTrigger>
     <ContextMenuContent>
       {canReply && onReact && <div role="group" aria-label="React" className="flex gap-0.5 px-1 py-1">
-        {REACTION_EMOJIS.map(e => <ContextMenuItem key={e} aria-label={`React ${e}`} className="px-1.5 text-base" onSelect={() => onReact(e)}>{e}</ContextMenuItem>)}
+        {REACTION_EMOJIS.map(e => <ContextMenuItem key={e} aria-label={`${reactions?.some(r => r.emoji === e && r.mine) ? 'Remove' : 'React'} ${e}`} className={cn('px-1.5 text-base', reactions?.some(r => r.emoji === e && r.mine) && 'bg-cheese/20 text-cheese')} onSelect={() => onReact(e)}>{e}</ContextMenuItem>)}
       </div>}
+      {canReply && onReact && reactions?.some(r => r.mine) && <ContextMenuItem onSelect={() => { const mine = reactions.find(r => r.mine); if (mine) onReact(mine.emoji); }}>Remove reaction</ContextMenuItem>}
       {canReply && <ContextMenuItem onSelect={() => onReply(m)}>↩️ Reply</ContextMenuItem>}
       {editable && onEdit && !hidden && <ContextMenuItem onSelect={() => onEdit(m)}>✏️ Edit</ContextMenuItem>}
       {onCollapse && !m.collapsed && <ContextMenuItem onSelect={onCollapse}>🙈 Collapse message</ContextMenuItem>}

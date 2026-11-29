@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
-import { encryptMemo, generateKey, saveContact } from '@/lib/cheeseCrypt';
-import { encodeGroupText, loadInvites, saveDecision, saveInvites } from '@/lib/cryptInviteGroups';
+import { decryptMemo, encryptMemo, generateKey, saveContact } from '@/lib/cheeseCrypt';
+import { encodeReaction, parseReaction } from '@/lib/cryptReactions';
+import { encodeGroupText, loadInvites, parseCg2, saveDecision, saveInvites } from '@/lib/cryptInviteGroups';
 import { encodeReply } from '@/lib/cryptReply';
 import { saveReadMarks } from '@/lib/cryptUnread';
 import { Messenger } from '@/pages/CheeseCrypt';
@@ -15,7 +16,9 @@ import { loadRoomProfiles, saveRoomProfiles } from '@/lib/cryptRoomProfiles';
 const calls = vi.hoisted(() => ({ fetch: vi.fn(), transact: vi.fn() }));
 vi.mock('@/context/WaxContext', () => ({ useWax: vi.fn() }));
 vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ executeTransaction: calls.transact }) }));
-vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof import('@/lib/cheeseCrypt')>(), fetchMessages: calls.fetch,
+vi.mock('@/lib/cryptSponsor', async original => ({ ...await original<typeof import('@/lib/cryptSponsor')>(), fetchSponsorBudget: async () => null }));
+vi.mock('@/lib/cryptInstant', async original => ({ ...await original<typeof import('@/lib/cryptInstant')>(), fetchInstantStatus: async () => null }));
+vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof import('@/lib/cheeseCrypt')>(), CRYPT_ROUTER_ENABLED: true, fetchMessages: calls.fetch,
   fetchContractStream: async (_: string, cursor: number) => ({ rows: await calls.fetch(), cursor, complete: true }),
   fetchRoomMemos: async () => [], lookupPublishedKey: async () => null }));
 vi.mock('@/lib/cryptVault', async original => ({ ...await original<typeof import('@/lib/cryptVault')>(), recallVault: async () => null }));
@@ -42,12 +45,50 @@ beforeEach(async () => {
   saveDecision('alice', id, 'joined', 2);
   saveReadMarks('alice', { [`group:${id}`]: 1, bob: 1 });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); clearCryptLookupCache(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); clearCryptLookupCache(); });
 const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
   <Messenger account="alice" session={{ actor: 'alice', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'alice', permission: 'active' } } as unknown as Session} />
 </QueryClientProvider>);
 
 describe('authenticated public-room rendering', () => {
+  it('replaces and removes my reaction with one signed send each and reads the encrypted result back', async () => {
+    vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
+    const time = Date.now() - 60_000;
+    const rows = [{ ...memo('Reaction target', 0), time },
+      { ...memo('', 1), time: time + 1000, from: 'alice', to: 'bob',
+        memo: encryptMemo(encodeGroupText(id, encodeReaction({ add: true, author: 'bob', time, emoji: '👍' })), bob.publicKey, alice.secretKey) }];
+    calls.fetch.mockImplementation(async () => [...rows]);
+    // Keep sponsor lookups local to this test; the paid router shape stays unchanged.
+    calls.transact.mockImplementation(async (actions: Array<{ name: string; data: { to?: string; memo?: string; copies?: Array<{ to: string; memo: string }> } }>) => {
+      const send = actions.find(a => a.name === 'sendmsg' || a.name === 'sendfree');
+      const copies = send?.data.copies ?? actions.filter(a => a.name === 'transfer' && a.data.to === 'bob').map(a => ({ to: a.data.to, memo: a.data.memo }));
+      expect(copies).toHaveLength(1);
+      const encrypted = copies.find(r => r.to === 'bob')?.memo;
+      if (!encrypted) throw new Error('Missing single encrypted reaction delivery');
+      const plain = decryptMemo(encrypted, alice.publicKey, bob.secretKey);
+      const control = parseCg2(plain);
+      expect(control?.kind === 'msg' ? parseReaction(control.text) : null).toMatchObject({ replace: true });
+      rows.push({ ...memo('', rows.length), from: 'alice', to: 'bob', time: Date.now(), memo: encrypted });
+      return { success: true, txId: `reaction-${rows.length}` };
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Public cheese room/ }));
+    await screen.findByRole('button', { name: '👍 1, including you' });
+    fireEvent.contextMenu(screen.getByText('Reaction target'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'React 😂' }));
+    await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
+    await expect(calls.transact.mock.results[0].value).resolves.toMatchObject({ success: true });
+    expect(rows).toHaveLength(3);
+    await screen.findByRole('button', { name: '😂 1, including you' }, { timeout: 8000 });
+    expect(screen.queryByRole('button', { name: '👍 1, including you' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '😂 1, including you' }));
+    await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '😂 1, including you' })).not.toBeInTheDocument(), { timeout: 8000 });
+    const last = rows[rows.length - 1];
+    const text = decryptMemo(last.memo, alice.publicKey, bob.secretKey);
+    const control = parseCg2(text);
+    expect(control?.kind === 'msg' ? parseReaction(control.text) : null).toMatchObject({ add: false, replace: true });
+  }, 25_000);
   it('opens an unlocked public room with full storage and recovers without losing draft, profiles or consent', async () => {
     localStorage.setItem('cheesecrypt-trust-snapshot-v1', 'old disposable lookup cache');
     const write = Storage.prototype.setItem;
