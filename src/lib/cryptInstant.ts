@@ -33,17 +33,34 @@ export interface InstantStatus {
   linked: boolean;
   /** Parent of the permission when it exists. */
   parent: string | null;
+  /** Keys on the account's owner/active permissions; a pasted Instant key must never be one of these. */
+  mainKeys?: string[];
+  /** Threshold of the `cheesecrypt` permission (null when unknown/absent). */
+  threshold?: number | null;
 }
 
 const storeKey = (account: string) => `cheesecrypt-instant:${account}`;
 const activityKey = (account: string) => `cheesecrypt-instant-active:${account}`;
 
-/** After this long with no typing, clicking, touching or scrolling, the browser key is dropped. */
+/** Default: after this long with no typing, clicking, touching or scrolling, the browser key is dropped. */
 export const INSTANT_IDLE_LIMIT_MS = 4 * 60 * 60 * 1000;
+/** Device-selectable idle limits (4h default, at most 24h). */
+export const INSTANT_IDLE_CHOICES = [4, 12, 24].map(h => h * 60 * 60 * 1000);
+const idleLimitKey = 'cheesecrypt-instant-idle-limit';
+
+/** The chosen idle limit; anything missing or not an allowed choice falls back to 4 hours. */
+export function getInstantIdleLimit(): number {
+  const v = Number(cryptStorage.getItem(idleLimitKey));
+  return INSTANT_IDLE_CHOICES.includes(v) ? v : INSTANT_IDLE_LIMIT_MS;
+}
+export function setInstantIdleLimit(ms: number) {
+  if (!INSTANT_IDLE_CHOICES.includes(ms)) throw new Error('Unsupported idle limit');
+  cryptStorage.setItem(idleLimitKey, String(ms));
+}
 
 /** True when the last activity is older than the idle limit (unknown activity counts as expired). */
-export const instantIdleExpired = (lastActive: number | null, now: number) =>
-  lastActive == null || !Number.isFinite(lastActive) || now - lastActive >= INSTANT_IDLE_LIMIT_MS;
+export const instantIdleExpired = (lastActive: number | null, now: number, limit = getInstantIdleLimit()) =>
+  lastActive == null || !Number.isFinite(lastActive) || now - lastActive >= limit;
 
 const ss = () => { try { return window.sessionStorage; } catch { return null; } };
 // A failed removal must still disable this tab's signer, even if stale bytes remain in storage.
@@ -109,6 +126,22 @@ export function generateInstantKey(account: string): InstantKey {
 
 const sameKey = (a: string, b: string) => { try { return PublicKey.from(a).equals(PublicKey.from(b)); } catch { return false; } };
 
+/**
+ * Reuses an existing restricted key instead of rotating it on chain. Accepted only when it derives to the
+ * sole key of a threshold-1 `cheesecrypt` permission linked to sendfree, and is not an owner/active key.
+ */
+export function importInstantKey(account: string, privateKeyText: string, status: InstantStatus | null): InstantKey {
+  let pk: PrivateKey;
+  try { pk = PrivateKey.from(privateKeyText.trim()); } catch { throw new Error('That is not a valid private key.'); }
+  const publicKey = pk.toPublic().toString();
+  if ((status?.mainKeys ?? []).some(k => sameKey(k, publicKey)))
+    throw new Error('That is your owner/active key. Never paste it here; use only the Instant Messaging key.');
+  if (!status?.exists || !status.linked || status.threshold !== 1 || status.keys.length !== 1)
+    throw new Error('Your account has no usable Instant Messaging permission to reuse.');
+  if (!sameKey(status.keys[0], publicKey)) throw new Error("This key doesn't match your account's current Instant Messaging key.");
+  return { account, privateKey: pk.toString(), publicKey, createdAt: Date.now() };
+}
+
 type RawPerm = { perm_name?: string; parent?: string; required_auth?: { threshold?: number; keys?: { key?: string; weight?: number }[]; accounts?: unknown[]; waits?: unknown[] }; linked_actions?: { account?: string; action?: string }[] };
 
 /** Reads the account's permission and RAM state from a raw get_account response. */
@@ -120,7 +153,9 @@ export function parseInstantStatus(acct: unknown): InstantStatus {
   const keys = (perm?.required_auth?.keys ?? []).map(k => String(k?.key ?? '')).filter(Boolean);
   const linked = (a.permissions ?? []).some(p => p?.perm_name === INSTANT_PERMISSION
     && (p.linked_actions ?? []).some(l => l?.account === CRYPT_ROUTER_ACCOUNT && l?.action === INSTANT_ACTION));
-  return { freeRam, keys, exists: !!perm, linked, parent: perm?.parent ?? null };
+  const mainKeys = (a.permissions ?? []).filter(p => p?.perm_name === 'owner' || p?.perm_name === 'active')
+    .flatMap(p => (p.required_auth?.keys ?? []).map(k => String(k?.key ?? '')).filter(Boolean));
+  return { freeRam, keys, exists: !!perm, linked, parent: perm?.parent ?? null, mainKeys, threshold: perm ? Number(perm.required_auth?.threshold) : null };
 }
 
 export async function fetchInstantStatus(account: string): Promise<InstantStatus> {

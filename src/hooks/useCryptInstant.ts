@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@wharfkit/session';
 import { fetchCheeseRamConfig, fetchRamPricePerByte } from '@/lib/cheeseRam';
 import {
-  buildEnableActions, buildRevokeActions, fetchInstantStatus, forgetInstantKey, generateInstantKey, instantReady,
-  isInstantEligible, loadInstantKey, markInstantActive, needsRam, ramTopUpQuantity, saveInstantKey, sendInstant,
+  buildEnableActions, buildRevokeActions, fetchInstantStatus, forgetInstantKey, generateInstantKey, getInstantIdleLimit, importInstantKey, instantReady,
+  isInstantEligible, loadInstantKey, markInstantActive, needsRam, ramTopUpQuantity, saveInstantKey, sendInstant, setInstantIdleLimit,
   type InstantKey, type InstantStatus,
 } from '@/lib/cryptInstant';
 
@@ -14,6 +14,8 @@ export function useCryptInstant(account: string, session: Session, executeDirect
   const [key, setKey] = useState<InstantKey | null>(() => loadInstantKey(account));
   const [status, setStatus] = useState<InstantStatus | null>(null);
   const [checking, setChecking] = useState(false);
+  const [idleLimit, setIdleLimitState] = useState(getInstantIdleLimit);
+  const setIdleLimit = useCallback((ms: number) => { setInstantIdleLimit(ms); setIdleLimitState(getInstantIdleLimit()); }, []);
 
   const refresh = useCallback(async () => {
     setChecking(true);
@@ -67,10 +69,20 @@ export function useCryptInstant(account: string, session: Session, executeDirect
     // Only a confirmed setup replaces the stored key, so a cancelled rotation never breaks a working one.
     saveInstantKey(fresh);
     setKey(fresh);
-    setStatus({ ...s, exists: true, linked: true, keys: [fresh.publicKey], parent: 'active' });
+    setStatus({ ...s, exists: true, linked: true, keys: [fresh.publicKey], parent: 'active', threshold: 1 });
     setTimeout(() => void refresh(), 4000);
     return true;
   }, [account, session, executeDirect, refresh, status]);
+
+  /** Reuses the account's existing restricted key (no Anchor, no on-chain change) after checking it against the chain. */
+  const restore = useCallback(async (privateKeyText: string) => {
+    const s = await refresh();
+    if (!s) throw new Error('Could not read your account. Please try again.');
+    const k = importInstantKey(account, privateKeyText, s);
+    saveInstantKey(k);
+    setKey(k);
+    return true;
+  }, [account, refresh]);
 
   /** Removes the permission on chain (Anchor) and forgets the browser key. */
   const revoke = useCallback(async () => {
@@ -96,5 +108,5 @@ export function useCryptInstant(account: string, session: Session, executeDirect
     return sendInstant(session.chain, live, actions);
   }, [key, session, account]);
 
-  return { key, status, checking, ready, refresh, quoteRam, enable, revoke, canSend, send };
+  return { key, status, checking, ready, refresh, quoteRam, enable, restore, revoke, canSend, send, idleLimit, setIdleLimit };
 }
