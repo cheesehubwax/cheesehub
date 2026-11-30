@@ -2,6 +2,8 @@
 
 Open tasks only. Completed work lives in git history.
 
+- [ ] CHEESECrypt mobile setup: verify real Anchor Mobile app-switch/reload and native Files save on iOS/Android; 38 tests cover sealed checkpoint recovery, finalized two-hour payment checks and locked-only sharing, with desktop/phone-width browser download checks. Requires the user's phone and wallet signatures.
+
 - [ ] CHEESECrypt reactions: verify one real signed replacement/removal on WAX with the user's wallet; 24-hour boundary, sender-only changes and encrypted unlocked-room readback are tested, but wallet signing is unavailable here.
 
 - [ ] Background glitch: confirm the intermittent freeze/flash on the user's original browser; global grid/blur animations removed, per-sender hashing reduced, 22 room tests and desktop/mobile background checks pass. Original device/GPU unavailable; unrelated homepage mobile overflow observed.

@@ -219,12 +219,15 @@ export async function signLock(session: LockSession, publicKey: string): Promise
 }
 
 /** Signs twice and refuses to lock unless both match and the sealed file reopens to the same secret. */
-export async function sealKey(sign: (publicKey: string) => Promise<string>, key: MessagingKey, account: string): Promise<LockedKeyFile> {
+export async function sealKey(sign: (publicKey: string) => Promise<string>, key: MessagingKey, account: string, checkpoint?: (file: LockedKeyFile) => void): Promise<LockedKeyFile> {
   if (key.account !== account) throw new Error(`This key belongs to ${key.account}, not ${account}`);
   const first = await sign(key.publicKey);
+  const file = toLockedFile(key, await lockSecret(key.secretKey, first));
+  // Save only a sealed, unverified envelope before the next mobile app switch.
+  // Restoring it still requires a matching wallet signature and cryptographic verification.
+  checkpoint?.(file);
   const second = await sign(key.publicKey);
   if (first !== second) throw new Error("Your wallet gave two different signatures, so it can't lock keys. Nothing was locked.");
-  const file = toLockedFile(key, await lockSecret(key.secretKey, first));
   if ((await unlockSecret(file.lock, second, file.publicKey)) !== key.secretKey) throw new Error('Lock check failed. Nothing was locked.');
   const reopened = file.retired ? openRetired(file.retired, key.secretKey) : [];
   if (reopened.length !== (key.retired?.length ?? 0) || reopened.some((r, i) => r.secretKey !== key.retired![i].secretKey)) throw new Error('Lock check failed. Nothing was locked.');

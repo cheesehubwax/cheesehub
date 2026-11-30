@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import type { LockedKeyFile } from '@/lib/cryptKeyLock';
 import { DirHandle, FRIENDS_DIR, PRIVATE_DIR, VAULT_DIR, VaultFileExistsError, pickVault, privateKeyName, vaultSupported, writePrivateKey } from '@/lib/cryptVault';
+import { shareableKeyFile } from './cryptDownload';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
   cryptKey: LockedKeyFile;
@@ -12,7 +14,20 @@ export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const supported = vaultSupported();
+  const mobile = useIsMobile();
+  const supported = vaultSupported() && !mobile;
+  const file = shareableKeyFile(privateKeyName(cryptKey.account), cryptKey);
+  const shareSupported = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+  const [notice, setNotice] = useState<string | null>(null);
+  const share = async () => {
+    setBusy(true); setError(null);
+    try {
+      await navigator.share({ files: [file], title: 'CHEESECrypt locked backup' });
+      setNotice('Check that the file was saved in Files or your chosen destination before closing.');
+    } catch (e) {
+      if ((e as DOMException)?.name !== 'AbortError') setError('Sharing was unavailable. Download the file instead.');
+    } finally { setBusy(false); }
+  };
 
   const save = async () => {
     setBusy(true); setError(null);
@@ -38,11 +53,11 @@ export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
             Your key is locked to your WAX account. Save this backup and keep access to your Anchor wallet — both are needed on a new browser or device.
           </DialogDescription>
         </DialogHeader>
-        <pre className="rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed overflow-x-auto">{`📁 Desktop/
+        {supported && <pre className="rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed overflow-x-auto">{`📁 Desktop/
 └── 📁 ${VAULT_DIR}/
     ├── 📁 ${PRIVATE_DIR}/   ← secret, never share
     │   └── ${privateKeyName(cryptKey.account)}
-    └── 📁 ${FRIENDS_DIR}/          ← your friends' public keys`}</pre>
+    └── 📁 ${FRIENDS_DIR}/          ← your friends' public keys`}</pre>}
         {supported ? (
           <p className="text-xs text-muted-foreground">
             In the folder window, go to your Desktop. Click <span className="font-semibold text-foreground">New folder</span> and
@@ -52,11 +67,16 @@ export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            This browser can't create folders. Download the file and move it into <span className="font-mono">Desktop/{VAULT_DIR}/{PRIVATE_DIR}/</span> yourself. Chrome, Edge or Brave can do it automatically.
+            Save the locked backup to Files or Downloads on your phone. Keep it private; Anchor and this backup are both needed to restore your messages. Avoid sending it to contacts or shared folders.
           </p>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
+        {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
         <div className="flex flex-col gap-2">
+          {shareSupported && <Button disabled={busy} onClick={() => void share()}>Save or share locked backup</Button>}
+          {!supported && typeof navigator.clipboard?.writeText === 'function' && <Button variant="outline" disabled={busy} onClick={() => {
+            void navigator.clipboard.writeText(JSON.stringify(cryptKey, null, 2)).then(() => setNotice('Locked backup copied. Save it in a private password manager; keep it off public chats.')).catch(() => setError('Clipboard unavailable. Download the file instead.'));
+          }}>Copy locked backup</Button>}
           {supported && (
             <Button disabled={busy} onClick={save} className="bg-cheese text-primary-foreground hover:bg-cheese/90">
               {busy ? 'Saving…' : `Choose Desktop/${VAULT_DIR} folder`}

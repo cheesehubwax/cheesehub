@@ -73,6 +73,8 @@ import {
 import type { PublicKeyFile } from '@/lib/cheeseCrypt';
 import { ChainMemo, MessagingKey, MAX_MESSAGE_BYTES, MAX_HISTORY_PAGES, MAX_PARTS, messageCost, partCount, splitMessage, buildCreateKeyActions, KEY_CREATION_QUANTITY, buildPublishKeyActions, buildSendMessageActions, CRYPT_ROUTER_ENABLED, routeCryptActions, encryptMemo, fetchMessages, fetchContractStream, fetchStreamHistory, fetchRoomStream, mergeMemos, generateKey, loadContacts, loadContactAvatars, loadKey, loadRemovedContacts, removeContact, lookupPublishedKey, parseKeyFile, plaintextBytes, saveContact, saveKey, toPublicFile } from '@/lib/cheeseCrypt';
 import { download } from '@/components/crypt/cryptDownload';
+import { CryptSetupRecovery } from '@/components/crypt/CryptSetupRecovery';
+import { checkCreationPayment, clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { ChatMessageItem } from '@/components/crypt/ChatMessageItem';
 import { CryptMessageBoundary } from '@/components/crypt/CryptMessageBoundary';
 import { findCryptMessageNode } from '@/lib/cryptMessageDom';
@@ -254,7 +256,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const permission = session.permissionLevel;
   const [candidateKey, setKey] = useState<MessagingKey | null>(() => loadKey(account));
   // Wallet-locked envelope of the current key (no secret inside); present once the key's backup is locked.
-  const [lockedFile, setLockedFile] = useState<LockedKeyFile | null>(() => { const k = loadKey(account); return loadLockedEnvelope(account, k?.publicKey); });
+  const [lockedFile, setLockedFile] = useState<LockedKeyFile | null>(() => { const k = loadKey(account); return loadLockedEnvelope(account, k?.publicKey) ?? loadPendingSetup(account)?.file ?? null; });
   const keyLocked = !!lockedFile && !!candidateKey && lockedFile.account === account && lockedFile.publicKey === candidateKey.publicKey && isVerifiedKey(candidateKey);
   const canLock = isAnchorSession(session) && String(session.actor) === account;
   const key = keyLocked && canLock ? candidateKey : null;
@@ -276,6 +278,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     const opened = await openLockedKey(signer, file, account);
     if (!alive.current) throw new Error('The account changed. Open the key again for the current account.');
     saveKey(opened); setKey(opened); saveLockedEnvelope(file); setLockedFile(file);
+    if (loadPendingSetup(account)?.file?.publicKey === file.publicKey) setBackupKey(file);
+    clearPendingSetup(account);
     return opened;
   }, [canLock, signer, account]);
   const [contacts, setContacts] = useState<Record<string, string>>(() => loadContacts(account));
@@ -397,7 +401,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
       // A pending paid key lives only in this tab until sealing succeeds.
       if (!candidateKey || isVerifiedKey(candidateKey)) {
         if (currentKey) update(setKey, currentKey);
-        update(setLockedFile, loadLockedEnvelope(account, currentKey?.publicKey));
+        update(setLockedFile, loadLockedEnvelope(account, currentKey?.publicKey) ?? loadPendingSetup(account)?.file ?? null);
       }
       update(setContacts, loadContacts(account)); update(setRemovedContacts, loadRemovedContacts(account));
       update(setPreviousKeys, loadPreviousKeys(account)); update(setRotation, loadRotation(account));
@@ -1297,6 +1301,30 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     return sent > 0 && sent === total;
   };
 
+  const finishPaidSetup = async (txId: string, profile: Parameters<typeof generateKey>[1]) => {
+    savePendingSetup(account, txId);
+    const created = generateKey(account, profile);
+    setKey(created); setLockedFile(null); setPendingProfile(null); setCreationAgreed(true); setAgreed(true);
+    const file = await sealKey(signer, created, account, staged => {
+      if (!alive.current) throw new Error('Return to the original account to finish setup.');
+      savePendingSetup(account, txId, staged);
+    });
+    if (!alive.current) return;
+    saveLockedEnvelope(file); saveKey(created); setLockedFile(file); setBackupKey(file); clearPendingSetup(account);
+  };
+
+  const recoverPaidSetup = async (txId: string) => {
+    if (busy || creatingKey.current || !canLock || candidateKey || lockedFile || loadLockedEnvelope(account) || loadPendingSetup(account)?.file) return;
+    creatingKey.current = true; setBusy(true);
+    try {
+      await checkCreationPayment(account, txId);
+      if (!alive.current) return;
+      await finishPaidSetup(txId, {});
+    } catch (e) {
+      toast({ title: 'Setup could not be completed', description: (e as Error).message, variant: 'destructive' });
+    } finally { creatingKey.current = false; setBusy(false); }
+  };
+
   const payAndCreateKey = async () => {
     if (!pendingProfile || !creationAgreed || creatingKey.current || !canLock) return;
     creatingKey.current = true; setBusy(true);
@@ -1307,12 +1335,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         return;
       }
       if (!alive.current) return;
-      const created = generateKey(account, pendingProfile);
-      // Keep the paid key in memory if signing fails; the mandatory gate retries without another fee.
-      setKey(created); setLockedFile(null); setPendingProfile(null); setCreationAgreed(true); setAgreed(true);
-      const file = await sealKey(signer, created, account);
-      if (!alive.current) return;
-      saveLockedEnvelope(file); saveKey(created); setLockedFile(file); setBackupKey(file);
+      await finishPaidSetup(result.txId, pendingProfile);
     } catch (e) {
       toast({ title: 'Could not create key', description: (e as Error).message, variant: 'destructive' });
     } finally { creatingKey.current = false; setBusy(false); }
@@ -1479,9 +1502,11 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (!canLock) { toast({ title: 'Anchor needed', description: ANCHOR_REQUIRED, variant: 'destructive' }); return; }
     setBusy(true);
     try {
-      const file = await sealKey(signer, candidateKey, account);
+      const receipt = loadPendingSetup(account)?.txId;
+      const file = await sealKey(signer, candidateKey, account, receipt ? staged => savePendingSetup(account, receipt, staged) : undefined);
       if (!alive.current) return;
       saveLockedEnvelope(file); saveKey(candidateKey); setLockedFile(file);
+      clearPendingSetup(account);
       try {
         if (!vault || !(await vaultWritable(vault, true))) throw new Error('Folder access unavailable');
         await replaceWithLocked(vault, file, candidateKey);
@@ -1944,7 +1969,12 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const creationDialog = pendingProfile && <Dialog open onOpenChange={open => { if (!open && !busy) setPendingProfile(null); }}>
     <DialogContent className="max-w-md" aria-describedby="crypt-creation-fee" onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}>
       <DialogHeader><DialogTitle>🔑 Create your messaging key</DialogTitle></DialogHeader>
-      <p id="crypt-creation-fee" className="text-sm text-muted-foreground">A new key costs {KEY_CREATION_QUANTITY}: 400 CHEESE to eosio.null and 100 CHEESE to xcheeseliqst. After confirmed payment, Anchor asks for two free signatures to lock the key to {account}. These signatures are never broadcast. Only a locked backup is saved; your public key is not published. If signing is cancelled, keep this tab open and retry locking for free. Loading an existing key is free.</p>
+      <div id="crypt-creation-fee" className="space-y-3 text-sm text-muted-foreground">
+        <p>1. Pay {KEY_CREATION_QUANTITY} in Anchor: 400 CHEESE to eosio.null and 100 CHEESE to xcheeseliqst.</p>
+        <p>2. Return here and approve two free Anchor signatures to lock your key. They are never broadcast (0 CHEESE).</p>
+        <p>3. Return here and save your locked backup to Files or Downloads.</p>
+        <p>Keep this tab open between approvals. If interrupted, retry locking for free or check your payment from setup. Your public key is not published.</p>
+      </div>
       <Button disabled={busy || !creationAgreed || !canLock} onClick={payAndCreateKey}>{busy ? 'Confirming payment…' : 'Pay 500 CHEESE & create key'}</Button>
       <Button variant="ghost" disabled={busy} onClick={() => setPendingProfile(null)}>Cancel</Button>
     </DialogContent>
@@ -1970,6 +2000,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     return (<>{receiveBar}
       <CryptKeySetup account={account} fileInput={fileInput} profileEditor={profileEditor} creationDialog={creationDialog}
         fileRef={fileRef} searchingVault={searchingVault} hasSavedVault={!!vault} canCreate={canLock}
+        recovery={canLock ? <CryptSetupRecovery account={account} busy={busy} onRecover={recoverPaidSetup} /> : undefined}
         openSavedFolder={() => void openVaultFolder(false)} pickFolder={() => void openVaultFolder(true)} makeKey={makeKey} />
     </>);
   }

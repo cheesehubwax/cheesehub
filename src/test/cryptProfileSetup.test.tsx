@@ -5,10 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
 import { generateKey, loadKey, toPublicFile } from '@/lib/cheeseCrypt';
 import { accountAvatar } from '@/lib/cryptAvatar';
-import { loadLockedEnvelope, LOCK_TX_EXPIRATION } from '@/lib/cryptKeyLock';
+import { loadLockedEnvelope, LOCK_TX_EXPIRATION, clearVerifiedKeys } from '@/lib/cryptKeyLock';
+import { forgetSessionKey } from '@/lib/cheeseCrypt';
+import { loadPendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { Messenger } from '@/pages/CheeseCrypt';
 
-const calls = vi.hoisted(() => ({ update: vi.fn(), recall: vi.fn(), writable: vi.fn(), transact: vi.fn(), backup: vi.fn() }));
+const calls = vi.hoisted(() => ({ update: vi.fn(), recall: vi.fn(), writable: vi.fn(), transact: vi.fn(), backup: vi.fn(), checkPayment: vi.fn() }));
+vi.mock('@/lib/cryptKeySetupRecovery', async original => ({ ...await original<typeof import('@/lib/cryptKeySetupRecovery')>(), checkCreationPayment: calls.checkPayment }));
 vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ executeTransaction: calls.transact }) }));
 vi.mock('@/context/WaxContext', () => ({ useWax: vi.fn() }));
 vi.mock('@/components/Layout', () => ({ Layout: ({ children }: { children: React.ReactNode }) => children }));
@@ -23,6 +26,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   calls.recall.mockResolvedValue(null); calls.writable.mockResolvedValue(true); calls.update.mockResolvedValue(undefined);
   calls.transact.mockResolvedValue({ success: false });
+  calls.checkPayment.mockResolvedValue(undefined);
   Element.prototype.scrollIntoView = vi.fn();
   URL.createObjectURL = vi.fn(() => 'blob:test');
   URL.revokeObjectURL = vi.fn();
@@ -37,6 +41,56 @@ async function payCreation() {
   await screen.findByRole('button', { name: 'Save backup' });
 }
 describe('profile-first key setup', () => {
+  it('finishes a verified recent payment without broadcasting another fee', async () => {
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paid recently? Check transaction' }));
+    const txId = 'a'.repeat(64);
+    fireEvent.change(screen.getByLabelText('Key-creation transaction ID'), { target: { value: txId } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check payment & finish setup' })); });
+    await screen.findByRole('button', { name: 'Save backup' });
+    expect(calls.checkPayment).toHaveBeenCalledWith('alice', txId);
+    expect(calls.transact).not.toHaveBeenCalled();
+    expect(loadKey('alice')?.publicKey).toBe(loadLockedEnvelope('alice')?.publicKey);
+    expect(loadPendingSetup('alice')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save backup' }));
+    expect(calls.backup).toHaveBeenCalledWith(loadLockedEnvelope('alice'));
+  });
+  it('does not generate or charge when recent payment cannot be verified', async () => {
+    calls.checkPayment.mockRejectedValueOnce(new Error('No verified payment'));
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Paid recently? Check transaction' }));
+    fireEvent.change(screen.getByLabelText('Key-creation transaction ID'), { target: { value: 'a'.repeat(64) } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check payment & finish setup' })); });
+    expect(loadKey('alice')).toBeNull();
+    expect(calls.transact).not.toHaveBeenCalled();
+    expect(loadPendingSetup('alice')).toBeNull();
+  });
+  it('reopens the sealed checkpoint after remount without replacing the paid key or paying again', async () => {
+    let signatures = 0;
+    const mobileProps = { ...props, session: { ...props.session, transact: async () => {
+      if (++signatures === 2) throw new Error('Mobile app interrupted');
+      return { resolved: { transaction: { expiration: LOCK_TX_EXPIRATION } }, signatures: ['SIG_K1_abc'] };
+    } } as unknown as Session };
+    const first = render(<Messenger {...mobileProps} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
+    calls.transact.mockResolvedValueOnce({ success: true, txId: 'a'.repeat(64) });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' })); });
+    const staged = loadPendingSetup('alice')?.file;
+    expect(staged).not.toBeNull();
+    expect(staged).not.toBeUndefined();
+    expect(loadKey('alice')).toBeNull();
+    first.unmount(); forgetSessionKey('alice'); clearVerifiedKeys();
+    render(<Messenger {...props} />);
+    expect(screen.queryByRole('button', { name: 'Create a new key' })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock saved key with Anchor' })); });
+    expect(loadKey('alice')?.publicKey).toBe(staged?.publicKey);
+    expect(loadLockedEnvelope('alice')?.publicKey).toBe(staged?.publicKey);
+    expect(calls.transact).toHaveBeenCalledTimes(1);
+    expect(loadPendingSetup('alice')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save backup' }));
+    expect(calls.backup).toHaveBeenCalledWith(loadLockedEnvelope('alice'));
+  });
   it('menu publishing requires fresh consent, keeps rejected requests open and sends only the public key with the 80/20 fee', async () => {
     const key = generateKey('alice'); await saveKey(key);
     render(<Messenger {...props} />);
@@ -50,7 +104,8 @@ describe('profile-first key setup', () => {
     
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     dialog = await openPublish();
-    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Publish my key on chain' })); });
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'OK' })); });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Publish my key on chain' })); });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(calls.transact).toHaveBeenCalledTimes(1);
     expect(calls.transact.mock.calls[0][0].map((a: { data: unknown }) => a.data)).toEqual([
@@ -59,7 +114,7 @@ describe('profile-first key setup', () => {
     ]);
     expect(localStorage.getItem('cheesecrypt-public-inbox-alice')).not.toBe('true');
     calls.transact.mockResolvedValueOnce({ success: true, txId: 'confirmed-publish' });
-    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Publish my key on chain' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Publish my key on chain' })); });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
   it.each(['Save backup', 'Download backup'])('creates default-profile keys before %s, then offers sharing without repeating setup', async action => {

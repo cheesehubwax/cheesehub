@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { VAULT_DIR, vaultSupported } from '@/lib/cryptVault';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 /** Locked screen shown until a private key is loaded: restore an existing key or create a new one. */
-export function CryptKeySetup({ account, fileInput, profileEditor, creationDialog, fileRef, searchingVault, hasSavedVault, openSavedFolder, pickFolder, makeKey, canCreate = true }: {
+export function CryptKeySetup({ account, fileInput, profileEditor, creationDialog, recovery, fileRef, searchingVault, hasSavedVault, openSavedFolder, pickFolder, makeKey, canCreate = true }: {
   account: string; fileInput: ReactNode; profileEditor: ReactNode; creationDialog: ReactNode;
   fileRef: { current: HTMLInputElement | null }; searchingVault: boolean; hasSavedVault: boolean;
   openSavedFolder: () => void; pickFolder: () => void; makeKey: () => void;
   canCreate?: boolean;
+  recovery?: ReactNode;
 }) {
+  const mobile = useIsMobile();
   return (
     <div className="w-full max-w-md space-y-5 text-center">
       {fileInput}
@@ -24,10 +27,9 @@ export function CryptKeySetup({ account, fileInput, profileEditor, creationDialo
       <div className="rounded-lg border border-cheese/40 bg-card/80 p-4 space-y-2 text-left">
         <p className="font-semibold text-sm">I already have a key</p>
         <p className="text-xs text-muted-foreground">
-          Your <span className="font-mono">{VAULT_DIR}</span> folder holds your private key and your friends' keys, so every
-          browser and site on this computer can pick them up. Open it once here and your key, friends and rooms are found automatically.
+          {mobile ? 'Choose your locked backup from Files or Downloads, then approve a free Anchor signature to unlock it.' : <>Your <span className="font-mono">{VAULT_DIR}</span> folder holds your private key and your friends' keys. Open it here to restore your key, friends and rooms.</>}
         </p>
-        {vaultSupported() && (
+        {vaultSupported() && !mobile && (
           <>
             <Button className="w-full bg-cheese text-primary-foreground hover:bg-cheese/90" disabled={searchingVault} onClick={openSavedFolder}>
               {searchingVault ? 'Looking…' : hasSavedVault ? `🔓 Unlock my saved ${VAULT_DIR} folder` : `📁 Open my ${VAULT_DIR} folder`}
@@ -46,6 +48,7 @@ export function CryptKeySetup({ account, fileInput, profileEditor, creationDialo
         {!canCreate && <p className="text-xs text-destructive">Sign in with Anchor to create or unlock your messaging key.</p>}
         <Button className="w-full" variant="outline" disabled={!canCreate} onClick={makeKey}>Create a new key</Button>
       </div>
+      {recovery}
     </div>
   );
 }

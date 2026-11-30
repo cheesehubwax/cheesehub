@@ -1,5 +1,7 @@
 # Crypt components
 
+- Mobile setup saves a wallet-sealed checkpoint before the second signature, never plaintext/signatures; reload still requires verified wallet unlock. Recovery checks exact finalized 500 CHEESE router payment within two hours, refuses held keys and never claims on-chain proof of whether a key exists elsewhere. Phone backup uses explicit share/copy/download, never an automatic cloud upload.
+
 - Privacy sections expand independently and start closed on each opening; keep their contents mounted while collapsed so pending setup keys, drafts and connection checks are not discarded.
 
 - Tips: `/tip` reply adds a direct sender→author CHEESE transfer (fixed memo) to the message transaction, never routed or held by crypt.cheese; tip cards show verified only when that tx has the matching sender-authorized transfer, so cards can't be faked.
