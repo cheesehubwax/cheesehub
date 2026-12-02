@@ -76,6 +76,10 @@ import { download } from '@/components/crypt/cryptDownload';
 import { CryptSetupRecovery } from '@/components/crypt/CryptSetupRecovery';
 import { checkCreationPayment, clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { ChatMessageItem } from '@/components/crypt/ChatMessageItem';
+import { CryptPinnedMessages } from '@/components/crypt/CryptPinnedMessages';
+import { latestPins, resolvePin, loadPinHistory, savePinHistory, mergePinHistory, type RoomPin } from '@/lib/cryptPins';
+import { canPinMessage } from '@/lib/cryptModeration';
+import { encodePin } from '@/lib/cryptInviteGroups';
 import { CryptMessageBoundary } from '@/components/crypt/CryptMessageBoundary';
 import { findCryptMessageNode } from '@/lib/cryptMessageDom';
 import { EditedMessagesDialog } from '@/components/crypt/EditedMessagesDialog';
@@ -366,6 +370,10 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const [text, setText] = useState('');
   const [editingMessage, setEditingMessage] = useState<ConversationEntry | null>(null);
   const [editLogRoom, setEditLogRoom] = useState<string | null>(null);
+  const [pendingPin, setPendingPin] = useState<RoomPin | null>(null);
+  const [pinFocus, setPinFocus] = useState<string | null>(null);
+  useEffect(() => { setPendingPin(null); setPinFocus(null); }, [active]);
+  useEffect(() => { if (!pinFocus) return; const timer = setTimeout(() => setPinFocus(null), 4000); return () => clearTimeout(timer); }, [pinFocus]);
   const [pendingModeration, setPendingModeration] = useState<{ id: string; member: string; action: 'mute' | 'ban' | 'admin' | 'unadmin' | 'founder' | 'collapse' | 'report'; minutes?: MuteMinutes; target?: string } | null>(null);
   const [seenReports, setSeenReports] = useState<string[]>(() => loadSeenReports(account));
   const [reportFocus, setReportFocus] = useState<string | null>(null);
@@ -673,7 +681,9 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   }, [key, poll]);
 
   // Blocked accounts are dropped before any decryption, so their DMs, group copies and voice parts never surface.
-  const visibleAll = useMemo(() => withoutBlocked(mergeModerationMemos(savedControls, memos), account, blocked), [memos, savedControls, account, blocked]);
+  const [pinHistory, setPinHistory] = useState(() => loadPinHistory(account, privacyMode));
+  useEffect(() => { setPinHistory(loadPinHistory(account, privacyMode)); }, [account, privacyMode]);
+  const visibleAll = useMemo(() => withoutBlocked(mergeModerationMemos(privacyMode === 'maximum' ? savedControls : mergeModerationMemos(savedControls, pinHistory), memos), account, blocked), [memos, savedControls, pinHistory, privacyMode, account, blocked]);
   // Shared-key room copies go to eosio.null and are decoded only with room keys (cryptRoomKey.ts), never as a DM.
   const visibleMemos = useMemo(() => visibleAll.some(m => m.to === ROOM_STREAM_TO) ? visibleAll.filter(m => m.to !== ROOM_STREAM_TO) : visibleAll, [visibleAll]);
 
@@ -791,7 +801,10 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (invitesSignature(invites) === invitesSignature(inviteStore)) return;
     saveInvites(account, invites); setInviteStore(invites);
   }, [invites, inviteStore, account]);
-  const moderation = useMemo(() => deriveModeration(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
+  const { moderation, roomPins } = useMemo(() => {
+    const roomPins: Record<string, RoomPin[]> = {};
+    return { moderation: deriveModeration(allGroupEvents, invites, account, roomPins), roomPins };
+  }, [allGroupEvents, invites, account]);
   useEffect(() => {
     // Self-descriptions from members muted or banned at send time are dropped like their other traffic.
     const usable = allGroupEvents.filter(e => !isSelfRoomProfile(e, invites, account) || (e.control.kind === 'profiles' && !restrictedAt(moderation[e.control.id], e.from, e.time)));
@@ -800,7 +813,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     saveRoomProfiles(account, next); setRoomProfiles(next);
   }, [allGroupEvents, invites, account, roomProfiles, moderation]);
   useEffect(() => {
-    const controlTxs = new Set(allGroupEvents.filter(e => (e.control.kind === 'invite' || e.control.kind === 'admission') || e.control.kind === 'add' || e.control.kind === 'readmit' || e.control.kind === 'leave' || e.control.kind === 'joined' || e.control.kind === 'room' || e.control.kind === 'mute' || e.control.kind === 'ban' || e.control.kind === 'policy' || e.control.kind === 'admin' || e.control.kind === 'founder' || e.control.kind === 'collapse' || e.control.kind === 'report' || e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off').filter(e => {
+    const controlTxs = new Set(allGroupEvents.filter(e => (e.control.kind === 'invite' || e.control.kind === 'admission') || e.control.kind === 'add' || e.control.kind === 'readmit' || e.control.kind === 'leave' || e.control.kind === 'joined' || e.control.kind === 'room' || e.control.kind === 'mute' || e.control.kind === 'ban' || e.control.kind === 'policy' || e.control.kind === 'admin' || e.control.kind === 'founder' || e.control.kind === 'collapse' || e.control.kind === 'report' || e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off' || e.control.kind === 'pin').filter(e => {
       if ((e.control.kind === 'invite' || e.control.kind === 'admission')) return invites[e.control.invite.id]?.creator === e.from;
       if (e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off') return invites[e.control.id]?.creator === e.from && !!eventFromMember(e, invites, account);
       return !!eventFromMember(e, invites, account);
@@ -1105,6 +1118,39 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const thread = useMemo(() => conversations.filter(m => activeInvite ? m.igroup === activeInvite.invite.id : activeGroup
     ? m.group?.id === activeGroup.id && m.group.members.join(',') === activeGroup.members.join(',')
     : isDirectMessage(m, account, active)), [conversations, activeInvite, activeGroup, account, active]);
+  const canManagePins = !!activeInvite && activeInvite.status === 'joined' && canPinMessage(activeModeration, activeInvite.invite, account, clock);
+  const pinViews = useMemo(() => activeInvite ? latestPins(roomPins[activeInvite.invite.id] ?? []).map(pin => resolvePin(pin, edited.messages, edited.targets, activeModeration, myRoomRole !== 'member')) : [], [activeInvite, roomPins, edited, activeModeration, myRoomRole]);
+  useEffect(() => {
+    if (privacyMode === 'maximum') return;
+    const targets = new Set(Object.values(roomPins).flat().map(p => `${p.id}:${p.author}:${p.target}`));
+    if (!targets.size) return;
+    const originals = editableConversations.filter(m => m.igroup && targets.has(`${m.igroup}:${m.from}:${editTarget(m)}`));
+    const edits = edited.log.filter(e => e.original.igroup && targets.has(`${e.original.igroup}:${e.original.from}:${editTarget(e.original)}`));
+    const txs = new Set([...originals.map(m => m.txId), ...edits.map(e => e.replacement.editTxId)]);
+    const voices = [...originals, ...edits.map(e => e.replacement)].flatMap(m => m.voice ? [m.voice] : []);
+    const incoming = mergeModerationMemos(visibleAll, mergeMemos(roomStreamCache ?? [], roomStream ?? [])).filter(m => (txs.has(m.txId) || voices.some(v => m.from === v.from && m.to === v.to && m.time >= v.time && m.time <= (v.completedAt ?? v.time))) && m.time < clock - 5 * 60_000);
+    const next = mergePinHistory(account, pinHistory, incoming);
+    if (next === pinHistory) return;
+    savePinHistory(account, privacyMode, next);
+    setPinHistory(loadPinHistory(account, privacyMode));
+  }, [roomPins, editableConversations, edited.log, visibleAll, roomStreamCache, roomStream, clock, pinHistory, privacyMode, account]);
+  const pinAction = (m: ConversationEntry) => {
+    const target = edited.targets.get(m.key);
+    if (!canManagePins || busy || !activeInvite || !target || !m.txId || m.missing || (m.control && m.control.kind !== 'msg')) return undefined;
+    const existing = pinViews.find(v => v.pin.author === m.from && v.pin.target === target)?.pin;
+    const pin: RoomPin = existing ?? { id: activeInvite.invite.id, author: m.from, target, messageTime: m.time, on: false, by: account, at: clock, txId: '' };
+    return { on: pin.on, onToggle: () => setPendingPin(pin) };
+  };
+  const jumpToPin = (m: ConversationEntry) => {
+    const node = findCryptMessageNode(listRef.current, m.key);
+    if (!node) return false;
+    const list = listRef.current;
+    if (!list) return false;
+    // Move only the chat list, not the outer page; do not touch reply receipts.
+    list.scrollTo({ top: list.scrollTop + node.getBoundingClientRect().top - list.getBoundingClientRect().top - list.clientHeight / 2 + node.clientHeight / 2, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    setPinFocus(m.key); nearBottom.current = false;
+    return true;
+  };
   // Delivery ticks: poll the irreversible block time only while one of my recent messages is still reversible.
   const [libSeen, setLibSeen] = useState<number | null>(null);
   const deliveryPending = thread.some(m => m.from === account && !!m.txId && m.time >= clock - DELIVERY_SETTLED_MS && deliveryState(m.time, libSeen) === 'sent');
@@ -1655,6 +1701,32 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     finally { setBusy(false); }
   };
   const cg2Cost = (payload: string, recipientCount: number) => groupMessageCost(partCount(payload), recipientCount);
+  const pinPlan = (pin: RoomPin) => {
+    const v = viewById(pin.id), state = moderation[pin.id];
+    if (!v || v.status !== 'joined' || !canPinMessage(state, v.invite, account, Date.now())) return null;
+    const latest = latestPins(roomPins[pin.id] ?? []).find(p => p.author === pin.author && p.target === pin.target);
+    if (!!latest?.on !== pin.on) return null;
+    const resolved = resolvePin(pin, edited.messages, edited.targets, state, true);
+    if (!pin.on && !resolved.message) return null;
+    const to = v.invite.members.map(m => m.account).filter(a => a !== account && state?.bans[a] === undefined && !v.left.includes(a));
+    if (!to.length) return null;
+    const payload = encodePin(pin.id, pin.author, pin.target, !pin.on, pin.messageTime);
+    return { v, to, payload, cost: cg2Cost(payload, to.length) };
+  };
+  const confirmPin = async () => {
+    if (!key || !pendingPin || busy) return false;
+    const plan = pinPlan(pendingPin);
+    if (!plan) { setPendingPin(null); toast({ title: 'Pin permissions or message changed', variant: 'destructive' }); return false; }
+    setBusy(true);
+    try {
+      // Like moderation, controls remain authenticated pairwise even when text uses a shared room key.
+      const r = await executeTransaction(buildCg2Actions(key, plan.to, keysOf(plan.v.invite), plan.payload, [permission]), { successTitle: pendingPin.on ? 'Message unpinned' : 'Message pinned' });
+      if (!r.success || !r.txId) return false;
+      setPendingPin(null); await refresh();
+      return true;
+    } catch { toast({ title: 'Pinned message update could not be confirmed', description: 'Check the chat before trying again.', variant: 'destructive' }); return false; }
+    finally { setBusy(false); }
+  };
   const draftInvite = (name: string, members: string[], avatar?: CryptAvatar, id = '0'.repeat(16), created = Date.now()): InviteGroup | null => key ? {
     id, name, creator: account, created, members: [{ account, publicKey: key.publicKey }, ...members.map(m => ({ account: m, publicKey: contacts[m] }))], ...(avatar ? { avatar } : {}),
   } : null;
@@ -2085,6 +2157,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
           onEditLog={v.isCreator && isListed ? () => setEditLogRoom(v.invite.id) : undefined}
           onClose={() => setEditingInvite(null)} />;
       })()}
+      {pendingPin && <PaidActionDialog title={pendingPin.on ? '📌 Unpin message' : '📌 Pin message'} description={pendingPin.on ? 'Remove this message from the top of the chat. It stays in pinned message history.' : 'Show this message at the top of the chat for room members.'} cost={pinPlan(pendingPin)?.cost ?? 'Unavailable'} confirmLabel={pendingPin.on ? 'Confirm unpin' : 'Confirm pin'} busy={busy} onConfirm={confirmPin} onClose={() => setPendingPin(null)} />}
       {pendingModeration && (() => {
         const plan = moderationPlan(pendingModeration);
         if (!plan) return null;
@@ -2249,6 +2322,9 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
           <p className="text-sm text-muted-foreground m-auto">💬 Pick or add a contact.</p>
         ) : (
           <>
+            {activeInvite && activeInvite.status === 'joined' && <CryptPinnedMessages key={activeInvite.invite.id} pins={pinViews} nameFor={nameFor} canManage={canManagePins} busy={busy} onToggle={setPendingPin} onJump={jumpToPin}
+              loading={loading} onLoadOlder={depth < MAX_HISTORY_PAGES ? () => setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1)) : undefined}
+              renderMessage={m => <ChatMessageItem m={m} account={account} keyAvatar={key.avatar} avatars={shownAvatars} contacts={contacts} active={active} activeGroup={null} nameFor={nameFor} openedAt={openedAt} highlighted={false} revealed={myRoomRole !== 'member'} canReveal={myRoomRole !== 'member'} onReply={x => { setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text, !!x.voice) }); }} onOpenQuote={setOpenQuote} />} />}
             <Dialog open={!!openQuote} onOpenChange={(o) => { if (!o) setOpenQuote(null); }}>
               <DialogContent className="max-w-lg">
                 {openQuote && (() => {
@@ -2308,6 +2384,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                   <ChatMessageItem m={m} account={account} delivery={m.from === account && m.txId ? (m.time < clock - DELIVERY_SETTLED_MS ? 'permanent' : deliveryState(m.time, libTime)) : undefined} keyAvatar={key?.avatar} avatars={shownAvatars}
                     contacts={contacts} active={active} activeGroup={activeGroup} nameFor={nameFor} trust={!!(activeGroup || activeInvite)}
                     highlighted={replyNavigation.highlighted.has(m.key)} reactionHighlighted={reactionNavigation.highlighted === m.key}
+                    pin={pinAction(m)} pinHighlighted={pinFocus === m.key}
                     reactions={pillsByTarget.get(targetRef(m.from, m.time))}
                     onReact={canReact(m.time, clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined') && !m.missing ? (emoji) => void sendReaction(m, emoji) : undefined}
                     searchHit={searchMatchSet.has(m.key) ? (currentMatch === m.key ? 'current' : 'match') : undefined} reportHighlighted={reportFocus === m.key} report={reportAction(m)}

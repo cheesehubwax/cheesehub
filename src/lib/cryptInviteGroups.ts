@@ -26,7 +26,7 @@ export interface InviteMember { account: string; publicKey: string }
 export interface InviteGroup { id: string; name: string; creator: string; created: number; members: InviteMember[]; avatar?: CryptAvatar; publicRoom?: boolean }
 export const MUTE_MINUTES = [15, 60, 360, 1440] as const;
 export type MuteMinutes = typeof MUTE_MINUTES[number];
-export type Cg2Kind = 'invite' | 'admission' | 'add' | 'readmit' | 'msg' | 'joined' | 'leave' | 'meta' | 'friend' | 'friend-ok' | 'join' | 'join-no' | 'room' | 'mute' | 'ban' | 'policy' | 'admin' | 'collapse' | 'report' | 'profiles' | 'founder' | 'roomkey' | 'roomkey-off';
+export type Cg2Kind = 'invite' | 'admission' | 'add' | 'readmit' | 'msg' | 'joined' | 'leave' | 'meta' | 'friend' | 'friend-ok' | 'join' | 'join-no' | 'room' | 'mute' | 'ban' | 'policy' | 'admin' | 'collapse' | 'report' | 'profiles' | 'founder' | 'roomkey' | 'roomkey-off' | 'pin';
 export type Cg2 =
   | { kind: 'invite'; invite: InviteGroup }
   /** `note`: optional short text from the creator when accepting a join request. */
@@ -47,6 +47,8 @@ export type Cg2 =
   | { kind: 'roomkey-off'; id: string; epoch: number }
   /** Owner/admin: collapse the message by `member` whose edit digest (cryptEdits.editTarget) is `target`. */
   | { kind: 'collapse'; id: string; member: string; target: string }
+  /** Owner/admin pin state; target is the original content-and-transaction digest, never an excerpt. */
+  | { kind: 'pin'; id: string; member: string; target: string; on: boolean; messageTime: number }
   /** Notification only: a member reports to moderators (`admin`), an admin escalates to the owner for a ban (`owner`). */
   | { kind: 'report'; id: string; member: string; target: string; level: 'admin' | 'owner' }
   /** `join`: a request to a public room's creator (cryptRooms.ts); never a membership change by itself. */
@@ -165,6 +167,11 @@ export function encodeCollapse(id: string, author: string, target: string) {
   if (!ACCOUNT.test(author) || !/^[a-f0-9]{64}$/.test(target)) throw new Error('Invalid collapse');
   return wire('collapse', { i: checkId(id), a: author, h: target });
 }
+export function encodePin(id: string, author: string, target: string, on: boolean, messageTime: number) {
+  const payload = wire('pin', { i: checkId(id), a: author, h: target, e: on, t: messageTime });
+  if (!parseCg2(payload)) throw new Error('Invalid pinned message');
+  return payload;
+}
 export function encodeReport(id: string, author: string, target: string, level: 'admin' | 'owner') {
   if (!ACCOUNT.test(author) || !/^[a-f0-9]{64}$/.test(target)) throw new Error('Invalid report');
   return wire('report', { i: checkId(id), a: author, h: target, l: level });
@@ -236,6 +243,7 @@ export function parseCg2(text: string | null | undefined): Cg2 | null {
   if (kind === 'roomkey-off') return Number.isSafeInteger(body.e) && (body.e as number) >= 1 && (body.e as number) <= 1_000_000 && body.k === undefined ? { kind, id, epoch: body.e as number } : null;
   if (kind === 'founder') return typeof body.a === 'string' && ACCOUNT.test(body.a) ? { kind, id, member: body.a } : null;
   if (kind === 'collapse') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.h === 'string' && /^[a-f0-9]{64}$/.test(body.h) ? { kind, id, member: body.a, target: body.h } : null;
+  if (kind === 'pin') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.h === 'string' && /^[a-f0-9]{64}$/.test(body.h) && typeof body.e === 'boolean' && typeof body.t === 'number' && Number.isSafeInteger(body.t) && body.t > 0 ? { kind, id, member: body.a, target: body.h, on: body.e, messageTime: body.t } : null;
   if (kind === 'report') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.h === 'string' && /^[a-f0-9]{64}$/.test(body.h) && (body.l === 'admin' || body.l === 'owner') ? { kind, id, member: body.a, target: body.h, level: body.l } : null;
   if (kind === 'ban' || kind === 'mute') {
     if (typeof body.a !== 'string' || !ACCOUNT.test(body.a)) return null;

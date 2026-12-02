@@ -4,6 +4,7 @@ import type { ConversationEntry } from '@/lib/cryptGroups';
 import { MAX_INVITE_MEMBERS, eventFromMember, policySnapshotValid, roomPolicyValid, type Cg2Event, type InviteGroup } from '@/lib/cryptInviteGroups';
 import { encodeReply, parseReply } from '@/lib/cryptReply';
 import { editTarget } from '@/lib/cryptEdits';
+import type { RoomPin } from '@/lib/cryptPins';
 
 export interface RoomModeration {
   listed: boolean; protected: string[]; bans: Record<string, number>;
@@ -31,10 +32,13 @@ export function canMuteMember(state: RoomModeration | undefined, g: InviteGroup,
   const role = roomRole(state, g, mod, at);
   return target !== g.creator && target !== mod && g.members.some(m => m.account === target) && (role === 'owner' || (role === 'admin' && !!state?.listed));
 }
+export function canPinMessage(state: RoomModeration | undefined, g: InviteGroup, account: string, at: number) {
+  return !restrictedAt(state, account, at) && roomRole(state, g, account, at) !== 'member';
+}
 /** Owner controls are authenticated pairwise copies. The first public roster is immutable across relistings.
  * A membership update carries the original policy to new members. Missing policy means no bans,
  * never an inferred unprotected roster. Controls use blockchain time, not device-time claims. */
-export function deriveModeration(events: Cg2Event[], invites: Record<string, InviteGroup>, me: string): Record<string, RoomModeration> {
+export function deriveModeration(events: Cg2Event[], invites: Record<string, InviteGroup>, me: string, pins?: Record<string, RoomPin[]>): Record<string, RoomModeration> {
   const out: Record<string, RoomModeration> = {};
   const seen = new Set<string>();
   const priority = (e: Cg2Event) => e.control.kind === 'policy' ? 0 : e.control.kind === 'room' ? 1 : 2;
@@ -42,13 +46,21 @@ export function deriveModeration(events: Cg2Event[], invites: Record<string, Inv
     const g = eventFromMember(e, invites, me);
     if (!g) continue;
     const c = e.control;
-    if (c.kind !== 'room' && c.kind !== 'mute' && c.kind !== 'ban' && c.kind !== 'policy' && c.kind !== 'admin' && c.kind !== 'collapse' && c.kind !== 'founder') continue;
+    if (c.kind !== 'room' && c.kind !== 'mute' && c.kind !== 'ban' && c.kind !== 'policy' && c.kind !== 'admin' && c.kind !== 'collapse' && c.kind !== 'founder' && c.kind !== 'pin') continue;
     // Only mutes and collapses may come from an admin; everything else is owner-only.
-    if (e.from !== g.creator && c.kind !== 'mute' && c.kind !== 'collapse') continue;
+    if (e.from !== g.creator && c.kind !== 'mute' && c.kind !== 'collapse' && c.kind !== 'pin') continue;
     const fingerprint = `${g.id}:${e.txId}:${JSON.stringify(c)}`;
     if (seen.has(fingerprint)) continue;
     seen.add(fingerprint);
     let state = out[g.id];
+    if (c.kind === 'pin') {
+      if (!pins || !canPinMessage(state, g, e.from, e.time) || c.messageTime > e.time || !g.members.some(m => m.account === c.member)) continue;
+      const matching = pins[g.id]?.filter(p => p.author === c.member && p.target === c.target) ?? [];
+      const previous = matching[matching.length - 1];
+      if ((previous && (previous.on === c.on || previous.messageTime !== c.messageTime)) || (!c.on && !previous)) continue;
+      (pins[g.id] ??= []).push({ id: g.id, author: c.member, target: c.target, messageTime: c.messageTime, on: c.on, by: e.from, at: e.time, txId: e.txId });
+      continue;
+    }
     if (c.kind === 'policy') {
       // Readmission refreshes current policy while preserving immutable founders and historical restrictions.
       const myInvites = events.filter(x => (x.control.kind === 'invite' || x.control.kind === 'admission') && x.control.invite.id === g.id && x.from === g.creator && x.to === e.to && (x.to === me || x.from === me));

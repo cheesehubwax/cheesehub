@@ -33,7 +33,7 @@ function RoleChip({ icon, label, title }: { icon: string; label: string; title: 
 }
 
 /** Pure sound-effect-NFT posts render without the bubble box — sender header, playback and timestamp stay. */
-export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, active, activeGroup, nameFor, openedAt, onReply, onOpenQuote, highlighted, reactionHighlighted, reactions, onReact, searchHit, editable, onEdit, onCollapse, canReveal, revealed, onReveal, badges, onMute, ban, founderGrant, adminToggle, report, reportHighlighted, friend, delivery, trust, onOpenProfile }: {
+export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, active, activeGroup, nameFor, openedAt, onReply, onOpenQuote, highlighted, reactionHighlighted, reactions, onReact, searchHit, editable, onEdit, onCollapse, canReveal, revealed, onReveal, badges, onMute, ban, founderGrant, adminToggle, report, reportHighlighted, friend, delivery, trust, onOpenProfile, pin, pinHighlighted }: {
   m: EditedMessage; account: string; keyAvatar?: CryptAvatar; avatars: Record<string, CryptAvatar>;
   contacts: Record<string, string>; active: string; activeGroup: CryptGroup | null;
   nameFor: (id: string) => string; openedAt: { current: number };
@@ -45,6 +45,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   /** In-chat search: 'current' is the selected match, 'match' any other hit. */
   searchHit?: 'current' | 'match';
   editable?: boolean; onEdit?: (m: ConversationEntry) => void;
+  pin?: { on: boolean; onToggle: () => void }; pinHighlighted?: boolean;
   /** Public-room moderation: collapse action (when allowed) and moderator-only reveal of collapsed rows. */
   onCollapse?: () => void; canReveal?: boolean; revealed?: boolean; onReveal?: () => void;
   /** Room role badges shown right of the sender's name: owner, admin, founder. */
@@ -82,12 +83,12 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   if (isReaction(m.text)) return null;
   return (
     <ContextMenu>
-    <ContextMenuTrigger asChild disabled={!canReply && !onCollapse && !onMute && !ban && !adminToggle && !report && !friend}>
+    <ContextMenuTrigger asChild disabled={!canReply && !onCollapse && !onMute && !ban && !adminToggle && !report && !friend && !pin}>
     <li data-reply-key={m.key} data-reply-highlighted={highlighted || undefined} data-report-highlighted={reportHighlighted || undefined} className={cn('w-fit max-w-[80%] min-w-0 text-sm',
       bare ? (m.from === account ? 'ml-auto py-1' : 'py-1') : m.from === account
         ? 'ml-auto rounded-lg px-3 py-2 bg-cheese/20 border border-cheese/30' : 'rounded-lg px-3 py-2 bg-muted',
       searchHit === 'match' && 'ring-1 ring-cheese/50', searchHit === 'current' && 'ring-2 ring-cheese bg-cheese/10',
-      highlighted && 'ring-2 ring-reply bg-reply/10', reactionHighlighted && 'outline outline-2 outline-offset-2 outline-cheese', reportHighlighted && 'ring-2 ring-report bg-report/10')}>
+      highlighted && 'ring-2 ring-reply bg-reply/10', reactionHighlighted && 'outline outline-2 outline-offset-2 outline-cheese', reportHighlighted && 'ring-2 ring-report bg-report/10', pinHighlighted && 'ring-2 ring-cheese bg-cheese/10')}>
       <div className="flex items-center gap-2 mb-1">
         {onOpenProfile ? <button type="button" onClick={() => onOpenProfile(m.from)} aria-label={`Open ${nameFor(m.from)}'s profile`} className="shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <PixelAvatar account={m.from} avatar={m.from === account ? keyAvatar : avatars[m.from]} className="h-6 w-6" />
@@ -138,6 +139,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       {canReply && onReact && reactions?.some(r => r.mine) && <ContextMenuItem onSelect={() => { const mine = reactions.find(r => r.mine); if (mine) onReact(mine.emoji); }}>Remove reaction</ContextMenuItem>}
       {canReply && <ContextMenuItem onSelect={() => onReply(m)}>↩️ Reply</ContextMenuItem>}
       {editable && onEdit && !hidden && <ContextMenuItem onSelect={() => onEdit(m)}>✏️ Edit</ContextMenuItem>}
+      {pin && <ContextMenuItem onSelect={pin.onToggle}>📌 {pin.on ? 'Unpin message' : 'Pin message'}</ContextMenuItem>}
       {onCollapse && !m.collapsed && <ContextMenuItem onSelect={onCollapse}>🙈 Collapse message</ContextMenuItem>}
       {report && <ContextMenuItem onSelect={report.onReport}>🚩 {report.toOwner ? 'Report to owner' : 'Report to admins'}</ContextMenuItem>}
       {friend && (canReply || onCollapse || report) && <ContextMenuSeparator />}

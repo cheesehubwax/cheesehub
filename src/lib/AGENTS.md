@@ -1,5 +1,7 @@
 # Connection rules
 
+- Room pins use encrypted pairwise CG2 controls and cryptPins resolution against original digests; moderation replay checks authority at send time, while snippets use current edited, moderation-filtered messages. A bounded per-account/privacy-mode ciphertext target archive retains final originals/edits (never Maximum), so pins survive history paging without storing plaintext.
+
 - Crypt reaction replacement/removal uses one encrypted R2 set/clear through existing send paths, with legacy R1 decoding and the target message's inclusive edit window enforced during replay; one control avoids partial replacement and duplicate broadcasts.
 
 - Room-stream sender subkeys are reused only within one decode call, never persisted; this reduces repeated hashing without retaining secrets across locks or key/roster changes.

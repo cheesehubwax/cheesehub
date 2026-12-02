@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
 import { decryptMemo, encryptMemo, generateKey, saveContact } from '@/lib/cheeseCrypt';
 import { encodeReaction, parseReaction } from '@/lib/cryptReactions';
-import { encodeGroupText, loadInvites, parseCg2, saveDecision, saveInvites } from '@/lib/cryptInviteGroups';
+import { encodeAdmin, encodeGroupText, encodePin, encodeRoomPolicy, loadInvites, parseCg2, saveDecision, saveInvites } from '@/lib/cryptInviteGroups';
+import { editTarget } from '@/lib/cryptEdits';
+import { decodeConversations } from '@/lib/cryptGroups';
 import { encodeReply } from '@/lib/cryptReply';
 import { saveReadMarks } from '@/lib/cryptUnread';
 import { Messenger } from '@/pages/CheeseCrypt';
@@ -38,6 +40,7 @@ const memo = (text: string, i: number, group = true) => ({ txId: `room-${i}`, ti
   memo: encryptMemo(group ? encodeGroupText(id, text) : text, alice.publicKey, bob.secretKey) });
 beforeEach(async () => {
   localStorage.clear(); vi.clearAllMocks();
+  vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
   Element.prototype.scrollIntoView = vi.fn();
   await saveKey(alice); saveContact('alice', 'bob', bob.publicKey);
   saveInvites('alice', { [id]: { id, name: 'Public cheese room', creator: 'bob', created: 1, publicRoom: true,
@@ -51,6 +54,65 @@ const mount = () => render(<QueryClientProvider client={new QueryClient({ defaul
 </QueryClientProvider>);
 
 describe('authenticated public-room rendering', () => {
+  it('admin pins, opens, unpins and re-pins a real encrypted message, retaining history after remount', async () => {
+    vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
+    const time = Date.now() - 10 * 60_000;
+    const rows = [{ ...memo('fixture', 0, false), time: time - 1000, memo: encryptMemo(encodeRoomPolicy(id, true, ['bob', 'alice']), alice.publicKey, bob.secretKey) },
+      { ...memo('fixture', 1, false), time: time - 500, memo: encryptMemo(encodeAdmin(id, 'alice', true), alice.publicKey, bob.secretKey) },
+      { ...memo('Meet here tomorrow', 2), time }];
+    calls.fetch.mockImplementation(async () => [...rows]);
+    calls.transact.mockImplementation(async (actions: Array<{ name: string; data: { copies?: Array<{ to: string; memo: string }> } }>) => {
+      const copies = actions.find(a => a.name === 'sendmsg' || a.name === 'sendfree')?.data.copies;
+      expect(copies).toHaveLength(1);
+      const encrypted = copies?.[0].memo;
+      if (!encrypted) throw new Error('Missing pin delivery');
+      expect(parseCg2(decryptMemo(encrypted, alice.publicKey, bob.secretKey))?.kind).toBe('pin');
+      const txId = `pin-${calls.transact.mock.calls.length}`;
+      rows.push({ ...memo('', rows.length), txId, from: 'alice', to: 'bob', time: Date.now(), memo: encrypted });
+      return { success: true, txId };
+    });
+    const view = mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Public cheese room/ }));
+    fireEvent.contextMenu(await screen.findByText('Meet here tomorrow'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '📌 Pin message' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm pin' }));
+    await screen.findByRole('button', { name: 'Show pinned message' }, { timeout: 8000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Show pinned message' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Meet here tomorrow')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unpin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm unpin' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show pinned message' })).not.toBeInTheDocument(), { timeout: 8000 });
+    expect(calls.transact).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('cheesecrypt-pin-history-standard-alice') || '[]').some((r: { txId: string }) => r.txId === 'room-2')).toBe(true));
+    // The source ages out of the server page; the encrypted local pin archive keeps it available.
+    rows.splice(2, 1);
+    view.unmount(); mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Public cheese room/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pinned message history' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Meet here tomorrow')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-pin this message' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm pin' }));
+    await screen.findByRole('button', { name: 'Show pinned message' }, { timeout: 8000 });
+    expect(calls.transact).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(localStorage.getItem('cheesecrypt-room-controls-alice') || '[]').every((r: { memo: string }) => !r.memo.includes('Meet here tomorrow'))).toBe(true);
+  }, 25_000);
+  it('regular members can open owner pins but cannot pin or unpin', async () => {
+    const message = memo('Owner announcement', 0);
+    const decoded = decodeConversations([message], alice, { bob: bob.publicKey }, Date.now());
+    const digest = editTarget(decoded[0]);
+    calls.fetch.mockResolvedValue([message, { ...memo('fixture', 1, false), memo: encryptMemo(encodePin(id, 'bob', digest, true, message.time), alice.publicKey, bob.secretKey) }]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Public cheese room/ }));
+    const list = await screen.findByRole('list', { name: 'Chat messages' });
+    fireEvent.contextMenu(await within(list).findByText('Owner announcement'));
+    expect(screen.queryByRole('menuitem', { name: /Pin message/ })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Show pinned message' }));
+    expect(within(await screen.findByRole('dialog')).getByText('Owner announcement')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unpin' })).not.toBeInTheDocument();
+    expect(calls.transact).not.toHaveBeenCalled();
+  });
   it('replaces and removes my reaction with one signed send each and reads the encrypted result back', async () => {
     vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
     const time = Date.now() - 60_000;
