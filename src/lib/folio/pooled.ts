@@ -115,10 +115,41 @@ async function alcorPoolIds(account: string, io: AlcorReadIO): Promise<number[]>
  * Alcor's API says which pools the account is in; the amounts come from the
  * chain itself (positions are stored per pool, indexed by owner).
  */
-async function readAlcor(account: string, out: Map<TokenKey, PooledToken>, io: AlcorReadIO = PUBLIC_IO): Promise<void> {
-  const poolIds = await alcorPoolIds(account, io);
-  await Promise.all(poolIds.map(async (id) => {
-    const [posRes, poolRes] = await Promise.all([
+/** Pool reads at once: accounts in many pools otherwise burst dozens of reads and trip rate limits. */
+export const ALCOR_POOL_CONCURRENCY = 3;
+/** Attempts per read; one slow or throttled node must not make the whole liquidity figure unknown. */
+export const ALCOR_READ_ATTEMPTS = 3;
+
+/** Retries a read-only lookup with a short backoff; the last failure is rethrown (never treated as zero). */
+export async function withRetry<T>(read: () => Promise<T>, attempts = ALCOR_READ_ATTEMPTS, delayMs = 600): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try { return await read(); } catch (e) {
+      last = e;
+      if (i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+/** Runs tasks with at most `limit` in flight; rejects with the first failure after all settle. */
+async function pooledAll(items: number[], limit: number, task: (id: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  let failure: unknown = null;
+  const lane = async () => {
+    while (next < items.length) {
+      const id = items[next++];
+      try { await task(id); } catch (e) { failure ??= e; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  if (failure) throw failure;
+}
+
+async function readAlcor(account: string, out: Map<TokenKey, PooledToken>, io: AlcorReadIO = PUBLIC_IO, delayMs = 600): Promise<void> {
+  const poolIds = await withRetry(() => alcorPoolIds(account, io), ALCOR_READ_ATTEMPTS, delayMs);
+  await pooledAll(poolIds, ALCOR_POOL_CONCURRENCY, async (id) => {
+    const [posRes, poolRes] = await withRetry(() => Promise.all([
       io.tableRows<ChainPosition>({
         code: 'swap.alcor', scope: String(id), table: 'positions',
         index_position: 3, key_type: 'name', lower_bound: account, upper_bound: account, limit: 100,
@@ -126,7 +157,7 @@ async function readAlcor(account: string, out: Map<TokenKey, PooledToken>, io: A
       io.tableRows<ChainPool>({
         code: 'swap.alcor', scope: 'swap.alcor', table: 'pools', lower_bound: String(id), upper_bound: String(id), limit: 1,
       }),
-    ]);
+    ]), ALCOR_READ_ATTEMPTS, delayMs);
     const pool = poolRes?.rows?.[0];
     if (!pool || pool.id !== id) throw new Error(`Alcor pool ${id} not found`);
     const a = parseQty(pool.tokenA.quantity);
@@ -139,13 +170,13 @@ async function readAlcor(account: string, out: Map<TokenKey, PooledToken>, io: A
       add(out, pool.tokenA.contract, a.symbol, a.precision, floorTo(raw.rawA / 10 ** a.precision, a.precision), { venue: 'alcor', pair });
       add(out, pool.tokenB.contract, b.symbol, b.precision, floorTo(raw.rawB / 10 ** b.precision, b.precision), { venue: 'alcor', pair });
     }
-  }));
+  });
 }
 
 /** CHEESE the account holds across Alcor pools right now, and how many distinct pools hold it. Throws if any pool can't be read. */
-export async function fetchAlcorCheese(account: string, io?: AlcorReadIO): Promise<{ cheese: number; pools: number }> {
+export async function fetchAlcorCheese(account: string, io?: AlcorReadIO, delayMs = 600): Promise<{ cheese: number; pools: number }> {
   const out = new Map<TokenKey, PooledToken>();
-  await readAlcor(account, out, io);
+  await readAlcor(account, out, io, delayMs);
   const t = out.get('cheeseburger:CHEESE');
   return { cheese: t?.qty ?? 0, pools: new Set((t?.parts ?? []).filter(p => p.qty > 0).map(p => p.pair)).size };
 }
