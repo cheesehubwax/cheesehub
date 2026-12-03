@@ -2460,7 +2460,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                     {instant.ready ? '⚡ Instant' : '⚡ Go instant'}
                   </Button>
                   <CryptInstantDialog open={instantOpen} onOpenChange={setInstantOpen} account={account} ready={instant.ready} status={instant.status}
-                    quoteRam={instant.quoteRam} enable={instant.enable} revoke={instant.revoke} restore={instant.restore}
+                    quoteRam={instant.quoteRam} enable={instant.enable} revoke={instant.revoke}
                     currentKey={instant.key?.privateKey ?? null} idleLimit={instant.idleLimit} setIdleLimit={instant.setIdleLimit} />
                   </>}
                 </>} />

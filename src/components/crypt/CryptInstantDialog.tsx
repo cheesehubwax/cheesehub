@@ -2,29 +2,26 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { INSTANT_IDLE_CHOICES, INSTANT_MIN_FREE_RAM, INSTANT_PERMISSION, needsRam, type InstantStatus } from '@/lib/cryptInstant';
 
 /** Instant Messaging setup/removal dialog. Presentational: state and transactions live in useCryptInstant. */
-export function CryptInstantDialog({ open, onOpenChange, account, ready, status, quoteRam, enable, restore, revoke, currentKey, idleLimit, setIdleLimit }: {
+export function CryptInstantDialog({ open, onOpenChange, account, ready, status, quoteRam, enable, revoke, currentKey, idleLimit, setIdleLimit }: {
   open: boolean; onOpenChange: (v: boolean) => void; account: string; ready: boolean; status: InstantStatus | null;
   quoteRam: (s: InstantStatus | null) => Promise<{ needed: boolean; quantity: string | null }>;
   enable: (ramQuantity: string | null) => Promise<boolean>; revoke: () => Promise<boolean>;
-  restore: (privateKey: string) => Promise<boolean>; currentKey: string | null; idleLimit: number; setIdleLimit: (ms: number) => void;
+  currentKey: string | null; idleLimit: number; setIdleLimit: (ms: number) => void;
 }) {
   const [agreed, setAgreed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ram, setRam] = useState<{ needed: boolean; quantity: string | null } | null>(null);
-  const [pasted, setPasted] = useState('');
-  const [show, setShow] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmNew, setConfirmNew] = useState(false);
   const lowRam = needsRam(status);
 
   useEffect(() => {
     if (!open) return;
-    setError(null); setPasted(''); setShow(false); setCopied(false); setConfirmNew(false);
+    setError(null); setCopied(false); setConfirmNew(false);
     let live = true;
     void quoteRam(status).then(q => { if (live) setRam(q); });
     return () => { live = false; };
@@ -37,7 +34,6 @@ export function CryptInstantDialog({ open, onOpenChange, account, ready, status,
     finally { setBusy(false); }
   };
   const ramBlocked = lowRam && !ram?.quantity;
-  const reusable = !ready && !!status?.exists && status.linked && status.keys.length === 1;
   const copyKey = async () => {
     if (!currentKey) return;
     try { await navigator.clipboard.writeText(currentKey); setCopied(true); }
@@ -47,7 +43,7 @@ export function CryptInstantDialog({ open, onOpenChange, account, ready, status,
     <label className="flex items-center gap-2 text-xs text-muted-foreground">Stay unlocked for
       <select aria-label="Stay unlocked for" value={idleLimit} onChange={e => setIdleLimit(Number(e.target.value))}
         className="rounded border border-border bg-background px-2 py-1 text-foreground">
-        {INSTANT_IDLE_CHOICES.map(ms => <option key={ms} value={ms}>{ms / 3_600_000} hours</option>)}
+        {INSTANT_IDLE_CHOICES.map(ms => <option key={ms} value={ms}>{ms === 86_400_000 ? '1 day' : ms === 259_200_000 ? '3 days' : `${ms / 3_600_000} hours`}</option>)}
       </select>
       of inactivity
     </label>
@@ -79,17 +75,8 @@ export function CryptInstantDialog({ open, onOpenChange, account, ready, status,
               <li>The key is kept only in this tab. It is deleted when you close the tab, or after the chosen time without typing, clicking or scrolling.</li>
             </ul>
             {idleSelect}
-            {reusable && (
-              <div className="rounded border border-cheese/30 p-2 text-xs space-y-2">
-                <p>Instant Messaging is already set up for {account}. Paste its key to use it here with no Anchor approval and no change on chain.</p>
-                <div className="flex gap-2">
-                  <Input type={show ? 'text' : 'password'} aria-label="Existing Instant Messaging key" autoComplete="off" spellCheck={false}
-                    value={pasted} onChange={e => setPasted(e.target.value)} placeholder="PVT_K1_… or 5…" className="h-8 text-xs" />
-                  <Button size="sm" variant="ghost" onClick={() => setShow(v => !v)}>{show ? 'Hide' : 'Show'}</Button>
-                </div>
-                <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => run(() => restore(pasted))}
-                  className="bg-cheese text-primary-foreground hover:bg-cheese/90">Use my existing key</Button>
-              </div>
+            {status?.exists && (
+              <p className="text-xs text-muted-foreground">This browser's key was cleared. Re-activating makes a fresh key with one Anchor approval.</p>
             )}
             {lowRam && (
               <div className="rounded border border-cheese/30 p-2 text-xs space-y-1">
@@ -102,12 +89,12 @@ export function CryptInstantDialog({ open, onOpenChange, account, ready, status,
             )}
             {error && <p className="text-destructive text-xs">{error}</p>}
             {status?.exists && confirmNew && (
-              <p className="text-xs text-destructive">Creating a new key replaces the current one. Nightcrawler or other devices using the old key will stop sending until updated.</p>
+              <p className="text-xs text-destructive">The fresh key replaces the old one. Nightcrawler or other devices using the old key will stop sending until updated.</p>
             )}
-            <Button disabled={busy || !agreed || ramBlocked || !status} variant={status?.exists ? 'outline' : 'default'}
+            <Button disabled={busy || !agreed || ramBlocked || !status} 
               onClick={() => { if (status?.exists && !confirmNew) { setConfirmNew(true); return; } void run(() => enable(ram?.quantity ?? null)); }}
-              className={status?.exists ? undefined : 'bg-cheese text-primary-foreground hover:bg-cheese/90'}>
-              {busy ? 'Waiting for Anchor…' : status?.exists ? (confirmNew ? 'Replace key (Anchor)' : 'Create new key') : lowRam && ram?.quantity ? `Buy RAM & switch on` : 'Switch on Instant Messaging'}
+              className="bg-cheese text-primary-foreground hover:bg-cheese/90">
+              {busy ? 'Waiting for Anchor…' : status?.exists ? (confirmNew ? 'Confirm in Anchor' : 'Re-activate Instant Messaging') : lowRam && ram?.quantity ? `Buy RAM & switch on` : 'Switch on Instant Messaging'}
             </Button>
             {!status && <p className="text-xs text-muted-foreground">Reading your account…</p>}
           </div>

@@ -44,8 +44,8 @@ const activityKey = (account: string) => `cheesecrypt-instant-active:${account}`
 
 /** Default: after this long with no typing, clicking, touching or scrolling, the browser key is dropped. */
 export const INSTANT_IDLE_LIMIT_MS = 4 * 60 * 60 * 1000;
-/** Device-selectable idle limits (4h default, at most 24h). */
-export const INSTANT_IDLE_CHOICES = [4, 12, 24].map(h => h * 60 * 60 * 1000);
+/** Device-selectable idle limits (4h default, at most 72h). The key still lives only in tab sessionStorage. */
+export const INSTANT_IDLE_CHOICES = [4, 12, 24, 72].map(h => h * 60 * 60 * 1000);
 const idleLimitKey = 'cheesecrypt-instant-idle-limit';
 
 /** The chosen idle limit; anything missing or not an allowed choice falls back to 4 hours. */

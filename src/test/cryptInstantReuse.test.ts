@@ -50,6 +50,12 @@ describe('Instant idle limit choice', () => {
     expect(getInstantIdleLimit()).toBe(4 * HOUR);
     expect(() => setInstantIdleLimit(48 * HOUR)).toThrow();
   });
+  it('offers 3 days and drops the key after 72 idle hours', () => {
+    setInstantIdleLimit(72 * HOUR);
+    expect(getInstantIdleLimit()).toBe(72 * HOUR);
+    expect(instantIdleExpired(0, 71 * HOUR)).toBe(false);
+    expect(instantIdleExpired(0, 73 * HOUR)).toBe(true);
+  });
   it('keeps the key for the chosen 24 hours, then drops it', () => {
     setInstantIdleLimit(24 * HOUR);
     expect(instantIdleExpired(0, 23 * HOUR)).toBe(false);
