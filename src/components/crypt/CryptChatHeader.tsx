@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, MoreHorizontal, Pencil, UserPlus } from 'lucide-react';
+import { ChevronDown, MoreHorizontal, Pencil, Search, UserPlus } from 'lucide-react';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useEffect, useState } from 'react';
 import { JITTER_EVENT, isJitterOnForChat, jitterChatKey, loadSendJitter, saveSendJitter, setChatJitter } from '@/lib/cryptNetworkPrivacy';
@@ -19,7 +19,7 @@ type Notice = { kind: 'joined' | 'leave' | 'friend' | 'friend-ok' | 'profile'; i
 /** Chat title bar: friend or group title, Members dropdown and per-chat actions. State lives in Messenger. */
 export function CryptChatHeader({
   account, active, activeGroup, activeInvite, keyAvatar, avatars, contacts, blocked, friendDeclines, setFriendDeclines,
-  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey,
+  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch,
 }: {
   account: string; active: string | null; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined;
   keyAvatar?: CryptAvatar; avatars: Record<string, CryptAvatar>; contacts: Record<string, string>; blocked: string[];
@@ -41,10 +41,13 @@ export function CryptChatHeader({
   instantReady?: boolean;
   /** Shared room key state; `onSend` only for the owner (turn on, or change the key). */
   sharedKey?: { on: boolean; onSend?: () => void; onDisable?: () => void };
+  /** Opens the in-chat search bar; the bar stays collapsed until pressed. */
+  onSearch?: () => void;
 }) {
   // Per-chat random send delay; the master mode and delay range live in Privacy settings.
   const [jitter, setJitter] = useState(loadSendJitter);
   useEffect(() => { const f = () => setJitter(loadSendJitter()); window.addEventListener(JITTER_EVENT, f); window.addEventListener('storage', f); return () => { window.removeEventListener(JITTER_EVENT, f); window.removeEventListener('storage', f); }; }, []);
+  const searchButton = onSearch ? <Button size="sm" variant="ghost" className="h-7 w-7 p-0" aria-label="Search this chat" title="Search this chat" onClick={onSearch}><Search className="h-4 w-4" /></Button> : undefined;
   const privacySub = (chat: string) => {
     const mine = jitter.chats.includes(jitterChatKey(account, chat));
     return <DropdownMenuSub>
@@ -111,6 +114,7 @@ export function CryptChatHeader({
                     return undefined;
                   })}
                 <span className="ml-auto flex items-center gap-1">
+                  {searchButton}
                   {(activeInvite.status === 'joined' || onReportRoom) && <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button size="sm" className="h-7 w-7 p-0 bg-cheese text-primary-foreground hover:bg-cheese/90 hover:text-primary-foreground" aria-label="Group options" title="Group options"><MoreHorizontal className="h-4 w-4" /></Button>
@@ -142,8 +146,10 @@ export function CryptChatHeader({
               <span aria-hidden>👥</span>
               <span className="break-words">Group</span>
               {membersDropdown(activeGroup.members, undefined, member => member !== account && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Edit nickname for ${member}`} title={`Edit nickname for ${member}`} onClick={() => setEditingFriend(member)}><Pencil className="h-3 w-3" /></Button>)}
+              {searchButton && <span className="ml-auto flex items-center gap-1">{searchButton}</span>}
             </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{!contacts[active] && <CryptTrustBadge account={active} />}</>}
             {!activeGroup && !activeInvite && <span className="ml-auto flex items-center gap-1">
+              {searchButton}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" className="h-7 w-7 p-0 bg-cheese text-primary-foreground hover:bg-cheese/90 hover:text-primary-foreground" aria-label="Private chat options" title="Private chat options"><MoreHorizontal className="h-4 w-4" /></Button>

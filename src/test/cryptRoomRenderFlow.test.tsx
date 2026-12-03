@@ -230,7 +230,9 @@ describe('authenticated public-room rendering', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply (92 remaining)' }));
     expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (91 remaining)' })).toBeInTheDocument();
     expect(within(list).getByText('answer 0').closest('li')?.dataset.replyHighlighted).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Search chat' }));
+    expect(screen.queryByRole('textbox', { name: 'Search this chat' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Search this chat' }));
+    expect(screen.getByRole('textbox', { name: 'Search this chat' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Search this chat' }), { target: { value: 'answer 91' } });
     await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /^bob.*1 unread$/ }));

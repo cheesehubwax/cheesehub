@@ -2300,6 +2300,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
+        onSearch={() => setSearchOpen(true)}
         sharedKey={activeInvite && activeInvite.isCreator && activeInvite.status === 'joined' && listedIds.has(activeInvite.invite.id)
           ? { on: !!roomKeysNow[activeInvite.invite.id], onSend: () => void sendRoomKey(activeInvite.invite.id), onDisable: () => void sendRoomKey(activeInvite.invite.id, true) }
           : activeInvite ? { on: !!roomKeysNow[activeInvite.invite.id] } : undefined}
@@ -2347,8 +2348,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                 })()}
               </DialogContent>
             </Dialog>
-            <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">
-              {searchOpen ? <>
+            {searchOpen && <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">
                 <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <Input autoFocus value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search this chat…" aria-label="Search this chat"
                   className="h-7 flex-1 text-xs"
@@ -2359,8 +2359,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Older match" disabled={!searchMatches.length} onClick={() => stepSearch(-1)}><ChevronUp className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Newer match" disabled={!searchMatches.length} onClick={() => stepSearch(1)}><ChevronDown className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Close search" onClick={() => { setSearchOpen(false); setSearchQuery(''); }}><X className="h-4 w-4" /></Button>
-              </> : <Button size="sm" variant="ghost" className="ml-auto h-7 gap-1 text-xs font-normal" onClick={() => setSearchOpen(true)}><Search className="h-3.5 w-3.5" /> Search chat</Button>}
-            </div>
+            </div>}
             {(replyNavigation.failed || reactionNavigation.failed) && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-sm text-muted-foreground">
               <span>Reply navigation paused. Your conversation is still open.</span>
               <Button size="sm" variant="outline" onClick={() => { replyNavigation.retry(); reactionNavigation.retry(); replyNavigation.inspectVisible(); }}>Retry navigation</Button>
