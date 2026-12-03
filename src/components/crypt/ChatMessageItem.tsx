@@ -114,11 +114,17 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       </div>
       </>}
       {!hidden && reactions && reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">
-        {reactions.map(r => <Button key={r.emoji} type="button" variant="ghost" disabled={!onReact} onClick={() => onReact?.(r.emoji)}
-          title={`${r.from.map(nameFor).join(', ')}${r.mine && onReact ? ' · Remove your reaction' : ''}`} aria-label={`${r.emoji} ${r.count}${r.mine ? ', including you' : ''}`} aria-pressed={r.mine}
-          className={cn('h-auto rounded-full border px-1.5 py-0.5 text-xs leading-none', r.mine ? 'border-cheese bg-cheese/20' : 'border-border bg-background/60', onReact && 'hover:bg-cheese/30')}>
-          {r.emoji} {r.count}
-        </Button>)}
+        {reactions.map(r => {
+          // Pills look identical whether or not the 24-hour edit window is still open: a
+          // disabled button would fade them, so expired ones render as plain, unstyled-matching text.
+          const pill = cn('h-auto rounded-full border px-1.5 py-0.5 text-xs leading-none', r.mine ? 'border-cheese bg-cheese/20' : 'border-border bg-background/60');
+          const title = `${r.from.map(nameFor).join(', ')}${r.mine && onReact ? ' · Remove your reaction' : ''}`;
+          const label = `${r.emoji} ${r.count}${r.mine ? ', including you' : ''}`;
+          return onReact
+            ? <Button key={r.emoji} type="button" variant="ghost" onClick={() => onReact(r.emoji)} title={title} aria-label={label} aria-pressed={r.mine}
+              className={cn(pill, 'hover:bg-cheese/30')}>{r.emoji} {r.count}</Button>
+            : <span key={r.emoji} title={title} aria-label={label} className={cn(pill, 'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium')}>{r.emoji} {r.count}</span>;
+        })}
       </div>}
       <p className="text-[10px] opacity-70 mt-1">
         {delivery && <span className={cn('mr-1 font-semibold', delivery === 'permanent' && 'text-cheese')} role="img"
