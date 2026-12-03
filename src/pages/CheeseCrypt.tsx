@@ -30,7 +30,7 @@ import { useCryptReplyNavigation } from '@/hooks/useCryptReplyNavigation';
 import { useCryptReactionNavigation } from '@/hooks/useCryptReactionNavigation';
 import { buildTipTransfer, encodeTip, isTipCommand, parseTipCommand, type Tip } from '@/lib/cryptTips';
 import { cryptTokenBalance } from '@/lib/cryptChainRead';
-import { activeReactions, canReact, encodeReaction, isReaction, reactionPills, targetRef, type ReactionEmoji } from '@/lib/cryptReactions';
+import { activeReactions, encodeReaction, reactionOpen, isReaction, reactionPills, targetRef, type ReactionEmoji } from '@/lib/cryptReactions';
 import { useCryptJoinAlerts } from '@/hooks/useCryptJoinAlerts';
 import { AvatarEditor, WalletAvatarPicker } from '@/components/crypt/AvatarEditor';
 import { CryptNftCard } from '@/components/crypt/CryptNftCard';
@@ -1638,7 +1638,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   /** A reaction is a tiny encrypted message to the same recipients; tapping your own pill removes it. */
   const sendReaction = async (m: ConversationEntry, emoji: ReactionEmoji) => {
     if (!key || !active || missingKeys.length || busy) return;
-    if (!canReact(m.time)) { toast({ title: 'The 24-hour reaction window has ended', variant: 'destructive' }); return; }
+    if (!reactionOpen(threadReactions, account, targetRef(m.from, m.time))) { toast({ title: 'Reactions can only be changed or removed within 24 hours of placing them', variant: 'destructive' }); return; }
     if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     const mine = !!pillsByTarget.get(targetRef(m.from, m.time))?.some(p => p.emoji === emoji && p.mine);
@@ -2385,7 +2385,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                     highlighted={replyNavigation.highlighted.has(m.key)} reactionHighlighted={reactionNavigation.highlighted === m.key}
                     pin={pinAction(m)} pinHighlighted={pinFocus === m.key}
                     reactions={pillsByTarget.get(targetRef(m.from, m.time))}
-                    onReact={canReact(m.time, clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined') && !m.missing ? (emoji) => void sendReaction(m, emoji) : undefined}
+                    onReact={reactionOpen(threadReactions, account, targetRef(m.from, m.time), clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined') && !m.missing ? (emoji) => void sendReaction(m, emoji) : undefined}
                     searchHit={searchMatchSet.has(m.key) ? (currentMatch === m.key ? 'current' : 'match') : undefined} reportHighlighted={reportFocus === m.key} report={reportAction(m)}
                     editable={canEdit(m, account, clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined')} onEdit={beginEdit}
                     onReply={(x) => { setEditingMessage(null); setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text, !!x.voice) }); setVoice(null); setTimeout(() => composerRef.current?.focus(), 0); }}

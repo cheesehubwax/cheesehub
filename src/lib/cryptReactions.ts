@@ -17,8 +17,12 @@ export interface ReactionRow { key: string; from: string; time: number; text: st
 export const isReaction = (text: string | null | undefined) => !!text && (text.startsWith(REACTION_MARK) || text.startsWith(REACTION_SET_MARK));
 export const targetRef = (author: string, time: number) => `${author}:${time}`;
 
-/** Same inclusive 24-hour window as message edits, measured from the target message. */
-export const canReact = (time: number, now = Date.now()) => Number.isSafeInteger(time) && time >= 0 && Number.isSafeInteger(now) && now >= time && now - time <= EDIT_WINDOW_MS;
+/**
+ * Same inclusive 24-hour window as message edits, measured from when the reactor first placed their
+ * current reaction on that message. Adding a first reaction is allowed at any age; only changing or
+ * removing it is bounded. Replacing never restarts the window.
+ */
+export const canChangeReaction = (placed: number, now = Date.now()) => Number.isSafeInteger(placed) && placed >= 0 && Number.isSafeInteger(now) && now >= placed && now - placed <= EDIT_WINDOW_MS;
 
 export function encodeReaction(r: ParsedReaction): string {
   if (!/^[a-z1-5.]{1,12}$/.test(r.author) || !Number.isSafeInteger(r.time) || r.time < 0 || !REACTION_EMOJIS.includes(r.emoji)) throw new Error('Invalid reaction');
@@ -34,7 +38,7 @@ export function parseReaction(text: string | null | undefined): ParsedReaction |
   return { add: m[2] === '+', author: m[3], time, emoji: m[5] as ReactionEmoji, ...(m[1] === '2' ? { replace: true as const } : {}) };
 }
 
-export interface ActiveReaction { key: string; from: string; time: number; emoji: ReactionEmoji; target: string }
+export interface ActiveReaction { key: string; from: string; time: number; emoji: ReactionEmoji; target: string; placed: number }
 
 /**
  * Replays complete reactions oldest-first: the newest add/remove per reactor + target + emoji wins.
@@ -42,23 +46,44 @@ export interface ActiveReaction { key: string; from: string; time: number; emoji
  */
 export function activeReactions(rows: ReactionRow[], targets: Set<string>): ActiveReaction[] {
   const state = new Map<string, ActiveReaction | null>();
+  // reactor|target → when their currently standing reaction set was first placed.
+  const placedAt = new Map<string, number>();
   for (const row of [...rows].sort((a, b) => a.time - b.time || a.key.localeCompare(b.key))) {
     if (row.missing) continue;
     const r = parseReaction(row.text);
     if (!r) continue;
     const target = targetRef(r.author, r.time);
-    if (!targets.has(target) || !canReact(r.time, row.time)) continue;
+    if (!targets.has(target) || !Number.isSafeInteger(row.time) || row.time < r.time) continue;
+    const who = `${row.from}|${target}`;
+    const standing = [...state.values()].some(x => x?.from === row.from && x.target === target);
+    if (!standing) placedAt.delete(who);
+    const placed = placedAt.get(who);
+    if (placed !== undefined && !canChangeReaction(placed, row.time)) continue;
+    if (placed === undefined && !r.add) continue;
     // R2 is an atomic set/clear: preserve R1 history, but never require two broadcasts to replace.
     if (r.replace) for (const [id, previous] of state) {
       if (previous?.from === row.from && previous.target === target) state.delete(id);
     }
     const id = `${row.from}|${target}|${r.emoji}`;
-    state.set(id, r.add ? { key: row.key, from: row.from, time: row.time, emoji: r.emoji, target } : null);
+    const since = placed ?? row.time;
+    state.set(id, r.add ? { key: row.key, from: row.from, time: row.time, emoji: r.emoji, target, placed: since } : null);
+    if ([...state.values()].some(x => x?.from === row.from && x.target === target)) placedAt.set(who, since);
+    else placedAt.delete(who);
   }
   return [...state.values()].filter((x): x is ActiveReaction => !!x);
 }
 
 export interface ReactionPill { emoji: ReactionEmoji; count: number; mine: boolean; from: string[] }
+
+/** When this account's standing reaction on a target was placed, or undefined if it has none. */
+export const myReactionPlaced = (active: ActiveReaction[], account: string, target: string) =>
+  active.find(r => r.from === account && r.target === target)?.placed;
+
+/** True when the account may react to this target now: no standing reaction yet, or still inside its window. */
+export const reactionOpen = (active: ActiveReaction[], account: string, target: string, now = Date.now()) => {
+  const placed = myReactionPlaced(active, account, target);
+  return placed === undefined || canChangeReaction(placed, now);
+};
 
 /** Pills per target, in palette order. */
 export function reactionPills(active: ActiveReaction[], account: string): Map<string, ReactionPill[]> {
