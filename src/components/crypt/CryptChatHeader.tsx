@@ -19,7 +19,7 @@ type Notice = { kind: 'joined' | 'leave' | 'friend' | 'friend-ok' | 'profile'; i
 /** Chat title bar: friend or group title, Members dropdown and per-chat actions. State lives in Messenger. */
 export function CryptChatHeader({
   account, active, activeGroup, activeInvite, keyAvatar, avatars, contacts, blocked, friendDeclines, setFriendDeclines,
-  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, quantum,
+  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, onMarkRead, quantum,
 }: {
   account: string; active: string | null; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined;
   keyAvatar?: CryptAvatar; avatars: Record<string, CryptAvatar>; contacts: Record<string, string>; blocked: string[];
@@ -43,6 +43,8 @@ export function CryptChatHeader({
   sharedKey?: { on: boolean; onSend?: () => void; onDisable?: () => void };
   /** Opens the in-chat search bar; the bar stays collapsed until pressed. */
   onSearch?: () => void;
+  /** Clears unread messages, replies and reactions in the open chat. */
+  onMarkRead?: () => void;
   /** Quantum Shield for the open direct chat; `onStart` only when a handshake can be sent now. */
   quantum?: { on: boolean; onStart?: () => void };
 }) {
@@ -122,6 +124,7 @@ export function CryptChatHeader({
                       <Button size="sm" className="h-7 w-7 p-0 bg-cheese text-primary-foreground hover:bg-cheese/90 hover:text-primary-foreground" aria-label="Group options" title="Group options"><MoreHorizontal className="h-4 w-4" /></Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-52">
+                      {onMarkRead && <DropdownMenuItem onSelect={onMarkRead}>✅ Mark all as read</DropdownMenuItem>}
                       {activeInvite.status === 'joined' && <DropdownMenuItem title="Send your current name and picture to everyone in this group, including people who aren't your friends" onSelect={() => setPendingNotice({ kind: 'profile', id: activeInvite.invite.id })}>📣 Share my profile</DropdownMenuItem>}
                       {activeInvite.isCreator && activeInvite.status === 'joined' && <DropdownMenuItem onSelect={() => setEditingInvite({ id: activeInvite.invite.id, name: activeInvite.name, avatar: activeInvite.avatar })}>✏️ Edit group</DropdownMenuItem>}
                       {active && activeInvite.status === 'joined' && privacySub(active)}
@@ -157,6 +160,7 @@ export function CryptChatHeader({
                   <Button size="sm" className="h-7 w-7 p-0 bg-cheese text-primary-foreground hover:bg-cheese/90 hover:text-primary-foreground" aria-label="Private chat options" title="Private chat options"><MoreHorizontal className="h-4 w-4" /></Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
+                  {onMarkRead && <DropdownMenuItem onSelect={onMarkRead}>✅ Mark all as read</DropdownMenuItem>}
                   <DropdownMenuItem onSelect={() => setEditingFriend(active)}>✏️ Edit nickname</DropdownMenuItem>
                   {privacySub(active)}
                   {contacts[active] && onVerify && <DropdownMenuItem className={cn(verify === 'changed' && 'text-destructive focus:text-destructive')} onSelect={onVerify}

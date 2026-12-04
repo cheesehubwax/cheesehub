@@ -36,13 +36,22 @@ export function baselineMarks(messages: Msg[], account: string): ReadMarks {
   return out;
 }
 
+/**
+ * Read point for a conversation with no stored marker (room history that loaded late, a room recovered after the
+ * device baseline): the newest marker this device holds, i.e. the last thing read anywhere. Never 0 once any marker
+ * exists, so old history never resurfaces as new; messages after the reader's last activity still count.
+ */
+export const defaultMark = (marks: ReadMarks): number => Object.values(marks).reduce((a, t) => Math.max(a, t), 0);
+export const markFor = (marks: ReadMarks, id: string, fallback = defaultMark(marks)): number => marks[id] ?? fallback;
+
 /** Incoming messages newer than the read marker, per conversation. Own messages never count. */
 export function unreadCounts(messages: Msg[], account: string, marks: ReadMarks): Record<string, number> {
   const out: Record<string, number> = {};
+  const fallback = defaultMark(marks);
   for (const m of messages) {
     if (!validMessage(m) || m.from === account) continue;
     const id = conversationId(m, account);
-    if (m.time > (marks[id] ?? 0)) out[id] = (out[id] ?? 0) + 1;
+    if (m.time > markFor(marks, id, fallback)) out[id] = (out[id] ?? 0) + 1;
   }
   return out;
 }
@@ -50,10 +59,11 @@ export function unreadCounts(messages: Msg[], account: string, marks: ReadMarks)
 /** Unread incoming replies to this account's own messages, per conversation (shown in a different colour). */
 export function unreadReplies(messages: Msg[], account: string, marks: ReadMarks): Record<string, number> {
   const out: Record<string, number> = {};
+  const fallback = defaultMark(marks);
   for (const m of messages) {
     if (!validMessage(m) || m.from === account || !repliesTo(m.text, account)) continue;
     const id = conversationId(m, account);
-    if (m.time > (marks[id] ?? 0)) out[id] = (out[id] ?? 0) + 1;
+    if (m.time > markFor(marks, id, fallback)) out[id] = (out[id] ?? 0) + 1;
   }
   return out;
 }

@@ -62,7 +62,7 @@ import { DeviceTransferReceiveDialog } from '@/components/crypt/DeviceTransferRe
 import { loadPrivacyMode, savePrivacyMode, type PrivacyMode } from '@/lib/cryptNetworkPrivacy';
 import { fetchSponsorBudget, invalidateSponsorBudget, isSponsorRejection, sponsorCryptActions, sponsorRemaining, SPONSOR_PART_UNITS } from '@/lib/cryptSponsor';
 import { buildVoiceBatches, voiceNoteCost, voicePartCount, voiceTransactions, type VoiceClip } from '@/lib/cryptVoice';
-import { baselineMarks, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
+import { baselineMarks, defaultMark, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
 import { readKeyFileJson } from '@/lib/cryptKeyFileText';
 import { isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
 import { buildGroupMessageActions, decodeConversations, groupMessageCost, groupMessageSize, isDirectMessage, loadGroups, loadHiddenGroups, mergeGroups, saveGroups, setGroupHidden, type CryptGroup } from '@/lib/cryptGroups';
@@ -1252,19 +1252,29 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   readMarksRef.current = readMarks;
   const resumeRef = useRef<{ id: string | null; at: number | null }>({ id: null, at: null });
   if (resumeRef.current.id !== active) {
-    // A chat with unread messages but no stored marker yet (fresh login, recovered room) resumes from the start,
-    // matching unreadCounts, which treats a missing marker as 0.
-    const mark = active ? readMarksRef.current?.[active] : undefined;
+    // A chat with no stored marker yet (late-loading room history, recovered room) resumes from the device's newest
+    // marker, matching unreadCounts; it only resumes from the start when this device has no markers at all.
+    const marks = readMarksRef.current;
+    const mark = !active || !marks ? undefined : marks[active] ?? defaultMark(marks);
     resumeRef.current = { id: active, at: !active ? null : mark != null ? mark : (unread[active] ?? 0) > 0 ? 0 : null };
   }
   const resumeAt = resumeRef.current.id === active ? resumeRef.current.at : null;
   const firstNew = firstUnreadIndex(thread, resumeAt);
+  const reactionSeenRef = useRef<(keys: string[]) => void>(() => {});
   const replyNavigation = useCryptReplyNavigation(account, active, thread, resumeAt, listRef, (time) => {
     if (!active || !readMarks || time <= (readMarks[active] ?? 0)) return;
     const next = { ...readMarks, [active]: time };
     saveReadMarks(account, next); setReadMarks(next);
-  }, listElement);
+  }, listElement, (keys) => reactionSeenRef.current(keys));
   const reactionNavigation = useCryptReactionNavigation(account, active, threadReactions, rowForTarget, resumeAt, listRef);
+  reactionSeenRef.current = reactionNavigation.markRowsSeen;
+  /** Header "Mark all as read": advance the open chat's marker to its newest message and clear its reply/reaction queues. */
+  const markAllRead = () => {
+    if (!active) return;
+    replyNavigation.clearAll(); reactionNavigation.clearAll();
+    const newest = thread.reduce((t, m) => Math.max(t, m.time), 0);
+    if (readMarks && newest > (readMarks[active] ?? 0)) { const next = { ...readMarks, [active]: newest }; saveReadMarks(account, next); setReadMarks(next); }
+  };
   // Reports addressed to me in the open room, matched to their message row by author + pre-edit digest.
   const reportedRows = useMemo(() => {
     if (!activeInvite || activeInvite.status !== 'joined') return [] as { report: string; key: string }[];
@@ -2336,7 +2346,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         quantum={pqState ? { on: pqState.on, onStart: !pqState.on && !pqState.incoming && !pqState.outgoing ? () => { if (pq.upgraded) void sendQuantumNotice('offer'); else setPqUpgradeOpen(true); } : undefined } : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => setSearchOpen(true)} onMarkRead={markAllRead}
         sharedKey={activeInvite && activeInvite.isCreator && activeInvite.status === 'joined' && listedIds.has(activeInvite.invite.id)
           ? { on: !!roomKeysNow[activeInvite.invite.id], onSend: () => void sendRoomKey(activeInvite.invite.id), onDisable: () => void sendRoomKey(activeInvite.invite.id, true) }
           : activeInvite ? { on: !!roomKeysNow[activeInvite.invite.id] } : undefined}

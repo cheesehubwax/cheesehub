@@ -30,7 +30,7 @@ function save(account: string, store: ReplyStore) {
 }
 
 /** Separate per-message receipts: jumping past a reply never marks that skipped reply viewed. */
-export function useCryptReplyNavigation(account: string, active: string | null, thread: ReplyMessage[], resumeAt: number | null, list: RefObject<HTMLOListElement>, onRead?: (time: number) => void, listElement?: HTMLOListElement | null) {
+export function useCryptReplyNavigation(account: string, active: string | null, thread: ReplyMessage[], resumeAt: number | null, list: RefObject<HTMLOListElement>, onRead?: (time: number) => void, listElement?: HTMLOListElement | null, onVisible?: (keys: string[]) => void) {
   const [store, setStore] = useState<ReplyStore>(() => load(account));
   const guard = useCryptNavigationGuard(active);
   const [highlighted, setHighlighted] = useState<{ id: string | null; keys: Set<string> }>({ id: active, keys: new Set() });
@@ -41,8 +41,8 @@ export function useCryptReplyNavigation(account: string, active: string | null, 
     return thread.filter(m => m.from !== account && m.missing === 0 && repliesTo(m.text, account)
       && !seen.has(m.key) && (savedPending.has(m.key) || (resumeAt !== null && m.time > resumeAt)));
   }, [active, store, thread, account, resumeAt]);
-  const current = useRef({ active, pending, store, thread, onRead });
-  current.current = { active, pending, store, thread, onRead };
+  const current = useRef({ active, pending, store, thread, onRead, onVisible });
+  current.current = { active, pending, store, thread, onRead, onVisible };
   const reported = useRef({ active, time: 0 });
   if (reported.current.active !== active) reported.current = { active, time: 0 };
 
@@ -64,6 +64,17 @@ export function useCryptReplyNavigation(account: string, active: string | null, 
     setStore(next);
     setHighlighted(prev => ({ id, keys: new Set([...(prev.id === id ? prev.keys : []), ...viewed]) }));
   }, [account]);
+  /** "Mark all as read": every queued and saved reply in the open chat becomes seen. */
+  const clearAll = useCallback(() => {
+    const { active: id, pending: queue, store: latest } = current.current;
+    if (!id) return;
+    const old = latest[id] ?? { pending: [], seen: [] };
+    const next = { ...latest, [id]: { pending: [], seen: [...new Set([...old.seen, ...old.pending, ...queue.map(m => m.key)])] } };
+    current.current.store = next;
+    current.current.pending = [];
+    save(account, next);
+    setStore(next);
+  }, [account]);
   const inspectNow = useCallback(() => {
     const el = list.current;
     if (!el || document.visibilityState === 'hidden') return;
@@ -83,6 +94,7 @@ export function useCryptReplyNavigation(account: string, active: string | null, 
     const newestVisible = rows.reduce((time, m) => visible.has(m.key) ? Math.max(time, m.time) : time, 0);
     // Persist per-message receipts before advancing the timestamp (including reentrant read callbacks).
     consume(keys);
+    current.current.onVisible?.(keys);
     if (read && newestVisible > reported.current.time) {
       reported.current.time = newestVisible;
       read(newestVisible);
@@ -148,5 +160,5 @@ export function useCryptReplyNavigation(account: string, active: string | null, 
     else el.scrollTop = top;
     consume([next.key]);
   });
-  return { pending, jump, inspectVisible, failed: guard.failed, retry: guard.retry, highlighted: highlighted.id === active ? highlighted.keys : new Set<string>() };
+  return { pending, jump, inspectVisible, clearAll, failed: guard.failed, retry: guard.retry, highlighted: highlighted.id === active ? highlighted.keys : new Set<string>() };
 }

@@ -27,3 +27,16 @@ describe('CHEESECrypt unread badges', () => {
     expect(unreadCounts(next, me, loadReadMarks(me)!)).toEqual({ carol: 1 });
   });
 });
+
+describe('late-loading conversations without a stored marker', () => {
+  it('treat history before the newest device marker as read, but count later messages', async () => {
+    const { unreadCounts, unreadReplies } = await import('@/lib/cryptUnread');
+    const marks = { bob: 500 };
+    const msgs = [
+      { from: 'carol', to: 'me', time: 100, group: { id: 'abcdef0123456789' }, text: null },
+      { from: 'carol', to: 'me', time: 600, group: { id: 'abcdef0123456789' }, text: null },
+    ];
+    expect(unreadCounts(msgs, 'me', marks)).toEqual({ 'group:abcdef0123456789': 1 });
+    expect(unreadReplies(msgs, 'me', {})).toEqual({});
+  });
+});

@@ -40,8 +40,8 @@ export function pendingReactionTargets(reactions: ActiveReaction[], account: str
 }
 
 /**
- * Independent of reply receipts: a reaction is only marked seen by landing on it with the 🧀 button,
- * never by being on screen during scrolling or a reply jump.
+ * Independent of reply receipts: a reaction is marked seen when its message row is on screen in the open chat
+ * (markRowsSeen, fed by the reply viewport observer) or when landed on with the 🧀 button.
  */
 export function useCryptReactionNavigation(account: string, active: string | null, reactions: ActiveReaction[], rowFor: Map<string, { key: string; time: number }>, resumeAt: number | null, list: RefObject<HTMLOListElement>) {
   const [store, setStore] = useState<Store>(() => load(account));
@@ -70,6 +70,29 @@ export function useCryptReactionNavigation(account: string, active: string | nul
     save({ ...latest.store, [active]: { ...old, pending: keys } });
   }, [active, store, pending, save]);
 
+  /** Rows currently visible in the chat list: their reactions count as seen. */
+  const markRowsSeen = useCallback((rowKeys: string[]) => {
+    const { active: id, pending: queue, store: latest } = current.current;
+    if (!id || !rowKeys.length) return;
+    const rows = new Set(rowKeys);
+    const viewed = queue.filter(p => rows.has(p.key)).flatMap(p => p.reactions);
+    if (!viewed.length) return;
+    const done = new Set(viewed);
+    const old = latest[id] ?? { pending: [], seen: [] };
+    save({ ...latest, [id]: {
+      pending: [...new Set([...old.pending, ...queue.flatMap(p => p.reactions)])].filter(k => !done.has(k)),
+      seen: [...new Set([...old.seen, ...viewed])],
+    } });
+    current.current.pending = queue.filter(p => !rows.has(p.key));
+  }, [save]);
+  /** "Mark all as read": every queued and saved reaction in the open chat becomes seen. */
+  const clearAll = useCallback(() => {
+    const { active: id, pending: queue, store: latest } = current.current;
+    if (!id) return;
+    const old = latest[id] ?? { pending: [], seen: [] };
+    save({ ...latest, [id]: { pending: [], seen: [...new Set([...old.seen, ...old.pending, ...queue.flatMap(p => p.reactions)])] } });
+    current.current.pending = [];
+  }, [save]);
   const jump = () => guard.run(() => {
     const { active: id, pending: queue, store: latest } = current.current;
     const next = queue[0];
@@ -88,5 +111,5 @@ export function useCryptReactionNavigation(account: string, active: string | nul
     current.current.pending = queue.slice(1);
     setHighlighted({ id, key: next.key });
   });
-  return { pending, jump, failed: guard.failed, retry: guard.retry, highlighted: highlighted.id === active ? highlighted.key : null };
+  return { pending, jump, markRowsSeen, clearAll, failed: guard.failed, retry: guard.retry, highlighted: highlighted.id === active ? highlighted.key : null };
 }
