@@ -103,7 +103,11 @@ import { CryptComposer } from '@/components/crypt/CryptComposer';
 import { DiscoverRoomsDialog, JoinRequests, RoomSettingsDialog } from '@/components/crypt/PublicRooms';
 import { ReportRoomDialog } from '@/components/crypt/ReportRoomDialog';
 import { buildReportAction, type ReportReason } from '@/lib/cryptRoomReports';
-import { fetchRoomMemos, forgetSessionKey, loadPreviousKeys, applyContactRotation, senderKey } from '@/lib/cheeseCrypt';
+import { fetchRoomMemos, forgetSessionKey, loadPreviousKeys, applyContactRotation, senderKey, encryptDirectMemo } from '@/lib/cheeseCrypt';
+import { newPqcMaterial } from '@/lib/cryptPqcState';
+import { useCryptQuantum } from '@/hooks/useCryptQuantum';
+import { clearPqcMemo, isPqcNotice } from '@/lib/cryptPqcHandshake';
+import { QuantumOfferNotice, QuantumUpgradeBanner, QuantumUpgradeDialog } from '@/components/crypt/CryptQuantumUpgrade';
 import { isRotateNotice, loadRotation, markAnnounced, noticeMemos, pendingContactRotations, unannouncedFriends } from '@/lib/cryptKeyRing';
 import { PROFILE_RECIPIENTS_PER_TX } from '@/lib/cryptProfileNotes';
 import { useCryptKeyRotation } from '@/hooks/useCryptKeyRotation';
@@ -175,6 +179,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const panicLock = useCallback(() => {
     const h = loadHardening();
     forgetSessionKey(account);
+    clearPqcMemo();
     forgetInstantKey(account);
     toast({ title: 'Signed out' });
     if (!h.cold) { onLocked?.(); return; }
@@ -883,7 +888,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   // Profile notes and group notices update state and never appear as chat messages or unread badges.
   // Invite-group messages/voice show only when they come from a member with that member's invite key.
   const editableConversations = useMemo(() => (roomEntries.length ? [...decoded, ...roomEntries] : decoded).filter(c => {
-    if (isProfileNote(c.text) || isRotateNotice(c.text)) return false;
+    if (isProfileNote(c.text) || isRotateNotice(c.text) || isPqcNotice(c.text)) return false;
     if (!c.igroup) return !!c.group || !!contacts[c.from === account ? c.to : c.from];
     if (c.control && c.control.kind !== 'msg') return false;
     if (!c.usedKey) return false;
@@ -1009,6 +1014,29 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   }, [inviteViews, account]);
   const rot = useCryptKeyRotation({ account, key, lockedFile, setKey, setLockedFile, signer, vault, contacts, pendingFriends, roomKeys,
     setRotation, executeTransaction, permission, toast, clock });
+  const pq = useCryptQuantum({ account, key, lockedFile, setKey, setLockedFile, decoded, contacts, vault, signer });
+  const [pqUpgradeOpen, setPqUpgradeOpen] = useState(false);
+  const pqFileRef = useRef<LockedKeyFile | null>(null);
+  /** One-time Quantum Shield handshake notice: classical-encrypted, hidden from the chat, ordinary per-part fees. */
+  const sendQuantumNotice = async (kind: 'offer' | 'accept') => {
+    if (!key || !active || !contacts[active] || busy) return;
+    if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return; }
+    let text: string;
+    try { text = kind === 'offer' ? pq.offerText(active) : pq.acceptText(active); }
+    catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return; }
+    const parts = splitMessage(text);
+    if (kind === 'offer' && !window.confirm(`Turn on Quantum Shield with ${nameFor(active)}? This sends a one-time handshake of ${parts.length} message parts (${messageCost(parts.length)}). They accept with a similar one.`)) return;
+    setBusy(true);
+    try {
+      const actions = buildSendMessageActions(account, active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
+      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
+      if (r.success && r.txId) {
+        toast({ title: kind === 'offer' ? 'Quantum Shield request sent' : 'Quantum Shield accepted', description: kind === 'offer' ? `It turns on once ${nameFor(active)} accepts.` : 'It turns on once the handshake shows on-chain.' });
+        [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms));
+      } else setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
+    } catch (e) { setSendDeclined((e as Error).message); }
+    finally { setBusy(false); }
+  };
   const [rotateStep, setRotateStep] = useState<'create' | 'announce' | null>(null);
   const startRotation = () => {
     if (!canLock) { toast({ title: 'Anchor needed', description: ANCHOR_REQUIRED, variant: 'destructive' }); return; }
@@ -1065,6 +1093,9 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   }, [groups, account, groupOnly, blocked, contacts]);
   const activeGroup = groups.find(g => `group:${g.id}` === active);
   const activeInvite: InviteGroupView | undefined = activeGroup ? undefined : inviteViews.find(v => `group:${v.invite.id}` === active);
+  // Handshake activation remains gated until protocol review and signed two-device verification.
+  const quantumMessagingReady = false;
+  const pqState = quantumMessagingReady && active && contacts[active] && !activeGroup && !activeInvite ? pq.stateFor(active) : null;
   const activeModeration = activeInvite ? moderation[activeInvite.invite.id] : undefined;
   // The open room's public listing (if it has one), so members can report it to CHEESEHub, including its owner or admins.
   const activeListing = useMemo(() => activeInvite ? listings.find(l => l.id === activeInvite.invite.id && l.creator === activeInvite.invite.creator) : undefined, [activeInvite, listings]);
@@ -1349,7 +1380,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
 
   const finishPaidSetup = async (txId: string, profile: Parameters<typeof generateKey>[1]) => {
     savePendingSetup(account, txId);
-    const created = generateKey(account, profile);
+    const created = { ...generateKey(account, profile), pqc: newPqcMaterial() };
     setKey(created); setLockedFile(null); setPendingProfile(null); setCreationAgreed(true); setAgreed(true);
     const file = await sealKey(signer, created, account, staged => {
       if (!alive.current) throw new Error('Return to the original account to finish setup.');
@@ -1621,7 +1652,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, outgoing), [permission], hasNft)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, outgoing), [permission], hasNft)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, outgoing, contacts, [permission], hasNft)
-        : buildSendMessageActions(account, active, splitMessage(outgoing).map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], hasNft);
+        : buildSendMessageActions(account, active, splitMessage(outgoing).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], hasNft);
       // Tips stay wallet-to-wallet; only the encrypted card and its message fee go through crypt.cheese.
       const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients);
       actions.unshift(...notices.actions);
@@ -1649,7 +1680,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, line), [permission], false)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, line), [permission], false)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, line, contacts, [permission], false)
-        : buildSendMessageActions(account, active, splitMessage(line).map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
+        : buildSendMessageActions(account, active, splitMessage(line).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
       const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients);
       actions.unshift(...notices.actions);
       const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
@@ -2252,6 +2283,11 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                   <CryptPrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} mode={privacyMode} setMode={setPrivacyMode} loadFullHistory={loadFullHistory}
                     idleMinutes={idleMinutes} setIdleMinutes={setIdleMinutes} shieldOn={shieldOn} setShieldOn={setShieldOn}
                     hardening={hardening} setHardening={setHardening}
+                    quantumSlot={lockedFile ? <div className="space-y-2 text-sm">
+                      <p>Post-quantum key: <span className={pq.upgraded ? 'text-cheese' : 'text-muted-foreground'}>{pq.upgraded ? 'Sealed' : 'Not sealed'}</span></p>
+                      <p className="text-xs text-muted-foreground">Your key can be prepared now. Post-quantum messaging is awaiting protocol review; current chats keep their existing encryption.</p>
+                      {!pq.upgraded && <Button size="sm" className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => setPqUpgradeOpen(true)}>Upgrade key</Button>}
+                    </div> : undefined}
                     nightcrawlerSlot={privacyOpen ? <CryptNightcrawler key={account} account={account} canSetup={canLock && String(session.permission) === 'active'} execute={executeDirect} vault={vault} /> : undefined}
                     rotationSlot={lockedFile ? <CryptKeyRotationCard ageDays={rot.ageDays} retention={rot.retention} setRetention={rot.setRetention}
                       retired={rot.retired} pendingFriends={rot.pendingFriends.length} onRotate={startRotation}
@@ -2298,6 +2334,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         admins={activeModeration?.admins ?? []}
         onReportRoom={activeListing && activeListing.creator !== account ? () => setReportingRoom(activeListing) : undefined}
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
+        quantum={pqState ? { on: pqState.on, onStart: !pqState.on && !pqState.incoming && !pqState.outgoing ? () => { if (pq.upgraded) void sendQuantumNotice('offer'); else setPqUpgradeOpen(true); } : undefined } : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
         onSearch={() => setSearchOpen(true)}
@@ -2319,6 +2356,12 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         { id: 'friends', label: 'Friends', emoji: '🤝', badge: friendRequestCount, items: partners.map(p => ({ id: p, label: nameFor(p), avatarAccount: p, avatar: shownAvatars[p] })) },
       ].map(s => ({ ...s, items: s.items.map(it => ({ ...it, unread: unread[it.id] ?? 0, replies: replyUnread[it.id] ?? 0 })) }))} />}
       <section className="flex flex-1 flex-col min-h-0 min-w-0">
+        {pq.bannerVisible && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} />}
+        {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
+          cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
+        <QuantumUpgradeDialog open={pqUpgradeOpen} onOpenChange={setPqUpgradeOpen}
+          onUpgrade={async () => { const r = await pq.upgrade(); pqFileRef.current = r.file; return { backedUp: r.backedUp }; }}
+          onDownload={() => { const f = pqFileRef.current ?? lockedFile; if (f) download(privateKeyName(account), f); }} />
         {!active ? (
           <p className="text-sm text-muted-foreground m-auto">💬 Pick or add a contact.</p>
         ) : (

@@ -47,9 +47,11 @@ export function generatePqcKeyPair(seed?: Uint8Array): PqcKeyPair {
   return { publicKey: kp.publicKey, secretKey: kp.secretKey };
 }
 
-export function encapsulate(publicKey: Uint8Array): { ciphertext: Uint8Array; sharedSecret: Uint8Array } {
+/** `msg` (32 bytes) makes encapsulation reproducible; it must come from a secret only the caller holds. */
+export function encapsulate(publicKey: Uint8Array, msg?: Uint8Array): { ciphertext: Uint8Array; sharedSecret: Uint8Array } {
   assertBytes(publicKey, PQC_PUBLIC_KEY_BYTES, "publicKey");
-  const { cipherText, sharedSecret } = ml_kem768.encapsulate(publicKey);
+  if (msg !== undefined) assertBytes(msg, 32, "msg");
+  const { cipherText, sharedSecret } = ml_kem768.encapsulate(publicKey, msg);
   assertBytes(cipherText, PQC_CIPHERTEXT_BYTES, "ciphertext");
   assertBytes(sharedSecret, PQC_SHARED_SECRET_BYTES, "sharedSecret");
   return { ciphertext: cipherText, sharedSecret };

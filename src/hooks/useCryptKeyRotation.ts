@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { generateKey, saveKey, toPublicFile, type MessagingKey } from '@/lib/cheeseCrypt';
-import { saveLockedEnvelope, sealKey, withRetired, type LockedKeyFile } from '@/lib/cryptKeyLock';
+import { saveLockedEnvelope, sealKey, withPqc, withRetired, type LockedKeyFile } from '@/lib/cryptKeyLock';
 import {
   buildRotateBatches, DAY_MS, expiryFor, keyAgeDays, loadRetention, loadRotation, loadSnooze, markAnnounced, noticeSources,
   rotateCost, rotatedRing, ROTATE_RECIPIENTS_PER_TX, saveRetention, saveRotation, saveSnooze, shouldNudge, shreddable, SNOOZE_DAYS, withoutRetired,
@@ -33,7 +33,7 @@ export function useCryptKeyRotation(o: {
   /** Saves an updated ring (same active key) to memory, this device and a matching folder backup. No signature needed. */
   const commitRing = useCallback(async (next: MessagingKey) => {
     if (!lockedFile) return;
-    const file = withRetired(lockedFile, next);
+    const file = withPqc(withRetired(lockedFile, next), next);
     saveKey(next); setKey(next); saveLockedEnvelope(file); setLockedFile(file);
     if (vault && (await vaultWritable(vault, false).catch(() => false))) await replaceWithRing(vault, file).catch(() => {});
   }, [lockedFile, setKey, setLockedFile, vault]);

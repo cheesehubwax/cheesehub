@@ -145,7 +145,8 @@ export function rotateCost(recipients: number, sources: number, publishPublicly:
 export function rotatedRing(old: MessagingKey, fresh: MessagingKey, now: number, retention: Retention): MessagingKey {
   if (fresh.account !== old.account || fresh.publicKey === old.publicKey) throw new Error('Invalid rotation');
   const retired: RetiredKey[] = [{ publicKey: old.publicKey, secretKey: old.secretKey, retiredAt: new Date(now).toISOString(), expiresAt: expiryFor(now, retention) }, ...(old.retired ?? [])];
-  return { ...fresh, avatar: old.avatar, displayName: old.displayName, retired };
+  // Quantum Shield sessions stay bound to the old pair for reading; new chats need a fresh handshake.
+  return { ...fresh, avatar: old.avatar, displayName: old.displayName, retired, ...(old.pqc ? { pqc: old.pqc } : {}) };
 }
 
 /**
@@ -158,5 +159,7 @@ export function shreddable(key: MessagingKey, now: number, pinned: ReadonlySet<s
 export const withoutRetired = (key: MessagingKey, drop: readonly string[]): MessagingKey => {
   const retired = (key.retired ?? []).filter(r => !drop.includes(r.publicKey));
   const { retired: _r, ...rest } = key;
-  return retired.length ? { ...rest, retired } : rest;
+  // A destroyed key takes its Quantum Shield sessions with it, so their roots can't outlive it.
+  const out: MessagingKey = rest.pqc ? { ...rest, pqc: { ...rest.pqc, sessions: rest.pqc.sessions.filter(s => !drop.includes(s.myPub)) } } : rest;
+  return retired.length ? { ...out, retired } : out;
 };

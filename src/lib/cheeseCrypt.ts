@@ -18,6 +18,8 @@ import { benchEndpoint, normalizeEndpoint } from '@/lib/endpointHealth';
 import { cryptHistoryEndpoints, fetchCryptHistoryJson } from '@/lib/cryptNetworkPrivacy';
 import { TIP_MEMO } from '@/lib/cryptTips';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
+import { clearHybridKeys, hybridRecvKeys, hybridSendKey, syncHybridKeys } from '@/lib/cryptPqcRegistry';
+import { type PqcMaterial } from '@/lib/cryptPqcState';
 
 export const MSG_PREFIX = 'CRYPT1:';
 /** Padded messages: plaintext is ISO/IEC 7816-4 padded (0x80 then zeros) so every memo has the same length. */
@@ -57,6 +59,8 @@ export interface MessagingKey {
   bio?: string;
   /** Session-only: retired key pairs still kept for reading (sealed inside the locked file, never stored plain). */
   retired?: RetiredKey[];
+  /** Session-only: Quantum Shield seed and sessions (sealed inside the locked file, never stored plain). */
+  pqc?: PqcMaterial;
 }
 /** A retired key pair. `expiresAt` null = kept until destroyed by hand. */
 export interface RetiredKey { publicKey: string; secretKey: string; retiredAt: string; expiresAt: string | null }
@@ -95,9 +99,9 @@ export interface PublicKeyFile {
 const keyStore = (a: string) => `cheesecrypt-key-${a}`;
 // Unsealed keys are session-only. Old browser copies remain readable for explicit migration.
 const sessionKeys = new Map<string, MessagingKey>();
-export const clearSessionKeys = () => sessionKeys.clear();
+export const clearSessionKeys = () => { sessionKeys.clear(); clearHybridKeys(); };
 /** Panic lock: drops the unlocked key from memory (the wallet-locked envelope stays for re-unlock). */
-export const forgetSessionKey = (account: string) => { sessionKeys.delete(account); };
+export const forgetSessionKey = (account: string) => { sessionKeys.delete(account); clearHybridKeys(account); };
 const contactStore = (a: string) => `cheesecrypt-contacts-${a}`;
 
 export function generateKey(account: string, profile: { avatar?: CryptAvatar; displayName?: string; bio?: string } = {}): MessagingKey {
@@ -127,7 +131,7 @@ export function parseKeyFile(raw: unknown): MessagingKey | PublicKeyFile | null 
     const derived = nacl.box.keyPair.fromSecretKey(decodeBase64(o.secretKey));
     if (encodeBase64(derived.publicKey) !== o.publicKey) return null;
     // Plain key files never carry retired keys; those only live sealed inside locked files.
-    const { retired: _retired, ...plain } = o;
+    const { retired: _retired, pqc: _pqc, ...plain } = o;
     return { ...plain, avatar: parseAvatar(o.avatar), displayName: parseCryptName(o.displayName), bio: parseCryptBio(o.bio) } as unknown as MessagingKey;
   }
   if (o.type === 'gpk-msg-pubkey') return { ...o, avatar: parseAvatar(o.avatar), displayName: parseCryptName(o.displayName), bio: parseCryptBio(o.bio) } as unknown as PublicKeyFile;
@@ -145,7 +149,7 @@ export function loadKey(account: string): MessagingKey | null {
     return v && v.type === 'gpk-msg-key' && v.account === account ? v : null;
   } catch { return null; }
 }
-export const saveKey = (k: MessagingKey) => { sessionKeys.set(k.account, k); cryptStorage.removeItem(keyStore(k.account)); };
+export const saveKey = (k: MessagingKey) => { sessionKeys.set(k.account, k); syncHybridKeys(k); cryptStorage.removeItem(keyStore(k.account)); };
 
 export function loadContacts(account: string): Record<string, string> {
   try { return JSON.parse(cryptStorage.getItem(contactStore(account)) || '{}') || {}; } catch { return {}; }
@@ -271,13 +275,30 @@ export function encryptMemo(text: string, theirPublic: string, mySecret: string,
   return encryptBytesMemo(decodeUTF8(text), theirPublic, mySecret, size);
 }
 
+/**
+ * Direct (1:1) memo: uses the friend's completed Quantum Shield session when there is one, else the
+ * classical box. Same padded CRYPT2 length either way, so the chain can't tell them apart.
+ */
+export function encryptDirectMemo(text: string, theirPublic: string, mySecret: string, size = MAX_PLAINTEXT_BYTES): string {
+  const k = hybridSendKey(theirPublic, mySecret);
+  if (!k) return encryptMemo(text, theirPublic, mySecret, size);
+  if (!text) throw new Error('Message is empty');
+  if (utf8Len(text) > size) throw new Error(`Message is longer than ${size} bytes`);
+  const nonce = nacl.randomBytes(24);
+  return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(nacl.secretbox(padPlaintext(decodeUTF8(text), size), nonce, k))}`;
+}
+
 /** Decrypt a CRYPT2: (padded), CRYPT1: or legacy GPKM1: memo to raw bytes; null if it is not readable with these keys. */
 export function decryptMemoBytes(memo: string, theirPublic: string, mySecret: string): Uint8Array | null {
   const prefix = msgPrefixOf(memo);
   if (!prefix) return null;
   const [n, c] = memo.slice(prefix.length).split(':');
   try {
-    const opened = nacl.box.open(decodeBase64(c), decodeBase64(n), decodeBase64(theirPublic), decodeBase64(mySecret));
+    let opened = nacl.box.open(decodeBase64(c), decodeBase64(n), decodeBase64(theirPublic), decodeBase64(mySecret));
+    // Quantum Shield direct messages use the same padded CRYPT2 shape under a hybrid session key.
+    if (!opened && prefix === MSG_PREFIX_V2) {
+      for (const k of hybridRecvKeys(theirPublic, mySecret)) { opened = nacl.secretbox.open(decodeBase64(c), decodeBase64(n), k); if (opened) break; }
+    }
     if (!opened) return null;
     return prefix === MSG_PREFIX_V2 ? unpadPlaintext(opened) : opened;
   } catch { return null; }

@@ -10,6 +10,7 @@ import { decodeBase64, encodeBase64, decodeUTF8 } from 'tweetnacl-util';
 import { parseAvatar, type CryptAvatar } from '@/lib/cryptAvatar';
 import { parseCryptBio, parseCryptName } from '@/lib/cryptNames';
 import type { MessagingKey, RetiredKey } from '@/lib/cheeseCrypt';
+import { openPqc, parseSealedPqc, sealPqc, type SealedPqc } from '@/lib/cryptPqcState';
 
 export const LOCK_SCHEME = 'cheesecrypt-anchor-sig-v1';
 const DOMAIN = 'CHEESECrypt-keylock-v1';
@@ -85,6 +86,8 @@ export interface LockedKeyFile {
   bio?: string;
   /** Older key pairs kept for reading; absent in files that never rotated. */
   retired?: SealedRetiredKey[];
+  /** Quantum Shield seed + sessions, sealed under the active secret; absent until the upgrade. */
+  pqc?: SealedPqc;
 }
 
 /** Deterministic transaction the wallet signs; zero amount + 2020 expiry make it doubly unbroadcastable. */
@@ -149,24 +152,28 @@ export function parseLockedKeyFile(raw: unknown): LockedKeyFile | null {
   const avatar = parseAvatar(o.avatar), displayName = parseCryptName(o.displayName), bio = parseCryptBio(o.bio);
   const retired = parseSealedRetired(o.retired);
   if (!retired || retired.some(r => r.publicKey === o.publicKey)) return null;
+  const pqc = parseSealedPqc(o.pqc);
+  if (pqc === null) return null;
   return {
     type: 'gpk-msg-key', version: 2, account: o.account, publicKey: o.publicKey as string,
     lock: { scheme: LOCK_SCHEME, salt: l.salt as string, nonce: l.nonce as string, ciphertext: l.ciphertext },
     created: typeof o.created === 'string' ? o.created : '',
     ...(avatar ? { avatar } : {}), ...(displayName ? { displayName } : {}), ...(bio ? { bio } : {}),
     ...(retired.length ? { retired } : {}),
+    ...(pqc ? { pqc } : {}),
   };
 }
 
 export function toLockedFile(k: MessagingKey, lock: KeyLock): LockedKeyFile {
   const displayName = parseCryptName(k.displayName), bio = parseCryptBio(k.bio);
   const retired = k.retired?.length ? sealRetired(k.retired, k.secretKey) : [];
-  return { type: 'gpk-msg-key', version: 2, account: k.account, publicKey: k.publicKey, lock, created: k.created, ...(k.avatar ? { avatar: k.avatar } : {}), ...(displayName ? { displayName } : {}), ...(bio ? { bio } : {}), ...(retired.length ? { retired } : {}) };
+  return { type: 'gpk-msg-key', version: 2, account: k.account, publicKey: k.publicKey, lock, created: k.created, ...(k.avatar ? { avatar: k.avatar } : {}), ...(displayName ? { displayName } : {}), ...(bio ? { bio } : {}), ...(retired.length ? { retired } : {}), ...(k.pqc ? { pqc: sealPqc(k.pqc, k.secretKey) } : {}) };
 }
 
 export function fromLockedFile(f: LockedKeyFile, secretKey: string): MessagingKey {
   const retired = f.retired?.length ? openRetired(f.retired, secretKey) : [];
-  return { type: 'gpk-msg-key', version: 1, account: f.account, publicKey: f.publicKey, secretKey, created: f.created, avatar: f.avatar, displayName: f.displayName, ...(f.bio ? { bio: f.bio } : {}), ...(retired.length ? { retired } : {}) };
+  const pqc = f.pqc ? openPqc(f.pqc, secretKey) : undefined;
+  return { type: 'gpk-msg-key', version: 1, account: f.account, publicKey: f.publicKey, secretKey, created: f.created, avatar: f.avatar, displayName: f.displayName, ...(f.bio ? { bio: f.bio } : {}), ...(retired.length ? { retired } : {}), ...(pqc ? { pqc } : {}) };
 }
 
 /** Re-seals the retired list of an unlocked key onto its locked file (no signature needed; the Anchor seal is unchanged). */
@@ -175,6 +182,13 @@ export function withRetired(f: LockedKeyFile, k: MessagingKey): LockedKeyFile {
   const { retired: _r, ...rest } = f;
   const retired = k.retired?.length ? sealRetired(k.retired, k.secretKey) : [];
   return { ...rest, ...(retired.length ? { retired } : {}) };
+}
+
+/** Re-seals Quantum Shield material of an unlocked key onto its locked file (no signature needed; the Anchor seal is unchanged). */
+export function withPqc(f: LockedKeyFile, k: MessagingKey): LockedKeyFile {
+  if (f.account !== k.account || f.publicKey !== k.publicKey) throw new Error('Locked file does not match this key');
+  const { pqc: _p, ...rest } = f;
+  return { ...rest, ...(k.pqc ? { pqc: sealPqc(k.pqc, k.secretKey) } : {}) };
 }
 
 /** Copies the current (unsealed) profile fields onto a locked envelope; the sealed secret never changes. */
@@ -230,7 +244,8 @@ export async function sealKey(sign: (publicKey: string) => Promise<string>, key:
   if (first !== second) throw new Error("Your wallet gave two different signatures, so it can't lock keys. Nothing was locked.");
   if ((await unlockSecret(file.lock, second, file.publicKey)) !== key.secretKey) throw new Error('Lock check failed. Nothing was locked.');
   const reopened = file.retired ? openRetired(file.retired, key.secretKey) : [];
-  if (reopened.length !== (key.retired?.length ?? 0) || reopened.some((r, i) => r.secretKey !== key.retired![i].secretKey)) throw new Error('Lock check failed. Nothing was locked.');
+  if (reopened.length !== (key.retired?.length ?? 0) || reopened.some((r, i) => r.secretKey !== key.retired?.[i]?.secretKey)) throw new Error('Lock check failed. Nothing was locked.');
+  if (key.pqc && (!file.pqc || openPqc(file.pqc, key.secretKey).seed !== key.pqc.seed)) throw new Error('Lock check failed. Nothing was locked.');
   verifiedKeys.set(account, { publicKey: key.publicKey, secretKey: key.secretKey });
   return file;
 }

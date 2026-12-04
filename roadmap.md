@@ -64,3 +64,6 @@ Open tasks only. Completed work lives in git history.
 - [ ] ALCORBridge (/bridge, no menu link yet by request): verify one real bridge-in with the user's EVM wallet or exchange withdrawal; page, deposit address, routes and transfers read live here.
 
 - [ ] CHEESEWallet tidy: done (tests, live server order, image fallback, Alcor split, farm cards). Remaining: one signed farm claim/stake and stake/RAM read in a connected wallet — needs the user's Anchor sign-in.
+
+- [ ] Quantum Shield: review and finalize account/key/transcript authentication, multipart retention, simultaneous-handshake ordering and downgrade policy, then activate the gated handshake UI; requires independent cryptographic protocol review. Current work prepares sealed PQ keys and non-blocking existing-user upgrade prompts; prototype handshake tests are not a security audit.
+- [ ] Quantum Shield: verify existing-user Anchor reseal, new-user mobile creation, updated-backup restore and a real two-device handshake/message readback. Requires the user's Anchor signatures/devices; messaging activation remains off until protocol review.
