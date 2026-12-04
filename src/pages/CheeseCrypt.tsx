@@ -1025,7 +1025,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     try { text = kind === 'offer' ? pq.offerText(active) : pq.acceptText(active); }
     catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return; }
     const parts = splitMessage(text);
-    if (kind === 'offer' && !window.confirm(`Turn on Quantum Shield with ${nameFor(active)}? This sends a one-time handshake of ${parts.length} message parts (${messageCost(parts.length)}). They accept with a similar one.`)) return;
+    if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Rooms, groups and voice keep their current encryption.`)) return;
     setBusy(true);
     try {
       const actions = buildSendMessageActions(account, active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
@@ -1093,9 +1093,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   }, [groups, account, groupOnly, blocked, contacts]);
   const activeGroup = groups.find(g => `group:${g.id}` === active);
   const activeInvite: InviteGroupView | undefined = activeGroup ? undefined : inviteViews.find(v => `group:${v.invite.id}` === active);
-  // Handshake activation remains gated until protocol review and signed two-device verification.
-  const quantumMessagingReady = false;
-  const pqState = quantumMessagingReady && active && contacts[active] && !activeGroup && !activeInvite ? pq.stateFor(active) : null;
+  // Experimental, per-contact opt-in through the offer/accept confirmations; never enabled by resealing alone.
+  const pqState = active && contacts[active] && !activeGroup && !activeInvite ? pq.stateFor(active) : null;
   const activeModeration = activeInvite ? moderation[activeInvite.invite.id] : undefined;
   // The open room's public listing (if it has one), so members can report it to CHEESEHub, including its owner or admins.
   const activeListing = useMemo(() => activeInvite ? listings.find(l => l.id === activeInvite.invite.id && l.creator === activeInvite.invite.creator) : undefined, [activeInvite, listings]);
@@ -2285,7 +2284,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                     hardening={hardening} setHardening={setHardening}
                     quantumSlot={lockedFile ? <div className="space-y-2 text-sm">
                       <p>Post-quantum key: <span className={pq.upgraded ? 'text-cheese' : 'text-muted-foreground'}>{pq.upgraded ? 'Sealed' : 'Not sealed'}</span></p>
-                      <p className="text-xs text-muted-foreground">Your key can be prepared now. Post-quantum messaging is awaiting protocol review; current chats keep their existing encryption.</p>
+                      <p className="text-xs text-muted-foreground">Experimental direct-chat testing is available. Not independently reviewed; use non-sensitive messages. Rooms, groups and voice are unchanged.</p>
                       {!pq.upgraded && <Button size="sm" className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => setPqUpgradeOpen(true)}>Upgrade key</Button>}
                     </div> : undefined}
                     nightcrawlerSlot={privacyOpen ? <CryptNightcrawler key={account} account={account} canSetup={canLock && String(session.permission) === 'active'} execute={executeDirect} vault={vault} /> : undefined}

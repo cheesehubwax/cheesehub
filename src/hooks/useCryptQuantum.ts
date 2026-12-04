@@ -10,8 +10,8 @@ import { replaceWithLocked, vaultWritable, type DirHandle } from '@/lib/cryptVau
 type Entry = PqcEntry & { igroup?: string; group?: unknown; usedKey?: string };
 
 /**
- * Quantum Shield state for the Messenger: the free upgrade (no signature: the seed is sealed under the
- * already Anchor-sealed secret), per-friend handshake state re-derived from history, and session sync
+ * Quantum Shield state for the Messenger: the free upgrade with two verified Anchor signatures,
+ * per-friend handshake state re-derived from history, and session sync
  * into the locked file. Groups, rooms and voice stay classical.
  */
 export function useCryptQuantum(o: {

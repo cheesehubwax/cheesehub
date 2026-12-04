@@ -65,5 +65,5 @@ Open tasks only. Completed work lives in git history.
 
 - [ ] CHEESEWallet tidy: done (tests, live server order, image fallback, Alcor split, farm cards). Remaining: one signed farm claim/stake and stake/RAM read in a connected wallet — needs the user's Anchor sign-in.
 
-- [ ] Quantum Shield: review and finalize account/key/transcript authentication, multipart retention, simultaneous-handshake ordering and downgrade policy, then activate the gated handshake UI; requires independent cryptographic protocol review. Current work prepares sealed PQ keys and non-blocking existing-user upgrade prompts; prototype handshake tests are not a security audit.
-- [ ] Quantum Shield: verify existing-user Anchor reseal, new-user mobile creation, updated-backup restore and a real two-device handshake/message readback. Requires the user's Anchor signatures/devices; messaging activation remains off until protocol review.
+- [ ] Quantum Shield: independently review account/key/transcript authentication, multipart retention, simultaneous-handshake ordering and downgrade policy before recommending sensitive use; requires a cryptographic protocol reviewer. Direct-chat handshakes are available for experimental opt-in testing, not audited encryption.
+- [ ] Quantum Shield: verify existing-user Anchor reseal, new-user mobile creation, updated-backup restore and a real two-device handshake/message readback. Requires the user's Anchor signatures/devices; use non-sensitive test messages.

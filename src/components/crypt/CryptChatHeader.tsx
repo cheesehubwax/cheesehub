@@ -149,7 +149,7 @@ export function CryptChatHeader({
               <span className="break-words">Group</span>
               {membersDropdown(activeGroup.members, undefined, member => member !== account && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Edit nickname for ${member}`} title={`Edit nickname for ${member}`} onClick={() => setEditingFriend(member)}><Pencil className="h-3 w-3" /></Button>)}
               {searchButton && <span className="ml-auto flex items-center gap-1">{searchButton}</span>}
-            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Quantum Shield is on: messages in this chat use a post-quantum hybrid key">⚛️</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
+            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Experimental Quantum Shield: direct text uses a hybrid key; voice is unchanged. Not independently reviewed.">⚛️ Experimental</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
             {!activeGroup && !activeInvite && <span className="ml-auto flex items-center gap-1">
               {searchButton}
               <DropdownMenu>
@@ -161,7 +161,7 @@ export function CryptChatHeader({
                   {privacySub(active)}
                   {contacts[active] && onVerify && <DropdownMenuItem className={cn(verify === 'changed' && 'text-destructive focus:text-destructive')} onSelect={onVerify}
                     title="Compare safety numbers to confirm nobody swapped your keys">{verify === 'verified' ? '✅ Verified' : verify === 'changed' ? '⚠️ Key changed' : '🔐 Verify'}</DropdownMenuItem>}
-                  {quantum?.onStart && <DropdownMenuItem onSelect={quantum.onStart}>⚛️ Turn on Quantum Shield</DropdownMenuItem>}
+                  {quantum?.onStart && <DropdownMenuItem title="Experimental direct-chat testing; not independently reviewed" onSelect={quantum.onStart}>⚛️ Turn on Quantum Shield</DropdownMenuItem>}
                   {contacts[active] && <DropdownMenuItem onSelect={() => saveFriend(active, true)}>💾 Save to {FRIENDS_DIR}</DropdownMenuItem>}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="text-destructive focus:text-destructive" aria-label={`Block ${active}`}
