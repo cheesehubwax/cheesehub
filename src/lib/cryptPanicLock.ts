@@ -2,7 +2,7 @@ import { cryptStorage } from '@/lib/cryptStorage';
 /** Screen Shield & Panic Lock: device-local settings and pure helpers. */
 export const IDLE_OPTIONS = [0, 15, 30, 60, 240] as const; // minutes; 0 = off
 export type IdleMinutes = typeof IDLE_OPTIONS[number];
-export const DEFAULT_IDLE_MINUTES: IdleMinutes = 240; // matches the 4h instant session key lifetime
+export const DEFAULT_IDLE_MINUTES: IdleMinutes = 30; // short default limits how long unlocked keys stay in memory; users may choose longer
 export const DOUBLE_ESC_MS = 600;
 
 const IDLE_STORE = 'cheesecrypt-autolock-minutes';
