@@ -6,8 +6,9 @@ import { clearSessionKeys, generateKey, loadContacts, loadKey, saveContact } fro
 import { loadLockedEnvelope, LOCK_TX_EXPIRATION, saveLockedEnvelope, sealKey, clearVerifiedKeys } from '@/lib/cryptKeyLock';
 import { Messenger } from '@/pages/CheeseCrypt';
 
-const calls = vi.hoisted(() => ({ pay: vi.fn(), sign: vi.fn(), download: vi.fn(), fetch: vi.fn() }));
+const calls = vi.hoisted(() => ({ pay: vi.fn(), sign: vi.fn(), download: vi.fn(), fetch: vi.fn(), findPayment: vi.fn() }));
 vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ executeTransaction: calls.pay }) }));
+vi.mock('@/lib/cryptKeySetupRecovery', async original => ({ ...await original<typeof import('@/lib/cryptKeySetupRecovery')>(), findRecentCreationPayment: calls.findPayment }));
 vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof import('@/lib/cheeseCrypt')>(), fetchMessages: calls.fetch, fetchContractStream: async (a: string, c: number) => ({ rows: await calls.fetch(a), cursor: c, complete: true }) }));
 vi.mock('@/lib/cryptVault', async original => ({ ...await original<typeof import('@/lib/cryptVault')>(), recallVault: async () => null }));
 vi.mock('@/components/crypt/cryptDownload', () => ({ download: calls.download }));
@@ -15,6 +16,7 @@ const session = { actor: 'alice', permission: 'active', permissionLevel: { actor
 const mount = (s = session) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={s} /></QueryClientProvider>);
 beforeEach(() => {
   localStorage.clear(); vi.clearAllMocks(); calls.fetch.mockResolvedValue([]);
+  calls.findPayment.mockResolvedValue(null);
   calls.pay.mockResolvedValue({ success: true, txId: 'paid' });
   calls.sign.mockResolvedValue({ resolved: { transaction: { expiration: LOCK_TX_EXPIRATION } }, signatures: ['SIG_K1_abc'] });
 });
@@ -39,7 +41,7 @@ it('a cancelled lock after confirmed 500 CHEESE creation retries without chargin
   calls.sign.mockRejectedValueOnce(new Error('Cancelled'));
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
   const retry = await screen.findByRole('button', { name: 'Lock key to continue' });
   await waitFor(() => expect(retry).toBeEnabled());
   expect(loadKey('alice')).toBeNull(); expect(loadLockedEnvelope('alice')).toBeNull();

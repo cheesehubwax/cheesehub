@@ -71,10 +71,11 @@ import {
   findPrivateKey, readFriendKeys, readVaultMarks, recallVault, vaultStatus, writeVaultMarks, rememberVault, replaceWithLocked, vaultSupported, vaultWritable, writeFriendKey, writeOwnPublicKey,
 } from '@/lib/cryptVault';
 import type { PublicKeyFile } from '@/lib/cheeseCrypt';
-import { ChainMemo, MessagingKey, MAX_MESSAGE_BYTES, MAX_HISTORY_PAGES, MAX_PARTS, messageCost, partCount, splitMessage, buildCreateKeyActions, KEY_CREATION_QUANTITY, buildPublishKeyActions, buildSendMessageActions, CRYPT_ROUTER_ENABLED, routeCryptActions, encryptMemo, fetchMessages, fetchContractStream, fetchStreamHistory, fetchRoomStream, mergeMemos, generateKey, loadContacts, loadContactAvatars, loadKey, loadRemovedContacts, removeContact, lookupPublishedKey, parseKeyFile, plaintextBytes, saveContact, saveKey, toPublicFile } from '@/lib/cheeseCrypt';
+import { ChainMemo, MessagingKey, MAX_MESSAGE_BYTES, MAX_HISTORY_PAGES, MAX_PARTS, messageCost, partCount, splitMessage, buildCreateKeyActions, buildPublishKeyActions, buildSendMessageActions, CRYPT_ROUTER_ENABLED, routeCryptActions, encryptMemo, fetchMessages, fetchContractStream, fetchStreamHistory, fetchRoomStream, mergeMemos, generateKey, loadContacts, loadContactAvatars, loadKey, loadRemovedContacts, removeContact, lookupPublishedKey, parseKeyFile, plaintextBytes, saveContact, saveKey, toPublicFile } from '@/lib/cheeseCrypt';
 import { download } from '@/components/crypt/cryptDownload';
 import { CryptSetupRecovery } from '@/components/crypt/CryptSetupRecovery';
-import { checkCreationPayment, clearPendingSetup, loadPendingSetup, savePendingSetup } from '@/lib/cryptKeySetupRecovery';
+import { CryptCreationPaymentDialog } from '@/components/crypt/CryptCreationPaymentDialog';
+import { checkCreationPayment, clearPendingSetup, findRecentCreationPayment, loadPendingSetup, savePendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { ChatMessageItem } from '@/components/crypt/ChatMessageItem';
 import { CryptPinnedMessages } from '@/components/crypt/CryptPinnedMessages';
 import { latestPins, resolvePin, loadPinHistory, savePinHistory, mergePinHistory, type RoomPin } from '@/lib/cryptPins';
@@ -1399,13 +1400,13 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     saveLockedEnvelope(file); saveKey(created); setLockedFile(file); setBackupKey(file); clearPendingSetup(account);
   };
 
-  const recoverPaidSetup = async (txId: string) => {
+  const recoverPaidSetup = async (txId: string, profile: Parameters<typeof generateKey>[1] = {}) => {
     if (busy || creatingKey.current || !canLock || candidateKey || lockedFile || loadLockedEnvelope(account) || loadPendingSetup(account)?.file) return;
     creatingKey.current = true; setBusy(true);
     try {
       await checkCreationPayment(account, txId);
       if (!alive.current) return;
-      await finishPaidSetup(txId, {});
+      await finishPaidSetup(txId, profile);
     } catch (e) {
       toast({ title: 'Setup could not be completed', description: (e as Error).message, variant: 'destructive' });
     } finally { creatingKey.current = false; setBusy(false); }
@@ -1415,6 +1416,20 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (!pendingProfile || !creationAgreed || creatingKey.current || !canLock) return;
     creatingKey.current = true; setBusy(true);
     try {
+      // Anchor can broadcast even when its browser return channel hangs. Check
+      // again at the last possible moment so a retry cannot charge twice.
+      let recentTxId: string | null;
+      try { recentTxId = await findRecentCreationPayment(account); }
+      catch {
+        toast({ title: 'Payment not requested', description: 'Recent payments could not be checked. No new payment was sent to Anchor. Check your connection and retry.', variant: 'destructive' });
+        return;
+      }
+      if (!alive.current) return;
+      if (recentTxId) {
+        await finishPaidSetup(recentTxId, pendingProfile);
+        toast({ title: 'Recent payment recovered', description: 'Your existing payment was used. No second key-creation fee was charged.' });
+        return;
+      }
       const result = await executeTransaction(buildCreateKeyActions(account, [permission]), { successTitle: 'Key creation fee paid' });
       if (!result.success || !result.txId) {
         if (result.success) toast({ title: 'Payment could not be confirmed', description: 'No new key was created. Check your wallet transaction before retrying.', variant: 'destructive' });
@@ -2078,19 +2093,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     friend={friendAction({ from: profileOf })}
     onBlock={profileOf !== account && !blocked.includes(profileOf) ? () => { if (window.confirm(`Block ${profileOf}? Their messages will be hidden on this device.`)) blockAccount(profileOf); } : undefined} />;
 
-  const creationDialog = pendingProfile && <Dialog open onOpenChange={open => { if (!open && !busy) setPendingProfile(null); }}>
-    <DialogContent className="max-w-md" aria-describedby="crypt-creation-fee" onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onPointerDownOutside={e => { if (busy) e.preventDefault(); }}>
-      <DialogHeader><DialogTitle>🔑 Create your messaging key</DialogTitle></DialogHeader>
-      <div id="crypt-creation-fee" className="space-y-3 text-sm text-muted-foreground">
-        <p>1. Pay {KEY_CREATION_QUANTITY} in Anchor: 400 CHEESE to eosio.null and 100 CHEESE to xcheeseliqst.</p>
-        <p>2. Return here and approve two free Anchor signatures to lock your key. They are never broadcast (0 CHEESE).</p>
-        <p>3. Return here and save your locked backup to Files or Downloads.</p>
-        <p>Keep this tab open between approvals. If interrupted, retry locking for free or check your payment from setup. Your public key is not published.</p>
-      </div>
-      <Button disabled={busy || !creationAgreed || !canLock} onClick={payAndCreateKey}>{busy ? 'Confirming payment…' : 'Pay 500 CHEESE & create key'}</Button>
-      <Button variant="ghost" disabled={busy} onClick={() => setPendingProfile(null)}>Cancel</Button>
-    </DialogContent>
-  </Dialog>;
+  const creationDialog = pendingProfile && <CryptCreationPaymentDialog account={account} busy={busy} agreed={creationAgreed} canLock={canLock}
+    onCancel={() => setPendingProfile(null)} onRecover={txId => recoverPaidSetup(txId, pendingProfile)} onPay={() => void payAndCreateKey()} />;
 
   const receiveBar = <div className="flex justify-end px-2 pb-2">
     <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setReceiveOpen(true)}>📷 Receive from another device</Button>

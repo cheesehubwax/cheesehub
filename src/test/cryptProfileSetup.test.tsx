@@ -10,8 +10,8 @@ import { forgetSessionKey } from '@/lib/cheeseCrypt';
 import { loadPendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { Messenger } from '@/pages/CheeseCrypt';
 
-const calls = vi.hoisted(() => ({ update: vi.fn(), recall: vi.fn(), writable: vi.fn(), transact: vi.fn(), backup: vi.fn(), checkPayment: vi.fn() }));
-vi.mock('@/lib/cryptKeySetupRecovery', async original => ({ ...await original<typeof import('@/lib/cryptKeySetupRecovery')>(), checkCreationPayment: calls.checkPayment }));
+const calls = vi.hoisted(() => ({ update: vi.fn(), recall: vi.fn(), writable: vi.fn(), transact: vi.fn(), backup: vi.fn(), checkPayment: vi.fn(), findPayment: vi.fn() }));
+vi.mock('@/lib/cryptKeySetupRecovery', async original => ({ ...await original<typeof import('@/lib/cryptKeySetupRecovery')>(), checkCreationPayment: calls.checkPayment, findRecentCreationPayment: calls.findPayment }));
 vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ executeTransaction: calls.transact }) }));
 vi.mock('@/context/WaxContext', () => ({ useWax: vi.fn() }));
 vi.mock('@/components/Layout', () => ({ Layout: ({ children }: { children: React.ReactNode }) => children }));
@@ -27,6 +27,7 @@ beforeEach(async () => {
   calls.recall.mockResolvedValue(null); calls.writable.mockResolvedValue(true); calls.update.mockResolvedValue(undefined);
   calls.transact.mockResolvedValue({ success: false });
   calls.checkPayment.mockResolvedValue(undefined);
+  calls.findPayment.mockResolvedValue(null);
   Element.prototype.scrollIntoView = vi.fn();
   URL.createObjectURL = vi.fn(() => 'blob:test');
   URL.revokeObjectURL = vi.fn();
@@ -41,6 +42,51 @@ async function payCreation() {
   await screen.findByRole('button', { name: 'Save backup' });
 }
 describe('profile-first key setup', () => {
+  it('automatically recovers a recent payment with the chosen profile and no second charge', async () => {
+    const txId = 'b'.repeat(64);
+    calls.findPayment.mockResolvedValue(txId);
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
+    fireEvent.change(await screen.findByLabelText('CHEESECrypt name'), { target: { value: 'Recovered Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await screen.findByRole('button', { name: 'Save backup' });
+    expect(calls.checkPayment).toHaveBeenCalledWith('alice', txId);
+    expect(calls.transact).not.toHaveBeenCalled();
+    expect(loadKey('alice')?.displayName).toBe('Recovered Alice');
+  });
+  it('rechecks immediately before payment and recovers a payment found by the final guard', async () => {
+    const txId = 'c'.repeat(64);
+    calls.findPayment.mockResolvedValueOnce(null).mockResolvedValueOnce(txId);
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
+    await screen.findByRole('button', { name: 'Save backup' });
+    expect(calls.findPayment).toHaveBeenCalledTimes(2);
+    expect(calls.transact).not.toHaveBeenCalled();
+    expect(loadKey('alice')).not.toBeNull();
+  });
+  it('does not request Anchor payment when the final guard cannot verify recent history', async () => {
+    calls.findPayment.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('History unavailable'));
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
+    await waitFor(() => expect(calls.findPayment).toHaveBeenCalledTimes(2));
+    expect(calls.transact).not.toHaveBeenCalled();
+    expect(loadKey('alice')).toBeNull();
+  });
+  it('keeps payment disabled when the recent-payment check fails, then allows an explicit retry', async () => {
+    calls.findPayment.mockRejectedValueOnce(new Error('History unavailable'));
+    render(<Messenger {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
+    expect(await screen.findByRole('button', { name: 'Payment paused' })).toBeDisabled();
+    expect(calls.transact).not.toHaveBeenCalled();
+    calls.findPayment.mockResolvedValueOnce(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry payment check' }));
+    expect(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' })).toBeEnabled();
+  });
   it('finishes a verified recent payment without broadcasting another fee', async () => {
     render(<Messenger {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Paid recently? Check transaction' }));
@@ -75,7 +121,8 @@ describe('profile-first key setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
     calls.transact.mockResolvedValueOnce({ success: true, txId: 'a'.repeat(64) });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' })); });
+    const paymentButton = await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' });
+    await act(async () => { fireEvent.click(paymentButton); });
     const staged = loadPendingSetup('alice')?.file;
     expect(staged).not.toBeNull();
     expect(staged).not.toBeUndefined();
@@ -176,7 +223,8 @@ describe('profile-first key setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
     calls.transact.mockResolvedValueOnce(result);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' })); });
+    const paymentButton = await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' });
+    await act(async () => { fireEvent.click(paymentButton); });
     expect(loadKey('alice')).toBeNull();
     expect(calls.transact.mock.calls[0][0].map((a: { data: unknown }) => a.data)).toEqual([
       { from: 'alice', to: 'eosio.null', quantity: '400.0000 CHEESE', memo: 'CHEESECrypt key creation fee' },
@@ -201,13 +249,14 @@ describe('profile-first key setup', () => {
     fireEvent.change(await screen.findByLabelText('CHEESECrypt name'), { target: { value: 'Alice Cheese' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     calls.transact.mockRejectedValueOnce(new Error('Wallet rejected'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' })); });
+    const paymentButton = await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' });
+    await act(async () => { fireEvent.click(paymentButton); });
     expect(loadKey('alice')).toBeNull();
     let confirmPayment: ((value: { success: boolean; txId: string }) => void) | undefined;
     calls.transact.mockImplementationOnce(() => new Promise(resolve => { confirmPayment = resolve; }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pay 500 CHEESE & create key' }));
-    expect(screen.getByRole('button', { name: 'Confirming payment…' })).toBeDisabled();
-    expect(calls.transact).toHaveBeenCalledTimes(2);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
+    expect(screen.getByRole('button', { name: 'Finishing setup…' })).toBeDisabled();
+    await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
     await act(async () => { confirmPayment?.({ success: true, txId: 'confirmed' }); });
     await screen.findByRole('button', { name: 'Save backup' });
     expect(loadKey('alice')?.displayName).toBe('Alice Cheese');
