@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { useWax } from '@/context/WaxContext';
 import { Loader2, Gift } from 'lucide-react';
@@ -6,9 +6,8 @@ import { toast } from 'sonner';
 import { fetchWithFallback } from '@/lib/fetchWithFallback';
 import { cn } from '@/lib/utils';
 import { closeWharfkitModals, getTransactPlugins } from '@/lib/wharfKit';
-import { STATIC_ENDPOINTS } from '@/lib/endpointHealth';
-
-const WAX_ENDPOINTS = STATIC_ENDPOINTS['chain-api'];
+import { resolveEndpoints } from '@/lib/endpointHealth';
+import { estimateVoteRewardRate } from '@/lib/voteRewards';
 
 interface VoteRewardsManagerProps {
   onTransactionComplete?: () => void;
@@ -36,7 +35,11 @@ export function VoteRewardsManager({ onTransactionComplete, onTransactionSuccess
   const [voterVoteshareChangeRate, setVoterVoteshareChangeRate] = useState(0);
   const [voterVoteshareLastUpdated, setVoterVoteshareLastUpdated] = useState(0);
   const [globalState, setGlobalState] = useState<GbmGlobalState | null>(null);
-  const [lastClaimTimestamp, setLastClaimTimestamp] = useState(0);
+  const [rewardRate, setRewardRate] = useState<{
+    account: string;
+    rate: ReturnType<typeof estimateVoteRewardRate>;
+  } | null>(null);
+  const currentRewardRate = rewardRate?.account === accountName ? rewardRate.rate : null;
   const tickerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => { if (accountName) fetchVoterData(); }, [accountName]);
@@ -72,14 +75,16 @@ export function VoteRewardsManager({ onTransactionComplete, onTransactionSuccess
   const fetchVoterData = async () => {
     if (!accountName) return;
     setIsLoading(true);
+    setRewardRate(null);
     try {
+      const endpoints = await resolveEndpoints('chain-api');
       // Fetch voter info and global state in parallel
       const [voterResponse, globalResponse] = await Promise.all([
-        fetchWithFallback(WAX_ENDPOINTS, '/v1/chain/get_table_rows', {
+        fetchWithFallback(endpoints, '/v1/chain/get_table_rows', {
           method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
           body: JSON.stringify({ code: 'eosio', scope: 'eosio', table: 'voters', lower_bound: accountName, upper_bound: accountName, limit: 1, json: true }),
         }, 3_500),
-        fetchWithFallback(WAX_ENDPOINTS, '/v1/chain/get_table_rows', {
+        fetchWithFallback(endpoints, '/v1/chain/get_table_rows', {
           method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
           body: JSON.stringify({ code: 'eosio', scope: 'eosio', table: 'global', limit: 1, json: true }),
         }, 3_500),
@@ -101,6 +106,23 @@ export function VoteRewardsManager({ onTransactionComplete, onTransactionSuccess
 
       if (voterData.rows?.length > 0) {
         const voter = voterData.rows[0];
+        const g = globalData.rows?.[0];
+        const globalUpdated = g?.total_unpaid_voteshare_last_updated;
+        const globalUpdatedSeconds = typeof globalUpdated === 'string'
+          ? Date.parse(globalUpdated + (globalUpdated.endsWith('Z') ? '' : 'Z')) / 1000
+          : NaN;
+        setRewardRate({
+          account: accountName,
+          rate: estimateVoteRewardRate({
+            stakedWax: Number(voter.staked) / 100000000,
+            voterChangeRate: Number(voter.unpaid_voteshare_change_rate),
+            votersBucketWax: Number(g?.voters_bucket) / 100000000,
+            totalUnpaidVoteshare: Number(g?.total_unpaid_voteshare),
+            totalChangeRate: Number(g?.total_voteshare_change_rate),
+            totalLastUpdatedSeconds: globalUpdatedSeconds,
+            nowSeconds: Date.now() / 1000,
+          }),
+        });
         const isVoting = (voter.producers?.length > 0) || (voter.proxy && voter.proxy !== '');
         setHasVoted(isVoting);
         setStakedAmount(voter.staked / 100000000);
@@ -120,7 +142,6 @@ export function VoteRewardsManager({ onTransactionComplete, onTransactionSuccess
           lastUpdatedTime = new Date(0);
         }
         setLastClaimTime(lastUpdatedTime);
-        setLastClaimTimestamp(lastUpdatedTime.getTime() / 1000);
 
         const now = new Date();
         const nextClaimDate = new Date(lastUpdatedTime.getTime() + 24 * 60 * 60 * 1000);
@@ -252,6 +273,27 @@ export function VoteRewardsManager({ onTransactionComplete, onTransactionSuccess
               <span className="text-muted-foreground">Staked for Voting:</span>
               <span className="font-medium">{stakedAmount.toFixed(8)} WAX</span>
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 border-y border-border py-4 text-center">
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">Estimated APR</div>
+              <div className="text-xl font-bold text-primary tabular-nums">
+                {currentRewardRate ? `${currentRewardRate.apr.toFixed(2)}%` : '—'}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">Daily estimate</div>
+              <div className="text-xl font-bold text-primary tabular-nums break-words">
+                {currentRewardRate ? currentRewardRate.dailyWax.toFixed(8) : '—'}
+                {currentRewardRate && <span className="text-xs font-medium"> WAX</span>}
+              </div>
+            </div>
+            <p className="col-span-2 text-xs text-muted-foreground">
+              {currentRewardRate
+                ? 'Annualised at the current reward-pool rate, without compounding. Rates vary; returns are not guaranteed.'
+                : 'Reward rate unavailable. Refresh to try again.'}
+            </p>
           </div>
 
           <Button
