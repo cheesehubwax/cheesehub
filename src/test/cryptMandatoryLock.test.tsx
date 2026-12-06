@@ -11,7 +11,7 @@ vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ execut
 vi.mock('@/lib/cryptKeySetupRecovery', async original => ({ ...await original<typeof import('@/lib/cryptKeySetupRecovery')>(), findRecentCreationPayment: calls.findPayment }));
 vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof import('@/lib/cheeseCrypt')>(), fetchMessages: calls.fetch, fetchContractStream: async (a: string, c: number) => ({ rows: await calls.fetch(a), cursor: c, complete: true }) }));
 vi.mock('@/lib/cryptVault', async original => ({ ...await original<typeof import('@/lib/cryptVault')>(), recallVault: async () => null }));
-vi.mock('@/components/crypt/cryptDownload', () => ({ download: calls.download }));
+vi.mock('@/components/crypt/cryptDownload', async original => ({ ...await original<typeof import('@/components/crypt/cryptDownload')>(), download: calls.download }));
 const session = { actor: 'alice', permission: 'active', permissionLevel: { actor: 'alice', permission: 'active' }, walletPlugin: { id: 'anchor' }, transact: calls.sign } as unknown as Session;
 const mount = (s = session) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={s} /></QueryClientProvider>);
 beforeEach(() => {
@@ -42,11 +42,16 @@ it('a cancelled lock after confirmed 500 CHEESE creation retries without chargin
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
-  const retry = await screen.findByRole('button', { name: 'Lock key to continue' });
+  const first = await screen.findByRole('button', { name: 'Approve lock signature 1 (Free)' });
+  expect(calls.sign).not.toHaveBeenCalled();
+  fireEvent.click(first);
+  const retry = await screen.findByRole('button', { name: 'Retry this free signature' });
   await waitFor(() => expect(retry).toBeEnabled());
   expect(loadKey('alice')).toBeNull(); expect(loadLockedEnvelope('alice')).toBeNull();
   expect(calls.download).not.toHaveBeenCalled();
-  fireEvent.click(retry); await screen.findByRole('button', { name: 'Menu' });
+  fireEvent.click(retry);
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve lock signature 2 (Free)' }));
+  await screen.findByRole('button', { name: 'Download the file instead' });
   expect(calls.pay).toHaveBeenCalledTimes(1);
   expect(calls.pay.mock.calls[0][0].map((a: { data: { quantity: string } }) => a.data.quantity)).toEqual(['400.0000 CHEESE', '100.0000 CHEESE']);
   expect(loadLockedEnvelope('alice')?.version).toBe(2);

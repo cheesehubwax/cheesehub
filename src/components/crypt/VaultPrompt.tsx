@@ -7,10 +7,12 @@ import { DirHandle, FRIENDS_DIR, PRIVATE_DIR, VAULT_DIR, VaultFileExistsError, p
 import { shareableKeyFile } from './cryptDownload';
 import { useIsMobile } from '@/hooks/use-mobile';
 
-export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
+export function VaultPrompt({ cryptKey, onSaved, onDownload, onConfirmed, guided = false }: {
   cryptKey: LockedKeyFile;
   onSaved: (root: DirHandle) => void;
   onDownload: () => void;
+  guided?: boolean;
+  onConfirmed?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,8 +48,9 @@ export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
   return (
     // Closing without saving still downloads the backup, so a new key is never left unsaved.
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onDownload(); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto" onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
         <DialogHeader>
+          {guided && <p className="text-xs font-medium text-cheese">Step 4 of 4 · Backup · Free</p>}
           <DialogTitle>🔐 Keep your private key safe</DialogTitle>
           <DialogDescription>
             Your key is locked to your WAX account. Save this backup and keep access to your Anchor wallet — both are needed on a new browser or device.
@@ -67,12 +70,13 @@ export function VaultPrompt({ cryptKey, onSaved, onDownload }: {
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Save the locked backup to Files or Downloads on your phone. Keep it private; Anchor and this backup are both needed to restore your messages. Avoid sending it to contacts or shared folders.
+            {mobile ? 'On iPhone or iPad, choose Save to Files in the share sheet. On Android, save to a private location on your phone, or use Downloads.' : 'Save the locked backup to Downloads or a private folder on your computer.'} Keep it private; Anchor and this backup are both needed to restore your messages. Avoid sending it to contacts or shared folders.
           </p>
         )}
         {error && <p className="text-xs text-destructive">{error}</p>}
         {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
         <div className="flex flex-col gap-2">
+          {notice && onConfirmed && <Button disabled={busy} onClick={onConfirmed}>I saved my backup</Button>}
           {shareSupported && <Button disabled={busy} onClick={() => void share()}>Save or share locked backup</Button>}
           {!supported && typeof navigator.clipboard?.writeText === 'function' && <Button variant="outline" disabled={busy} onClick={() => {
             void navigator.clipboard.writeText(JSON.stringify(cryptKey, null, 2)).then(() => setNotice('Locked backup copied. Save it in a private password manager; keep it off public chats.')).catch(() => setError('Clipboard unavailable. Download the file instead.'));

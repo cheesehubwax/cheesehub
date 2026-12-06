@@ -75,6 +75,9 @@ import { ChainMemo, MessagingKey, MAX_MESSAGE_BYTES, MAX_HISTORY_PAGES, MAX_PART
 import { download } from '@/components/crypt/cryptDownload';
 import { CryptSetupRecovery } from '@/components/crypt/CryptSetupRecovery';
 import { CryptCreationPaymentDialog } from '@/components/crypt/CryptCreationPaymentDialog';
+import { CryptSetupApprovalDialog } from '@/components/crypt/CryptSetupApprovalDialog';
+import { defaultAnchorDevice } from '@/components/crypt/CryptAnchorInstructions';
+import { useCryptSetupGuide } from '@/hooks/useCryptSetupGuide';
 import { checkCreationPayment, clearPendingSetup, findRecentCreationPayment, loadPendingSetup, savePendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { ChatMessageItem } from '@/components/crypt/ChatMessageItem';
 import { CryptPinnedMessages } from '@/components/crypt/CryptPinnedMessages';
@@ -282,6 +285,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (!alive.current || currentSession.current !== session) throw new Error('The wallet changed. Please try again.');
     return signature;
   }, [session, account]);
+  const setupGuide = useCryptSetupGuide(account, signer);
+  const [anchorDevice, setAnchorDevice] = useState(defaultAnchorDevice);
   /** Opens a wallet-locked file with one free Anchor signature (never broadcast). */
   const unlockFile = useCallback(async (file: LockedKeyFile) => {
     if (!canLock) throw new Error(`This key is locked to ${file.account}. ${ANCHOR_REQUIRED}`);
@@ -1392,7 +1397,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     savePendingSetup(account, txId);
     const created = { ...generateKey(account, profile), pqc: newPqcMaterial() };
     setKey(created); setLockedFile(null); setPendingProfile(null); setCreationAgreed(true); setAgreed(true);
-    const file = await sealKey(signer, created, account, staged => {
+    const file = await setupGuide.seal(created, staged => {
       if (!alive.current) throw new Error('Return to the original account to finish setup.');
       savePendingSetup(account, txId, staged);
     });
@@ -1604,10 +1609,13 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     setBusy(true);
     try {
       const receipt = loadPendingSetup(account)?.txId;
-      const file = await sealKey(signer, candidateKey, account, receipt ? staged => savePendingSetup(account, receipt, staged) : undefined);
+      const file = receipt
+        ? await setupGuide.seal(candidateKey, staged => savePendingSetup(account, receipt, staged))
+        : await sealKey(signer, candidateKey, account);
       if (!alive.current) return;
       saveLockedEnvelope(file); saveKey(candidateKey); setLockedFile(file);
       clearPendingSetup(account);
+      if (receipt) { setBackupKey(file); return; }
       try {
         if (!vault || !(await vaultWritable(vault, true))) throw new Error('Folder access unavailable');
         await replaceWithLocked(vault, file, candidateKey);
@@ -2094,7 +2102,10 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     onBlock={profileOf !== account && !blocked.includes(profileOf) ? () => { if (window.confirm(`Block ${profileOf}? Their messages will be hidden on this device.`)) blockAccount(profileOf); } : undefined} />;
 
   const creationDialog = pendingProfile && <CryptCreationPaymentDialog account={account} busy={busy} agreed={creationAgreed} canLock={canLock}
+    device={anchorDevice} onDevice={setAnchorDevice}
     onCancel={() => setPendingProfile(null)} onRecover={txId => recoverPaidSetup(txId, pendingProfile)} onPay={() => void payAndCreateKey()} />;
+  const setupApprovalDialog = setupGuide.approval && <CryptSetupApprovalDialog approval={setupGuide.approval}
+    device={anchorDevice} onDevice={setAnchorDevice} onApprove={setupGuide.approve} onPause={setupGuide.pause} />;
 
   const receiveBar = <div className="flex justify-end px-2 pb-2">
     <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setReceiveOpen(true)}>📷 Receive from another device</Button>
@@ -2102,18 +2113,18 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   </div>;
 
   if (!candidateKey && lockedFile) {
-    return <>{fileInput}{receiveBar}<CryptLockGate account={account} busy={busy} canLock={canLock} unlock
+    return <>{setupApprovalDialog}{fileInput}{receiveBar}<CryptLockGate account={account} busy={busy} canLock={canLock} unlock
       restoring={searchingVault} onRestore={() => fileRef.current?.click()} onLock={() => {
         setBusy(true);
         void unlockFile(lockedFile).catch(e => toast({ title: 'Could not unlock your key', description: (e as Error).message, variant: 'destructive' })).finally(() => setBusy(false));
       }} /></>;
   }
   if (candidateKey && !key) {
-    return <>{fileInput}{receiveBar}<CryptLockGate account={account} busy={busy} canLock={canLock}
+    return <>{setupApprovalDialog}{fileInput}{receiveBar}<CryptLockGate account={account} busy={busy} canLock={canLock}
       restoring={searchingVault} onLock={() => void lockKey()} onRestore={() => fileRef.current?.click()} /></>;
   }
   if (!key) {
-    return (<>{receiveBar}
+    return (<>{setupApprovalDialog}{receiveBar}
       <CryptKeySetup account={account} fileInput={fileInput} profileEditor={profileEditor} creationDialog={creationDialog}
         fileRef={fileRef} searchingVault={searchingVault} hasSavedVault={!!vault} canCreate={canLock}
         recovery={canLock ? <CryptSetupRecovery account={account} busy={busy} onRecover={recoverPaidSetup} /> : undefined}
@@ -2127,6 +2138,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     <div className={cn('w-full rounded-lg border border-cheese/20 bg-card/80 overflow-hidden flex flex-col md:grid h-[80dvh] min-h-[480px] md:grid-cols-[240px_1fr] md:grid-rows-[auto_1fr]', shielded && 'blur-xl select-none pointer-events-none')}
       aria-hidden={shielded || undefined}>
       {fileInput}
+      {setupApprovalDialog}
       <Dialog open={!!pendingTip} onOpenChange={o => { if (!o) setPendingTip(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="text-center">
@@ -2164,7 +2176,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
       {rotateStep && <CryptRotateDialog step={rotateStep} friends={rotateStep === 'announce' ? rot.pendingFriends.length : Object.keys(contacts).filter(c => !blocked.includes(c)).length}
         roomCount={Object.values(roomKeys).reduce((a, b) => a + b, 0)} busy={busy} costFor={rot.announceCost}
         onCreate={() => void confirmRotateCreate()} onAnnounce={p => void confirmRotateAnnounce(p)} onClose={() => setRotateStep(null)} />}
-      {backupKey && <VaultPrompt cryptKey={backupKey} onSaved={backupSaved} onDownload={backupDownloaded} />}
+      {backupKey && <VaultPrompt cryptKey={backupKey} onSaved={backupSaved} onDownload={backupDownloaded}
+        onConfirmed={() => { setBackupKey(null); setShowSharePrompt(true); }} guided />}
       {creatingGroup && <CreateGroupDialog contacts={contacts} avatars={avatars} nameFor={nameFor} busy={busy} onClose={() => setCreatingGroup(false)}
         onCreate={createInviteGroup}
         costFor={(name, members, avatar) => { try { const d = draftInvite(name, members, avatar); return d ? cg2Cost(encodeInvite(d), members.length) : ''; } catch { return ''; } }} />}

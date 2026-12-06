@@ -1,5 +1,7 @@
 # Crypt components
 
+- Paid setup uses useCryptSetupGuide to gate each unchanged Anchor lock signature behind explicit approval; failed free signatures retry only on click, retaining the same key/checkpoint. Desktop/mobile instructions are user-selectable because browser size does not identify the wallet device.
+
 - Mobile setup saves a wallet-sealed checkpoint before the second signature, never plaintext/signatures; reload still requires verified wallet unlock. Recovery checks exact finalized 500 CHEESE router payment within two hours, refuses held keys and never claims on-chain proof of whether a key exists elsewhere. Phone backup uses explicit share/copy/download, never an automatic cloud upload.
 
 - Privacy sections expand independently and start closed on each opening; keep their contents mounted while collapsed so pending setup keys, drafts and connection checks are not discarded.

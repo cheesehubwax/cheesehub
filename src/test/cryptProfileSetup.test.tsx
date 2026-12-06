@@ -39,7 +39,12 @@ async function payCreation() {
   
   calls.transact.mockResolvedValueOnce({ success: true, txId: 'confirmed-create-tx' });
   await act(async () => { fireEvent.click(pay); });
+  await approveLocks();
   await screen.findByRole('button', { name: 'Save backup' });
+}
+async function approveLocks() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve lock signature 1 (Free)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve lock signature 2 (Free)' }));
 }
 describe('profile-first key setup', () => {
   it('automatically recovers a recent payment with the chosen profile and no second charge', async () => {
@@ -49,6 +54,7 @@ describe('profile-first key setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
     fireEvent.change(await screen.findByLabelText('CHEESECrypt name'), { target: { value: 'Recovered Alice' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await approveLocks();
     await screen.findByRole('button', { name: 'Save backup' });
     expect(calls.checkPayment).toHaveBeenCalledWith('alice', txId);
     expect(calls.transact).not.toHaveBeenCalled();
@@ -61,6 +67,7 @@ describe('profile-first key setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create a new key' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use defaults' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' }));
+    await approveLocks();
     await screen.findByRole('button', { name: 'Save backup' });
     expect(calls.findPayment).toHaveBeenCalledTimes(2);
     expect(calls.transact).not.toHaveBeenCalled();
@@ -93,6 +100,7 @@ describe('profile-first key setup', () => {
     const txId = 'a'.repeat(64);
     fireEvent.change(screen.getByLabelText('Key-creation transaction ID'), { target: { value: txId } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Check payment & finish setup' })); });
+    await approveLocks();
     await screen.findByRole('button', { name: 'Save backup' });
     expect(calls.checkPayment).toHaveBeenCalledWith('alice', txId);
     expect(calls.transact).not.toHaveBeenCalled();
@@ -123,6 +131,8 @@ describe('profile-first key setup', () => {
     calls.transact.mockResolvedValueOnce({ success: true, txId: 'a'.repeat(64) });
     const paymentButton = await screen.findByRole('button', { name: 'Pay 500 CHEESE & create key' });
     await act(async () => { fireEvent.click(paymentButton); });
+    await approveLocks();
+    await screen.findByRole('button', { name: 'Retry this free signature' });
     const staged = loadPendingSetup('alice')?.file;
     expect(staged).not.toBeNull();
     expect(staged).not.toBeUndefined();
@@ -258,6 +268,7 @@ describe('profile-first key setup', () => {
     expect(screen.getByRole('button', { name: 'Finishing setup…' })).toBeDisabled();
     await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
     await act(async () => { confirmPayment?.({ success: true, txId: 'confirmed' }); });
+    await approveLocks();
     await screen.findByRole('button', { name: 'Save backup' });
     expect(loadKey('alice')?.displayName).toBe('Alice Cheese');
     expect(calls.transact).toHaveBeenCalledTimes(2);

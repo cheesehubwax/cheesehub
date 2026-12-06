@@ -1,0 +1,70 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { useCryptSetupGuide } from '@/hooks/useCryptSetupGuide';
+import { generateKey } from '@/lib/cheeseCrypt';
+import { isVerifiedKey } from '@/lib/cryptKeyLock';
+
+describe('guided free Anchor locking', () => {
+  it('waits for two separate clicks, keeps the sealed checkpoint and verifies before granting access', async () => {
+    const key = generateKey('alice');
+    const sign = vi.fn().mockResolvedValue('SIG_K1_test');
+    const checkpoint = vi.fn();
+    const { result } = renderHook(() => useCryptSetupGuide('alice', sign));
+    let done: ReturnType<typeof result.current.seal> | undefined;
+    act(() => { done = result.current.seal(key, checkpoint); });
+    expect(sign).not.toHaveBeenCalled();
+    expect(isVerifiedKey(key)).toBe(false);
+    act(() => result.current.approve());
+    await waitFor(() => expect(result.current.approval?.step).toBe(2));
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(checkpoint.mock.calls[0][0]).toMatchObject({ version: 2, publicKey: key.publicKey });
+    expect(checkpoint.mock.calls[0][0]).not.toHaveProperty('secretKey');
+    expect(isVerifiedKey(key)).toBe(false);
+    act(() => { result.current.approve(); result.current.approve(); });
+    await act(async () => { await done; });
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(isVerifiedKey(key)).toBe(true);
+  });
+  it('retries a cancelled second signature only on click without regenerating or resealing the key', async () => {
+    const sign = vi.fn().mockResolvedValueOnce('SIG_K1_test').mockRejectedValueOnce(new Error('Cancelled')).mockResolvedValue('SIG_K1_test');
+    const checkpoint = vi.fn();
+    const { result } = renderHook(() => useCryptSetupGuide('alice', sign));
+    let done: ReturnType<typeof result.current.seal> | undefined;
+    act(() => { done = result.current.seal(generateKey('alice'), checkpoint); });
+    act(() => result.current.approve());
+    await waitFor(() => expect(result.current.approval?.step).toBe(2));
+    act(() => result.current.approve());
+    await waitFor(() => expect(result.current.approval?.failed).toBe(true));
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(checkpoint).toHaveBeenCalledTimes(1);
+    act(() => result.current.approve());
+    await act(async () => { await done; });
+    expect(sign).toHaveBeenCalledTimes(3);
+    expect(checkpoint).toHaveBeenCalledTimes(1);
+  });
+  it('rejects a paused step and never opens Anchor after unmount', async () => {
+    const sign = vi.fn();
+    const { result, unmount } = renderHook(() => useCryptSetupGuide('alice', sign));
+    let done: Promise<unknown> | undefined;
+    act(() => { done = result.current.seal(generateKey('alice'), vi.fn()).catch(error => error); });
+    unmount();
+    expect(await done).toBeInstanceOf(Error);
+    expect(sign).not.toHaveBeenCalled();
+  });
+  it('does not checkpoint or verify a signature arriving after unmount', async () => {
+    let finish: ((signature: string) => void) | undefined;
+    const sign = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    const checkpoint = vi.fn();
+    const key = generateKey('alice');
+    const { result, unmount } = renderHook(() => useCryptSetupGuide('alice', sign));
+    let done: Promise<unknown> | undefined;
+    act(() => { done = result.current.seal(key, checkpoint).catch(error => error); });
+    act(() => result.current.approve());
+    await waitFor(() => expect(sign).toHaveBeenCalledTimes(1));
+    unmount();
+    finish?.('SIG_K1_test');
+    expect(await done).toBeInstanceOf(Error);
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(isVerifiedKey(key)).toBe(false);
+  });
+});

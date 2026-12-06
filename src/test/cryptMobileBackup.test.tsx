@@ -36,4 +36,15 @@ describe('mobile locked backups', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download the file instead' }));
     expect(download).toHaveBeenCalledTimes(1);
   });
+  it('requires explicit confirmation after sharing before finishing setup', async () => {
+    const key = generateKey('alice');
+    shared.mockResolvedValueOnce(undefined);
+    const confirmed = vi.fn();
+    render(<VaultPrompt cryptKey={toLockedFile(key, await lockSecret(key.secretKey, 'SIG_K1_abc'))} onSaved={vi.fn()} onDownload={vi.fn()} onConfirmed={confirmed} guided />);
+    expect(screen.queryByRole('button', { name: 'I saved my backup' })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save or share locked backup' })); });
+    expect(confirmed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'I saved my backup' }));
+    expect(confirmed).toHaveBeenCalledTimes(1);
+  });
 });

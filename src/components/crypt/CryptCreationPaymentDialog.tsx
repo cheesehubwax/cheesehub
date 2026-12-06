@@ -3,13 +3,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { KEY_CREATION_QUANTITY } from '@/lib/cheeseCrypt';
 import { findRecentCreationPayment } from '@/lib/cryptKeySetupRecovery';
+import { CryptAnchorInstructions, defaultAnchorDevice, type AnchorDevice } from './CryptAnchorInstructions';
 
 type PaymentCheck =
   | { status: 'checking' | 'clear' | 'error' }
   | { status: 'found'; txId: string };
 
 /** Paid key creation with an automatic duplicate-payment guard. */
-export function CryptCreationPaymentDialog({ account, busy, agreed, canLock, onCancel, onRecover, onPay }: {
+export function CryptCreationPaymentDialog({ account, busy, agreed, canLock, onCancel, onRecover, onPay, device, onDevice }: {
   account: string;
   busy: boolean;
   agreed: boolean;
@@ -17,7 +18,10 @@ export function CryptCreationPaymentDialog({ account, busy, agreed, canLock, onC
   onCancel: () => void;
   onRecover: (txId: string) => Promise<void>;
   onPay: () => void;
+  device?: AnchorDevice;
+  onDevice?: (device: AnchorDevice) => void;
 }) {
+  const [localDevice, setLocalDevice] = useState(defaultAnchorDevice);
   const [check, setCheck] = useState<PaymentCheck>({ status: 'checking' });
   const attempt = useRef(0);
   const recover = useRef(onRecover);
@@ -43,14 +47,14 @@ export function CryptCreationPaymentDialog({ account, busy, agreed, canLock, onC
   }, [runCheck]);
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onCancel(); }}>
-    <DialogContent className="max-w-md" aria-describedby="crypt-creation-fee" onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => { if (busy) event.preventDefault(); }}>
-      <DialogHeader><DialogTitle>🔑 Create your messaging key</DialogTitle></DialogHeader>
+    <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto" aria-describedby="crypt-creation-fee" onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
+      <DialogHeader><p className="text-xs font-medium text-cheese">Step 1 of 4 · 500 CHEESE</p><DialogTitle>🔑 Create your messaging key</DialogTitle></DialogHeader>
       <div id="crypt-creation-fee" className="space-y-3 text-sm text-muted-foreground">
-        <p>1. Pay {KEY_CREATION_QUANTITY} in Anchor: 400 CHEESE to eosio.null and 100 CHEESE to xcheeseliqst.</p>
-        <p>2. Return here and approve two free Anchor signatures to lock your key. They are never broadcast (0 CHEESE).</p>
-        <p>3. Return here and save your locked backup to Files or Downloads.</p>
-        <p>Keep this tab open between approvals. If interrupted, retry locking for free or check your payment from setup. Your public key is not published.</p>
+        <p>This one-time creation fee supports sponsored messaging: {KEY_CREATION_QUANTITY}, with 400 CHEESE nulled at eosio.null and 100 CHEESE sent to xcheeseliqst.</p>
+        <p>Next come two free lock signatures, each with its own explanation and approval button, then your private backup. Your public key is not published.</p>
+        <p>If you already completed setup, load your backup instead. A recent payment can resume interrupted setup, but cannot restore a lost key or its messages.</p>
       </div>
+      <CryptAnchorInstructions device={device ?? localDevice} onDevice={onDevice ?? setLocalDevice} waiting={busy} />
       <div className="rounded-md border border-border bg-muted/30 p-3 text-xs" aria-live="polite">
         {check.status === 'checking' && <p>Checking for a recent key payment before Anchor opens…</p>}
         {check.status === 'clear' && <p>No recent key-creation payment was found. The final payment check runs again before Anchor opens.</p>}
