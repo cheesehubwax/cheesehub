@@ -99,8 +99,8 @@ export function CryptSidebar({
           <Button size="icon" variant="ghost" className="relative h-8 w-8 shrink-0" onClick={toggleList} aria-expanded={!listHidden}
             aria-label={listHidden ? 'Show groups and friends' : 'Hide groups and friends'} title={listHidden ? 'Show groups and friends' : 'Hide groups and friends'}>
             {listHidden ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            {listHidden && hiddenUnread > 0 && <span data-reply={hiddenReplies ? 'true' : undefined} aria-label={hiddenReplies ? `${hiddenUnread} unread, ${hiddenReplies} repl${hiddenReplies > 1 ? 'ies' : 'y'} to you` : `${hiddenUnread} unread`}
-              className={cn('absolute -right-1 -top-1 min-w-4 h-4 px-1 rounded-full text-[9px] font-bold leading-4 text-center', hiddenReplies ? 'bg-reply text-reply-foreground' : 'bg-cheese text-primary-foreground')}>{hiddenUnread > 99 ? '99+' : hiddenUnread}</span>}
+            {listHidden && (hiddenUnread > 0 || hiddenReplies > 0) && <span data-reply={hiddenReplies ? 'true' : undefined} aria-label={hiddenReplies ? `${hiddenUnread} unread, ${hiddenReplies} unread replies or mentions` : `${hiddenUnread} unread`}
+              className={cn('absolute -right-1 -top-1 min-w-4 h-4 px-1 rounded-full text-[9px] font-bold leading-4 text-center', hiddenReplies ? 'bg-reply text-reply-foreground' : 'bg-cheese text-primary-foreground')}>{Math.max(hiddenUnread, hiddenReplies) > 99 ? '99+' : Math.max(hiddenUnread, hiddenReplies)}</span>}
           </Button>
         </div>
       </div>

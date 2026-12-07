@@ -54,6 +54,24 @@ const mount = () => render(<QueryClientProvider client={new QueryClient({ defaul
 </QueryClientProvider>);
 
 describe('authenticated public-room rendering', () => {
+  it('reads encrypted public-room mentions and clears both counters without losing skipped alerts on reopen', async () => {
+    calls.fetch.mockResolvedValue([memo('Hello @alice, please join us', 0),
+      memo(encodeReply({ author: 'alice', time: 1, quote: 'original' }, 'Thanks @alice @alice'), 1)]);
+    const view = mount();
+    expect(await screen.findByLabelText('2 unread replies or mentions')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Public cheese room/ }));
+    const list = await screen.findByRole('list', { name: 'Chat messages' });
+    expect(within(list).getAllByText('@alice')).toHaveLength(3);
+    fireEvent.click(await screen.findByRole('button', { name: 'Jump to earliest unseen reply or mention (2 remaining)' }));
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' })).toBeInTheDocument();
+    expect(screen.getByLabelText('1 unread replies or mentions')).toBeInTheDocument();
+    view.unmount(); mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Public cheese room/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' }));
+    expect(screen.queryByRole('button', { name: /Jump to earliest unseen reply or mention/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('1 unread replies or mentions')).not.toBeInTheDocument();
+    expect(calls.transact).not.toHaveBeenCalled();
+  });
   it('admin pins, opens, unpins and re-pins a real encrypted message, retaining history after remount', async () => {
     vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
     const time = Date.now() - 10 * 60_000;
@@ -166,7 +184,7 @@ describe('authenticated public-room rendering', () => {
     expect(await screen.findByText('Quota-safe reply')).toBeInTheDocument();
     const draft = screen.getByPlaceholderText('Message group');
     fireEvent.change(draft, { target: { value: 'Keep my draft through recovery' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply (1 remaining)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear lookup cache' }));
     expect(draft).toHaveValue('Keep my draft through recovery');
     expect(loadRoomProfiles('alice').bob?.displayName).toBe('Bob');
@@ -193,8 +211,8 @@ describe('authenticated public-room rendering', () => {
     expect(within(list).getByText('busy answer 19')).toBeInTheDocument();
     const draft = screen.getByPlaceholderText('Message group');
     fireEvent.change(draft, { target: { value: 'Retain my unsent text' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply (20 remaining)' }));
-    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (19 remaining)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (20 remaining)' }));
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (19 remaining)' })).toBeInTheDocument();
     expect(draft).toHaveValue('Retain my unsent text');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(calls.transact).not.toHaveBeenCalled();
@@ -213,10 +231,10 @@ describe('authenticated public-room rendering', () => {
     await screen.findByRole('button', { name: 'Retry navigation' });
     expect(draft).toHaveValue('Keep this unsent draft');
     expect(within(list).getByText('Incoming reply')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (1 remaining)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' })).toBeInTheDocument();
     measure.mockReturnValue({ top: 200, bottom: 260, height: 60 } as DOMRect);
     fireEvent.click(screen.getByRole('button', { name: 'Retry navigation' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Jump to earliest unseen reply (1 remaining)' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' })).not.toBeInTheDocument());
     expect(draft).toHaveValue('Keep this unsent draft');
     expect(calls.transact).not.toHaveBeenCalled();
   });
@@ -227,8 +245,8 @@ describe('authenticated public-room rendering', () => {
     fireEvent.click(screen.getByRole('button', { name: /Public cheese room/ }));
     const list = await screen.findByRole('list', { name: 'Chat messages' });
     expect(within(list).getByText('answer 91')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply (92 remaining)' }));
-    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (91 remaining)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (92 remaining)' }));
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (91 remaining)' })).toBeInTheDocument();
     expect(within(list).getByText('answer 0').closest('li')?.dataset.replyHighlighted).toBe('true');
     expect(screen.queryByRole('textbox', { name: 'Search this chat' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Search this chat' }));
@@ -261,7 +279,7 @@ describe('authenticated public-room rendering', () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: /Private invite room/ }));
     expect(await screen.findByText('Private group reply')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply (1 remaining)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (1 remaining)' }));
     expect(screen.queryByRole('button', { name: /Jump to earliest unseen reply/ })).not.toBeInTheDocument();
     expect(calls.transact).not.toHaveBeenCalled();
   });

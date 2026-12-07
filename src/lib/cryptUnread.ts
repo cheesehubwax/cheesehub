@@ -1,9 +1,10 @@
 import { cryptStorage } from '@/lib/cryptStorage';
 /** Per-account read markers: conversation id ("group:<id>" or a WAX account) -> newest read message time. */
 export type ReadMarks = Record<string, number>;
-import { repliesTo } from '@/lib/cryptReply';
+import { alertsAccount } from '@/lib/cryptMentions';
+import { loadReplyViews } from '@/lib/cryptReplyViews';
 import { validHistoryTime } from '@/lib/cryptHistoryValidation';
-interface Msg { from: string; to: string; time: number; group: { id: string } | null; igroup?: string; text?: string | null }
+interface Msg { key?: string; from: string; to: string; time: number; group: { id: string } | null; igroup?: string; text?: string | null; missing?: number }
 
 function validMessage(m: Msg): boolean {
   return !!m && typeof m.from === 'string' && !!m.from && typeof m.to === 'string' && !!m.to && validHistoryTime(m.time)
@@ -56,14 +57,17 @@ export function unreadCounts(messages: Msg[], account: string, marks: ReadMarks)
   return out;
 }
 
-/** Unread incoming replies to this account's own messages, per conversation (shown in a different colour). */
+/** Unread incoming quote-replies or explicit @account mentions, counted once per message. */
 export function unreadReplies(messages: Msg[], account: string, marks: ReadMarks): Record<string, number> {
   const out: Record<string, number> = {};
   const fallback = defaultMark(marks);
+  const views = Object.fromEntries(Object.entries(loadReplyViews(account)).map(([id, state]) =>
+    [id, { pending: new Set(state.pending), seen: new Set(state.seen) }]));
   for (const m of messages) {
-    if (!validMessage(m) || m.from === account || !repliesTo(m.text, account)) continue;
+    if (!validMessage(m) || m.from === account || (m.missing ?? 0) !== 0 || !alertsAccount(m.text, account)) continue;
     const id = conversationId(m, account);
-    if (m.time > markFor(marks, id, fallback)) out[id] = (out[id] ?? 0) + 1;
+    if (m.key && views[id]?.seen.has(m.key)) continue;
+    if ((m.key && views[id]?.pending.has(m.key)) || m.time > markFor(marks, id, fallback)) out[id] = (out[id] ?? 0) + 1;
   }
   return out;
 }

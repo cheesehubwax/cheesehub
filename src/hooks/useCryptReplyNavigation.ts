@@ -1,34 +1,10 @@
-import { cryptStorage } from '@/lib/cryptStorage';
+import { loadReplyViews as load, saveReplyViews as save, type ReplyStore } from '@/lib/cryptReplyViews';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { repliesTo } from '@/lib/cryptReply';
+import { alertsAccount } from '@/lib/cryptMentions';
 import { findCryptMessageNode } from '@/lib/cryptMessageDom';
 import { useCryptNavigationGuard } from './useCryptNavigationGuard';
 
 interface ReplyMessage { key: string; from: string; time: number; text: string | null; missing: number }
-interface ReplyState { pending: string[]; seen: string[] }
-type ReplyStore = Record<string, ReplyState>;
-const storageKey = (account: string) => `cheesecrypt-reply-views-${account}`;
-function load(account: string): ReplyStore {
-  try {
-    const raw = JSON.parse(cryptStorage.getItem(storageKey(account)) || '{}');
-    const out: ReplyStore = {};
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-    for (const [id, value] of Object.entries(raw)) {
-      const v = value as Partial<ReplyState> | null;
-      if (v && Array.isArray(v.pending) && Array.isArray(v.seen)) out[id] = {
-        pending: v.pending.filter((k): k is string => typeof k === 'string'),
-        seen: v.seen.filter((k): k is string => typeof k === 'string'),
-      };
-    }
-    return out;
-  } catch { return {}; }
-}
-
-function save(account: string, store: ReplyStore) {
-  // Storage denial/quota must not crash scrolling; retain receipts in memory for this session.
-  try { cryptStorage.setItem(storageKey(account), JSON.stringify(store)); } catch { /* device storage unavailable */ }
-}
-
 /** Separate per-message receipts: jumping past a reply never marks that skipped reply viewed. */
 export function useCryptReplyNavigation(account: string, active: string | null, thread: ReplyMessage[], resumeAt: number | null, list: RefObject<HTMLOListElement>, onRead?: (time: number) => void, listElement?: HTMLOListElement | null, onVisible?: (keys: string[]) => void) {
   const [store, setStore] = useState<ReplyStore>(() => load(account));
@@ -38,7 +14,7 @@ export function useCryptReplyNavigation(account: string, active: string | null, 
     const state = active ? store[active] : undefined;
     const seen = new Set(state?.seen ?? []);
     const savedPending = new Set(state?.pending ?? []);
-    return thread.filter(m => m.from !== account && m.missing === 0 && repliesTo(m.text, account)
+    return thread.filter(m => m.from !== account && m.missing === 0 && alertsAccount(m.text, account)
       && !seen.has(m.key) && (savedPending.has(m.key) || (resumeAt !== null && m.time > resumeAt)));
   }, [active, store, thread, account, resumeAt]);
   const current = useRef({ active, pending, store, thread, onRead, onVisible });

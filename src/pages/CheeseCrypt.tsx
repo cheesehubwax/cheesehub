@@ -1231,20 +1231,18 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     return () => clearTimeout(id);
   }, [vault, readMarks, folderMarks, account]);
   const unread = useMemo(() => readMarks ? unreadCounts(conversations, account, readMarks) : {}, [conversations, account, readMarks]);
-  const replyUnread = useMemo(() => readMarks ? unreadReplies(conversations, account, readMarks) : {}, [conversations, account, readMarks]);
-  // Two badges per room: cheese yellow for unread messages, reply blue for unread replies to you.
+  // Two badges per room: cheese yellow for unread messages, reply blue for replies and mentions.
   // Both stay on the open room and count down live as messages scroll into view (onRead advances the read marker).
   const badge = (id: string) => {
     const u = unread[id] ?? 0, r = replyUnread[id] ?? 0;
     if (!u && !r) return null;
     return <span className="ml-auto flex shrink-0 items-center gap-1">
       {u > 0 && <span aria-label={`${u} unread`} className="min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold leading-5 text-center bg-cheese text-primary-foreground">{u > 99 ? '99+' : u}</span>}
-      {r > 0 && <span aria-label={`${r} repl${r > 1 ? 'ies' : 'y'} to you`} data-reply="true" className="min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold leading-5 text-center bg-reply text-reply-foreground">↩ {r > 99 ? '99+' : r}</span>}
+      {r > 0 && <span aria-label={`${r} unread replies or mentions`} data-reply="true" className="min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold leading-5 text-center bg-reply text-reply-foreground">@ {r > 99 ? '99+' : r}</span>}
     </span>;
   };
   /** Totals for chats other than the open one, shown on the show-sidebar arrow while the list is hidden. */
   const hiddenUnread = Object.entries(unread).reduce((n, [id, c]) => id === active ? n : n + c, 0);
-  const hiddenReplies = Object.entries(replyUnread).reduce((n, [id, c]) => id === active ? n : n + c, 0);
 
 
   const listRef = useRef<HTMLOListElement | null>(null);
@@ -1272,6 +1270,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     const next = { ...readMarks, [active]: time };
     saveReadMarks(account, next); setReadMarks(next);
   }, listElement, (keys) => reactionSeenRef.current(keys));
+  const replyUnread = useMemo(() => readMarks ? unreadReplies(conversations, account, readMarks) : {}, [conversations, account, readMarks, replyNavigation.pending]);
+  const hiddenReplies = Object.entries(replyUnread).reduce((n, [id, c]) => id === active ? n : n + c, 0);
   const reactionNavigation = useCryptReactionNavigation(account, active, threadReactions, rowForTarget, resumeAt, listRef);
   reactionSeenRef.current = reactionNavigation.markRowsSeen;
   /** Header "Mark all as read": advance the open chat's marker to its newest message and clear its reply/reaction queues. */
@@ -2478,8 +2478,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                 ['bottom-3', 'bottom-[4.5rem]', 'bottom-[8.25rem]'][(replyNavigation.pending.length > 0 ? 1 : 0) + (reactionNavigation.pending.length > 0 ? 1 : 0)])}>
               🚩{pendingReports.length > 99 ? '99+' : pendingReports.length}
             </Button>}
-            {replyNavigation.pending.length > 0 && <Button size="icon" title="Jump to your earliest unseen reply"
-              aria-label={`Jump to earliest unseen reply (${replyNavigation.pending.length} remaining)`}
+            {replyNavigation.pending.length > 0 && <Button size="icon" title="Jump to your earliest unseen reply or mention"
+              aria-label={`Jump to earliest unseen reply or mention (${replyNavigation.pending.length} remaining)`}
               onClick={replyNavigation.jump}
               className={cn('absolute right-4 h-12 w-12 rounded-full bg-reply text-reply-foreground hover:bg-reply/90 font-bold text-sm ring-2 ring-background', reactionNavigation.pending.length > 0 ? 'bottom-[4.5rem]' : 'bottom-3')}>
               @{replyNavigation.pending.length > 99 ? '99+' : replyNavigation.pending.length}

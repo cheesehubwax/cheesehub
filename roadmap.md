@@ -2,6 +2,8 @@
 
 Open tasks only. Completed work lives in git history.
 
+- [ ] CHEESECrypt @account mentions: verify one real member-to-member mention on WAX with the user's wallet/room keys. Exact dotted identities, encrypted public-room readback, shared counters, scrolling/jumps and restored receipts pass 48 focused tests plus desktop/phone encrypted-fixture checks; no real transaction was signed.
+
 - [ ] CHEESECrypt guided key creation: verify real Anchor Desktop and Anchor Mobile approval/return, cancellation/retry and native backup save. Four-step walkthrough, same-key free retries, sealed checkpoints and duplicate-payment guards pass 65 tests; desktop/phone browser walkthrough passes with simulated wallet returns. Requires the user's Anchor wallet and phone; no real payment was sent.
 
 - [ ] CHEESECrypt pinned messages: verify one real owner/admin pin/unpin and member readback on WAX; permissions, encrypted controls, current/past history and target archive pass automated tests and desktop/phone browser checks. Requires the user's wallet signatures and room keys.

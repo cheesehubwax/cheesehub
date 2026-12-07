@@ -49,16 +49,16 @@ describe('group creation and signing gate', () => {
     mount(<Messenger account="alice" session={{ actor: 'alice', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'alice', permission: 'active' } } as unknown as Session} />);
     await waitFor(() => {
       expect(screen.getByLabelText('6 unread')).toBeInTheDocument();
-      expect(screen.getByLabelText('6 replies to you')).toBeInTheDocument();
+      expect(screen.getByLabelText('6 unread replies or mentions')).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: kind === 'group' ? /Group · 3 people/ : /^bob/ }));
-    const jump = await screen.findByRole('button', { name: 'Jump to earliest unseen reply (6 remaining)' });
+    const jump = await screen.findByRole('button', { name: 'Jump to earliest unseen reply or mention (6 remaining)' });
     fireEvent.click(jump);
-    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (5 remaining)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (5 remaining)' })).toBeInTheDocument();
     expect(screen.getByText('reply 0').closest('li')?.dataset.replyHighlighted).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: /^carol/ }));
     fireEvent.click(screen.getByRole('button', { name: kind === 'group' ? /Group · 3 people/ : /^bob/ }));
-    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply (5 remaining)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Jump to earliest unseen reply or mention (5 remaining)' })).toBeInTheDocument();
   });
   it('hides a group persistently while preserving its history and permits restoration', async () => {
     const alice = generateKey('alice'), bob = generateKey('bob');

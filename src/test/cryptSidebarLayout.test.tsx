@@ -120,17 +120,23 @@ describe('compact sidebar', () => {
     const { unmount } = mount();
     const room = await screen.findByRole('button', { name: /^bob/ });
     expect(room.querySelector('[aria-label="4 unread"]')).not.toBeNull();
-    expect(room.querySelector('[aria-label="2 replies to you"]')).not.toBeNull();
+    expect(room.querySelector('[aria-label="2 unread replies or mentions"]')).not.toBeNull();
     fireEvent.click(room);
     // Opening the room keeps both badges; they count down as messages are read.
     expect(room.querySelector('[aria-label="4 unread"]')).not.toBeNull();
-    expect(room.querySelector('[aria-label="2 replies to you"]')).not.toBeNull();
+    expect(room.querySelector('[aria-label="2 unread replies or mentions"]')).not.toBeNull();
+    const list = screen.getByRole('list', { name: 'Chat messages' });
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: 100, bottom: 500, height: 400 } as DOMRect);
+    const firstReply = screen.getByText('reply one').closest('li');
+    if (!firstReply) throw new Error('Missing reply row');
+    vi.spyOn(firstReply, 'getBoundingClientRect').mockReturnValue({ top: 200, bottom: 260, height: 60 } as DOMRect);
+    fireEvent.scroll(list);
+    await waitFor(() => expect(room.querySelector('[aria-label="1 unread replies or mentions"]')).not.toBeNull());
     unmount();
-    localStorage.setItem('cheesecrypt-read-alice', JSON.stringify({ bob: 3 }));
     mount();
     const roomAgain = await screen.findByRole('button', { name: /^bob/ });
     expect(roomAgain.querySelector('[aria-label="1 unread"]')).not.toBeNull();
-    expect(roomAgain.querySelector('[aria-label="1 reply to you"]')).not.toBeNull();
+    expect(roomAgain.querySelector('[aria-label="1 unread replies or mentions"]')).not.toBeNull();
     expect(roomAgain.querySelector('[aria-label="4 unread"]')).toBeNull();
   });
 

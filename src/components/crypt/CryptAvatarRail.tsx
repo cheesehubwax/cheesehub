@@ -11,7 +11,7 @@ export interface RailSection { id: string; label: string; emoji: string; items: 
 function RailButton({ item, active, setActive }: { item: RailItem; active: string | null; setActive: (id: string) => void }) {
   return (
     <button type="button" onClick={() => setActive(item.id)} title={item.label}
-      aria-label={`${item.label}${item.unread ? `, ${item.unread} unread` : ''}${item.replies ? `, ${item.replies} repl${item.replies > 1 ? 'ies' : 'y'} to you` : ''}`}
+      aria-label={`${item.label}${item.unread ? `, ${item.unread} unread` : ''}${item.replies ? `, ${item.replies} unread replies or mentions` : ''}`}
       aria-current={active === item.id ? 'true' : undefined}
       className={cn('relative shrink-0 rounded-md p-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         active === item.id ? 'ring-2 ring-cheese' : 'hover:bg-muted')}>

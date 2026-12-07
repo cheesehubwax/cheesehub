@@ -27,6 +27,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('in-room reply navigation', () => {
+  it('queues mentions with replies once per message and persists consumed mention receipts', () => {
+    const rows = [
+      { ...messages[0], text: '@alice @alice' },
+      { ...messages[1], text: encodeReply({ author: 'alice', time: 1, quote: 'q' }, '@alice') },
+      { ...messages[2], text: '@alice', from: 'alice' },
+      { ...messages[3], text: '@alice', missing: 1 },
+    ];
+    const view = render(<Room thread={rows} />);
+    expect(screen.getByRole('button').textContent).toBe('@2');
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByRole('button').textContent).toBe('@1');
+    view.unmount();
+    render(<Room thread={rows} resumeAt={100} />);
+    expect(screen.getByRole('button').textContent).toBe('@1');
+  });
   it('suspends failed asynchronous measurements without losing receipts, then retries in place', () => {
     render(<Room />);
     const list = screen.getByRole('list');
