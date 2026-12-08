@@ -34,3 +34,43 @@ export function mentionsAccount(text: string | null | undefined, account: string
 /** One receipt per message even when both a quote-reply and repeated mentions target the reader. */
 export const alertsAccount = (text: string | null | undefined, account: string): boolean =>
   repliesTo(text, account) || mentionsAccount(text, account);
+
+export interface MentionQuery { start: number; end: number; query: string }
+
+/** The "@partial" being typed at the caret, under the same boundary rules as parseMentions (no emails, URLs or "@@"). */
+export function mentionQuery(text: string, caret: number): MentionQuery | null {
+  const before = text.slice(0, caret);
+  const match = /@([A-Za-z0-9.]{0,12})$/.exec(before);
+  if (!match) return null;
+  const start = match.index;
+  const prev = start > 0 ? text[start - 1] : '';
+  if (prev && /[\p{L}\p{N}_@/.:+\-]/u.test(prev)) return null;
+  const wordStart = before.slice(0, start).search(/\S*$/);
+  if (/https?:\/\/|www\./i.test(before.slice(wordStart, start))) return null;
+  const rest = /^[A-Za-z0-9_.-]*/.exec(text.slice(caret))?.[0].length ?? 0;
+  return { start, end: caret + rest, query: match[1].toLowerCase() };
+}
+
+export interface MentionCandidate { account: string; name: string }
+
+/** Account-prefix matches first, then name-word prefixes, then anything containing the query; roster order within each. */
+export function rankMentionCandidates(query: string, candidates: MentionCandidate[], limit = 8): MentionCandidate[] {
+  const q = query.toLowerCase();
+  const score = (c: MentionCandidate) => {
+    if (!q) return 0;
+    const name = c.name.toLowerCase();
+    if (c.account.startsWith(q)) return 0;
+    if (name.split(/\s+/).some(word => word.startsWith(q))) return 1;
+    if (c.account.includes(q) || name.includes(q)) return 2;
+    return -1;
+  };
+  return candidates.map((c, i) => ({ c, i, s: score(c) })).filter(x => x.s >= 0)
+    .sort((a, b) => a.s - b.s || a.i - b.i).slice(0, limit).map(x => x.c);
+}
+
+/** Replaces the partial with the exact account and leaves the caret after one following space. */
+export function applyMention(text: string, at: MentionQuery, account: string): { text: string; caret: number } {
+  const after = text.slice(at.end);
+  const head = `${text.slice(0, at.start)}@${account}`;
+  return { text: head + (after.startsWith(' ') ? '' : ' ') + after, caret: head.length + 1 };
+}

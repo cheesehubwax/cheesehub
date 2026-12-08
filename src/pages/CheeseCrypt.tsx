@@ -2515,7 +2515,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
             ) : missingKeys.length ? (
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Public keys needed: {missingKeys.join(', ')}. Add them by name or load their public files.</p>
             ) : (
-              <CryptComposer account={account} active={active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor}
+              <CryptComposer account={account} active={active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
                 replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText} voice={voice} setVoice={setVoice}
                 tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs}
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}

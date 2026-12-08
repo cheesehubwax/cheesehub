@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Button } from '@/components/ui/button';
 import { YoutubeTitleHelper } from '@/components/crypt/YoutubeTitleHelper';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,13 +9,14 @@ import type { CryptGroup } from '@/lib/cryptGroups';
 import type { InviteGroupView } from '@/lib/cryptInviteGroups';
 import { isJitterOnForChat, loadSendJitter, pickJitterSeconds } from '@/lib/cryptNetworkPrivacy';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { applyMention, mentionQuery, rankMentionCandidates } from '@/lib/cryptMentions';
 import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/cryptSchedule';
 
 /** Message composer: reply bar, text box and footer (counter, NFT, voice, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
   account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText, voice, setVoice,
   tooLong, bytes, maxBytes, parts, copies, voiceParts, voiceTxs, setAttachingNft, busy, listHidden, agreed, setAgreed,
-  totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant,
+  totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable,
 }: {
   account: string; active: string; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined; nameFor: (id: string) => string;
   replyingTo: ReplyRef | null; setReplyingTo: (r: ReplyRef | null) => void; composerRef: RefObject<HTMLTextAreaElement>;
@@ -25,6 +26,8 @@ export function CryptComposer({
   totalCost: string; send: () => void; sendVoice: () => void;
   editing?: boolean; cancelEdit?: () => void; editExpired?: boolean; instantSlot?: ReactNode;
   instantReady?: boolean; openInstant?: () => void;
+  /** Accounts that will receive this message; typing "@" offers them. Display only: nothing is fetched. */
+  mentionable?: string[];
 }) {
   // Instant local draft: keystrokes update only this box; the chat screen gets the text as a low-priority update.
   const [draft, setDraft] = useState(text);
@@ -74,6 +77,37 @@ export function CryptComposer({
   useEffect(() => { setDelay(null); setQueuedSchedule(null); }, [active]);
   useEffect(() => { if (sendQueued && text === draft) { setSendQueued(false); doSend(); } }, [sendQueued, text, draft, send]);
   const pending = draft !== text;
+  // "@" picker: offers only this chat's recipients, matched locally against the text before the caret.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState<number | null>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const mention = caret === null || !mentionable?.length ? null : mentionQuery(draft, caret);
+  const mentionOptions = mention && mentionDismissed !== mention.start
+    ? rankMentionCandidates(mention.query, mentionable!.map(a => ({ account: a, name: nameFor(a) }))) : [];
+  const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
+  useEffect(() => { setMentionIdx(0); if (!mentionKey) setMentionDismissed(null); }, [mentionKey]);
+  const mentionSel = Math.min(mentionIdx, Math.max(mentionOptions.length - 1, 0));
+  const pickMention = (acct: string) => {
+    if (!mention) return;
+    const next = applyMention(draft, mention, acct);
+    pendingCaret.current = next.caret; setCaret(next.caret); onType(next.text);
+  };
+  useLayoutEffect(() => {
+    const at = pendingCaret.current, el = composerRef.current;
+    if (at === null || !el) return;
+    pendingCaret.current = null; el.focus(); el.setSelectionRange(at, at);
+  }, [draft]);
+  const readCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null);
+  const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionOptions.length) {
+      const n = mentionOptions.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setMentionIdx((mentionSel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n); return; }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) { e.preventDefault(); pickMention(mentionOptions[mentionSel].account); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMentionDismissed(mention!.start); return; }
+    }
+    if (e.key === 'Escape' && editing) cancelEdit?.();
+  };
   return (
     <div className="space-y-2 p-4 border-t border-border">
       {editing && <div className="flex items-center gap-2 border-l-2 border-cheese bg-muted px-2 py-1 text-xs"><span className="flex-1">✏️ {editExpired ? 'Editing window ended' : 'Editing message'}</span><Button variant="ghost" size="icon" className="h-5 w-5" aria-label="Cancel edit" onClick={cancelEdit}>✕</Button></div>}
@@ -81,7 +115,19 @@ export function CryptComposer({
         <span className="min-w-0 flex-1"><span className="block font-semibold text-reply">↩️ Replying to {replyingTo.author === account ? 'yourself' : nameFor(replyingTo.author)}</span><span className="block truncate opacity-80">{replyingTo.quote || '…'}</span></span>
         <Button variant="ghost" size="icon" className="h-5 w-5 shrink-0" aria-label="Cancel reply" onClick={() => setReplyingTo(null)}>✕</Button>
       </div>}
-      <Textarea ref={composerRef} value={draft} onChange={(e) => onType(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && editing) cancelEdit?.(); }} rows={3} disabled={!!voice || busy || !!delay || queuedSchedule !== null} placeholder={voice ? 'Sending a voice note — discard it to type a message' : activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
+      <div className="relative">
+      {mentionOptions.length > 0 && <ul id="crypt-mention-list" role="listbox" aria-label="Mention someone" className="absolute bottom-full left-0 z-30 mb-1 max-h-56 w-72 max-w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-sm text-popover-foreground shadow-md">
+        {mentionOptions.map((o, i) => <li key={o.account} id={`crypt-mention-${i}`} role="option" aria-selected={i === mentionSel}
+          ref={i === mentionSel ? el => el?.scrollIntoView?.({ block: 'nearest' }) : undefined}
+          onMouseDown={e => e.preventDefault()} onClick={() => pickMention(o.account)} onMouseEnter={() => setMentionIdx(i)}
+          className={`flex cursor-pointer items-baseline gap-2 rounded px-2 py-1.5 ${i === mentionSel ? 'bg-accent text-accent-foreground' : ''}`}>
+          <span className="min-w-0 truncate font-medium">{o.name}</span>
+          {o.name !== o.account && <span className="ml-auto shrink-0 text-xs opacity-70">@{o.account}</span>}
+        </li>)}
+      </ul>}
+      <Textarea ref={composerRef} value={draft} onChange={(e) => { readCaret(e.target); onType(e.target.value); }} onSelect={e => readCaret(e.currentTarget)} onBlur={() => setCaret(null)} onKeyDown={onKey}
+        aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={!!voice || busy || !!delay || queuedSchedule !== null} placeholder={voice ? 'Sending a voice note — discard it to type a message' : activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
+      </div>
       {!voice && <YoutubeTitleHelper text={draft} setText={setText} disabled={busy} />}
       <div className="flex flex-wrap items-center gap-2 gap-y-1 text-xs">
         <span className={!voice && tooLong ? 'text-destructive' : 'text-muted-foreground'}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alertsAccount, mentionsAccount, parseMentions } from '@/lib/cryptMentions';
+import { alertsAccount, applyMention, mentionQuery, mentionsAccount, parseMentions, rankMentionCandidates } from '@/lib/cryptMentions';
 import { encodeReply } from '@/lib/cryptReply';
 import { unreadReplies } from '@/lib/cryptUnread';
 import { saveReplyViews } from '@/lib/cryptReplyViews';
@@ -38,5 +38,27 @@ describe('WAX account mentions', () => {
     saveReplyViews('eventhorizon', { 'group:room': { pending: ['skipped'], seen: ['viewed'] } });
     const row = { from: 'bob', to: 'eventhorizon', time: 10, group: { id: 'room' }, text: '@eventhorizon' };
     expect(unreadReplies([{ ...row, key: 'skipped' }, { ...row, key: 'viewed', time: 30 }], 'eventhorizon', { 'group:room': 20 })).toEqual({ 'group:room': 1 });
+  });
+  it('finds the partial at the caret under the same boundary rules as sent mentions', () => {
+    expect(mentionQuery('hi @eve', 7)).toEqual({ start: 3, end: 7, query: 'eve' });
+    expect(mentionQuery('@', 1)).toEqual({ start: 0, end: 1, query: '' });
+    expect(mentionQuery('hi @qu.ug and more', 9)).toEqual({ start: 3, end: 9, query: 'qu.ug' });
+    expect(mentionQuery('hi @evxyz', 6)).toEqual({ start: 3, end: 9, query: 'ev' });
+    for (const [t, c] of [['a@eve', 5], ['@@eve', 5], ['https://x.io/?to=@eve', 21], ['hi @eve ', 8], ['hi eve', 6], ['@abcdefghijklm', 14]] as const)
+      expect(mentionQuery(t, c)).toBeNull();
+  });
+  it('ranks account prefixes, then name words, then substrings, and drops non-matches', () => {
+    const people = [{ account: 'bob', name: 'Eve Adams' }, { account: 'steve', name: 'steve' }, { account: 'eventhorizon', name: 'EH' }, { account: 'carol', name: 'Carol' }];
+    expect(rankMentionCandidates('ev', people).map(p => p.account)).toEqual(['eventhorizon', 'bob', 'steve']);
+    expect(rankMentionCandidates('', people).map(p => p.account)).toEqual(['bob', 'steve', 'eventhorizon', 'carol']);
+    expect(rankMentionCandidates('', people, 2)).toHaveLength(2);
+    expect(rankMentionCandidates('zz', people)).toEqual([]);
+  });
+  it('inserts the exact account with a single space and a mention the parser accepts', () => {
+    const a = applyMention('hi @ev there', mentionQuery('hi @ev there', 6)!, 'eventhorizon');
+    expect(a).toEqual({ text: 'hi @eventhorizon there', caret: 17 });
+    const b = applyMention('@qu', mentionQuery('@qu', 3)!, 'qu.ug.wam');
+    expect(b).toEqual({ text: '@qu.ug.wam ', caret: 11 });
+    expect(parseMentions(b.text).map(m => m.account)).toEqual(['qu.ug.wam']);
   });
 });
