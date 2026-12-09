@@ -2,6 +2,8 @@
 
 Open tasks only. Completed work lives in git history.
 
+- [ ] RAM/CHEESE Trader: build Stage 2 atomic confirmed-transaction state, Stage 3 read-only live dry runs, then Stage 4 manually started restricted-key runner. Stage 1's pure integer pricing, reserve tiers, FIFO sales and profit split pass 14 tests and strict typing; no signing or live trading exists yet.
+
 - [ ] CHEESECrypt @account mentions: verify one real member-to-member mention on WAX with the user's wallet/room keys. Exact dotted identities, encrypted public-room readback, shared counters, scrolling/jumps and restored receipts pass 48 focused tests plus desktop/phone encrypted-fixture checks; no real transaction was signed.
 
 - [ ] CHEESECrypt guided key creation: verify real Anchor Desktop and Anchor Mobile approval/return, cancellation/retry and native backup save. Four-step walkthrough, same-key free retries, sealed checkpoints and duplicate-payment guards pass 65 tests; desktop/phone browser walkthrough passes with simulated wallet returns. Requires the user's Anchor wallet and phone; no real payment was sent.
