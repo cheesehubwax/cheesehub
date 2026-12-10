@@ -28,6 +28,10 @@ Each cycle, from fresh chain reads:
 4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split.
 5. When a buy is due: claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier. A buy that cannot happen is retried in 24 hours.
 
+### Windows launcher
+
+After the steps above have worked once, double-click `start-trader.bat` instead of typing the last command. It opens a window, runs `--live` for the account named at its top (`rambo.chz`; edit that line or pass another account), installs the locked dependencies if they are missing, and keeps the window open when the trader stops so the reason stays readable. It never creates a ledger or a key: without `state.local/state.json` or a key it explains what is missing and stops. Stop the trader with Ctrl+C and let it finish its step; closing the window with the X mid-transaction leaves the lock file behind, and the next start then asks you to check the pending transaction and delete the lock by hand.
+
 ### CPU top-up
 
 With a small CPU stake the account can run short when WAX is busy. Before trading, the trader then sends **0.0100 CHEESE** to `cheesepowerz` with the trading account as the memo, which rents about a day of CPU for it. This is an ordinary CHEESE transfer, so `ramtrader` needs no extra link.

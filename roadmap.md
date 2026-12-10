@@ -2,7 +2,7 @@
 
 Open tasks only. Completed work lives in git history.
 
-- [ ] RAM/CHEESE Trader: Stage 4 runner built for rambo.chz@ramtrader (119 tests: exact signed shapes, permission refusals, real buy/sale/claim readback, save-before-send, no resend, irreversible confirmation or proven expiry, crash recovery). Read-only checks against the live chain pass, and a wrong key is refused before signing. CHEESEUp CPU top-up added (0.0100 CHEESE below 6,000 µs, only before a planned transaction, one per 6h; ledger format v2 reads v1; 137 tests). Open: a real top-up has not been sent; the user's first real `--once` buy (needs their ramtrader key on their machine), and whether the contract's 3% pool buffer refuses floor-level sales (needs a real sale).
+- [ ] RAM/CHEESE Trader: live on rambo.chz@ramtrader; first real vote claim and 100 CHEESE buy (337,370 bytes) confirmed on chain 2026-12-10. Open: no real CPU top-up or sale has happened yet, so the top-up readback and whether the contract's 3% pool buffer refuses floor-level sales are unverified; `start-trader.bat` passed every branch in a Windows command prompt emulator with a stand-in for Bun, but not yet on the user's PC.
 
 - [ ] CHEESECrypt @account mentions: verify one real member-to-member mention on WAX with the user's wallet/room keys. Exact dotted identities, encrypted public-room readback, shared counters, scrolling/jumps and restored receipts pass 48 focused tests plus desktop/phone encrypted-fixture checks; no real transaction was signed.
 

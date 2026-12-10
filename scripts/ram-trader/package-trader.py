@@ -17,7 +17,7 @@ ROOT = 'cheese-ram-trader'
 RUNTIME = [
     'run.ts', 'trader.ts', 'policy.ts', 'chain.ts', 'rpc.ts', 'signer.ts', 'confirm.ts',
     'actions.ts', 'inspect.ts', 'state.ts', 'stateStore.ts',
-    'package.json', 'tsconfig.json', 'bun.lock', 'README.md',
+    'package.json', 'tsconfig.json', 'bun.lock', 'README.md', 'start-trader.bat',
 ]
 
 START_HERE = '''CHEESE RAM trader - start here
@@ -43,6 +43,10 @@ CHEESEHub. It contains no keys and no trading record.
 8. Run:   bun run live --account YOUR_ACCOUNT
           (keeps running, checks every hour; Ctrl+C stops it)
 
+Windows, after steps 1-7 have worked once: double-click  start-trader.bat
+in the "ram-trader" folder instead of step 8. It opens a window, runs the
+trader and keeps the window open if it stops. Stop it with Ctrl+C, not the X.
+
 Back up the state.local folder: it is the only record of the RAM the trader
 bought and what it paid. README.md in "ram-trader" explains every rule.
 
@@ -54,7 +58,11 @@ anywhere, so keep only the working balance on that account.
 def entries() -> dict[str, bytes]:
     files = {f'{ROOT}/START-HERE.txt': START_HERE.encode()}
     for name in RUNTIME:
-        files[f'{ROOT}/ram-trader/{name}'] = (source / name).read_bytes()
+        data = (source / name).read_bytes()
+        # Windows batch files need CRLF line endings whatever the checkout used.
+        if name.endswith('.bat'):
+            data = data.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+        files[f'{ROOT}/ram-trader/{name}'] = data
     files[f'{ROOT}/shared/herdcheck.ts'] = (scripts / 'shared' / 'herdcheck.ts').read_bytes()
     return files
 
