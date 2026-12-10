@@ -408,6 +408,25 @@ function largestBytesWithinPayout(
   return low;
 }
 
+/**
+ * Cost basis consumed by selling `bytes` of a tranche. A full sale consumes the
+ * whole basis; a partial sale rounds up (understating profit, never overstating
+ * it) but always leaves at least one base unit on the bytes that remain.
+ */
+export function costBasisForBytes(
+  tranche: Pick<Tranche, 'bytes' | 'costBasisUnits'>,
+  bytes: bigint,
+): bigint {
+  assertUnits(tranche.bytes, 'tranche bytes');
+  assertUnits(tranche.costBasisUnits, 'tranche basis');
+  assertUnits(bytes, 'sold bytes');
+  if (bytes > tranche.bytes) throw new Error('Cannot sell more bytes than the tranche holds');
+  if (bytes === tranche.bytes) return tranche.costBasisUnits;
+  const rounded = mulDivCeil(tranche.costBasisUnits, bytes, tranche.bytes);
+  const ceiling = tranche.costBasisUnits - 1n;
+  return rounded < ceiling ? rounded : ceiling;
+}
+
 /** FIFO: an unprofitable oldest tranche blocks later tranches. At most one sale is planned. */
 export function planSale(input: SellCycleInput): SellDecision {
   const config = input.config ?? DEFAULT_POLICY;
@@ -440,9 +459,7 @@ export function planSale(input: SellCycleInput): SellDecision {
   if (bytes < config.minSellBytes) return { action: 'hold', reason: 'minimum-size' };
 
   const payoutUnits = quoteSell(bytes, input.waxPerCheeseE8, input.market, config).payoutUnits;
-  const costBasisUnits = bytes === tranche.bytes
-    ? tranche.costBasisUnits
-    : mulDivCeil(tranche.costBasisUnits, bytes, tranche.bytes);
+  const costBasisUnits = costBasisForBytes(tranche, bytes);
   const requiredPayoutUnits = mulDivCeil(costBasisUnits, BPS + targetBps, BPS);
   if (payoutUnits < requiredPayoutUnits || payoutUnits > maximumPayoutUnits) {
     return { action: 'hold', reason: 'pool-floor' };

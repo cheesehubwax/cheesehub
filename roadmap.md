@@ -2,7 +2,7 @@
 
 Open tasks only. Completed work lives in git history.
 
-- [ ] RAM/CHEESE Trader: build Stage 2 atomic confirmed-transaction state, Stage 3 read-only live dry runs, then Stage 4 manually started restricted-key runner. Stage 1's pure integer pricing, reserve tiers, FIFO sales and profit split pass 14 tests and strict typing; no signing or live trading exists yet.
+- [ ] RAM/CHEESE Trader: build Stage 3 read-only live dry runs, then Stage 4 manually started restricted-key runner. Stage 1 (integer pricing, reserve tiers, FIFO sales, profit split) and Stage 2 (confirmed-receipt ledger, pending marker, atomic checksummed file with backup, single-runner lock) pass 44 tests and strict typing; no chain connection, signing or live trading exists yet.
 
 - [ ] CHEESECrypt @account mentions: verify one real member-to-member mention on WAX with the user's wallet/room keys. Exact dotted identities, encrypted public-room readback, shared counters, scrolling/jumps and restored receipts pass 48 focused tests plus desktop/phone encrypted-fixture checks; no real transaction was signed.
 
