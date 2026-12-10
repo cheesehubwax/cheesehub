@@ -72,7 +72,8 @@ export function parseArgs(args: readonly string[]): Options {
     return next;
   };
   for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index]!;
+    const arg = args[index];
+    if (arg === undefined) throw new Error('Missing option');
     if (seen.has(arg)) throw new Error(`${arg} is given twice`);
     seen.add(arg);
     if (arg === '--dry-run') modes.add('dry-run');
@@ -87,7 +88,9 @@ export function parseArgs(args: readonly string[]): Options {
     else throw new Error(`Unknown option ${arg}`);
   }
   if (modes.size !== 1) throw new Error('Choose exactly one of --dry-run, --init or --live.');
-  options.mode = [...modes][0]!;
+  const mode = [...modes][0];
+  if (mode === undefined) throw new Error('Choose exactly one of --dry-run, --init or --live.');
+  options.mode = mode;
   if (!ACCOUNT.test(options.account)) throw new Error('--account must be a valid WAX account name');
   if (!/^[a-z1-5.]{1,12}$/.test(options.permission)) throw new Error('--permission must be a valid permission name');
   if (options.permission === 'owner' || options.permission === 'active') {
@@ -177,25 +180,41 @@ function deps(options: Options, key: TraderKey, node: string): TraderDeps {
   };
 }
 
+const failedNodes = new WeakMap<Memory, string>();
+
+export interface CycleRuntime {
+  pickNode: (after?: string) => Promise<string>;
+  runCycle: typeof runCycle;
+  deps: typeof deps;
+  log: (message: string) => void;
+}
+
+const cycleRuntime: CycleRuntime = {
+  pickNode: (after) => pickNode(Date.now, after), runCycle, deps, log: stamp,
+};
+
 /** Returns how long to wait before the next cycle. Throws when the trader must stop. */
-async function cycle(options: Options, key: TraderKey, memory: Memory): Promise<number> {
+export async function cycle(options: Options, key: TraderKey, memory: Memory, runtime: CycleRuntime = cycleRuntime): Promise<number> {
   let node: string;
   try {
-    node = await pickNode();
+    node = await runtime.pickNode(failedNodes.get(memory));
   } catch (error) {
-    stamp(`No WAX node is usable right now (${error instanceof Error ? error.message.split('\n')[0] : 'unknown'}). Trying again later.`);
+    if (!(error instanceof ChainError)) throw error;
+    runtime.log('No WAX node is usable right now. Trying again in 5 minutes.');
     return RETRY_MS;
   }
   try {
-    await runCycle(deps(options, key, node), memory);
+    await runtime.runCycle(runtime.deps(options, key, node), memory);
+    failedNodes.delete(memory);
     return CYCLE_MS;
   } catch (error) {
     if (error instanceof RetryLater) {
-      stamp(error.message);
+      runtime.log(error.message);
       return RETRY_MS;
     }
     if (error instanceof ChainError) {
-      stamp(`Could not read the chain (${error.message.split('\n')[0]}). Nothing new was signed; trying again later.`);
+      failedNodes.set(memory, node);
+      runtime.log(`Could not read the chain (${error.message.split('\n')[0]}). Trying another node in 5 minutes; any pending transaction must be settled before signing anything else.`);
       return RETRY_MS;
     }
     throw error;

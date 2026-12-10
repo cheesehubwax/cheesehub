@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermissionError, type ActionJson, type TraceAction } from './actions';
-import { readSnapshot } from './chain';
+import { ChainError, readSnapshot } from './chain';
 import type { Resolution } from './confirm';
 import { fakeChain, fakePost, HEAD_MS, VOTER_ROW, type FakeChain } from './fixtures';
 import { formatCheese, parseAssetUnits } from './policy';
@@ -196,6 +196,44 @@ describe('live cycle', () => {
     // A restart: same ledger, nothing new may be signed.
     await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(RetryLater);
     expect(w.sent).toHaveLength(1);
+  });
+
+  test('a dropped permission read leaves the ledger untouched and recovery buys only once', async () => {
+    const w = world();
+    initState(w.statePath, ACCOUNT);
+    const before = readFileSync(w.statePath, 'utf8');
+    const readAccount = w.deps.readAccount;
+    w.deps.readAccount = async () => { throw new ChainError('get_account connection failed or timed out'); };
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(ChainError);
+    expect(w.sent).toHaveLength(0);
+    expect(readFileSync(w.statePath, 'utf8')).toBe(before);
+    w.deps.readAccount = readAccount;
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(await runCycle(w.deps, newMemory())).toEqual([]);
+    expect(w.sent).toHaveLength(1);
+    expect(loadState(w.statePath, ACCOUNT).totals.buyCount).toBe(1);
+  });
+
+  test('a confirmation disconnect preserves the pending ID and recovers before permission reads without resending', async () => {
+    const w = world();
+    initState(w.statePath, ACCOUNT);
+    const resolve = w.deps.resolve;
+    w.deps.resolve = async () => { throw new ChainError('get_block connection failed or timed out'); };
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(ChainError);
+    const pendingId = loadState(w.statePath, ACCOUNT).pending?.txId;
+    expect(pendingId).toMatch(/^[0-9a-f]{64}$/);
+    expect(w.sent).toHaveLength(1);
+    const order: string[] = [];
+    const readAccount = w.deps.readAccount;
+    w.deps.readAccount = async () => { order.push('permission'); return readAccount(); };
+    w.deps.resolve = async (pending) => { order.push('settle'); expect(pending.txId).toBe(pendingId); return resolve(pending); };
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(order).toEqual(['settle', 'permission']);
+    expect(w.sent).toHaveLength(1);
+    const state = loadState(w.statePath, ACCOUNT);
+    expect(state.pending).toBeNull();
+    expect(state.totals.buyCount).toBe(1);
+    expect(state.tranches[0]?.buyTxId).toBe(pendingId);
   });
 
   test('a pending marker from a crash is settled before anything else', async () => {

@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrivateKey } from '@wharfkit/antelope';
 import { chmodSync } from 'node:fs';
-import { parseArgs, readKey, readLedger } from './run';
+import { CYCLE_MS, cycle, parseArgs, readKey, readLedger, RETRY_MS, type CycleRuntime } from './run';
+import { ChainError } from './chain';
+import { PermissionError } from './actions';
+import { loadKey } from './signer';
+import { newMemory, RetryLater, StopError } from './trader';
 import { backupPath, initState } from './stateStore';
 
 describe('command line', () => {
@@ -37,6 +41,54 @@ describe('command line', () => {
     expect(() => parseArgs(['--dry-run', '--account', 'Not_Valid'])).toThrow('valid WAX account');
     expect(() => parseArgs(['--dry-run', '--account'])).toThrow('needs a value');
     expect(() => parseArgs(['--dry-run', '--account', 'trader.chz', '--force'])).toThrow('Unknown option');
+  });
+});
+
+describe('live cycle recovery', () => {
+  const options = parseArgs(['--live', '--account', 'rambo.chz']);
+  const key = loadKey(String(PrivateKey.generate('K1')));
+  const runtime = (overrides: Partial<CycleRuntime>): CycleRuntime => ({
+    pickNode: async () => 'https://api.waxsweden.org',
+    deps: () => { throw new Error('deps must be supplied before executing'); },
+    runCycle: async () => [], log: () => {}, ...overrides,
+  });
+
+  test('a live read disconnect waits exactly five minutes and selects another node next time', async () => {
+    const memory = newMemory();
+    const after: (string | undefined)[] = [];
+    const logs: string[] = [];
+    let attempts = 0;
+    const rt = runtime({
+      pickNode: async (previous) => { after.push(previous); return previous ? 'https://wax.eosusa.io' : 'https://api.waxsweden.org'; },
+      // The fake executor below does not need chain dependencies.
+      deps: () => ({}) as ReturnType<CycleRuntime['deps']>,
+      runCycle: async () => { attempts += 1; if (attempts === 1) throw new ChainError('get_account connection failed or timed out'); return []; },
+      log: (message) => logs.push(message),
+    });
+    expect(await cycle(options, key, memory, rt)).toBe(300_000);
+    expect(await cycle(options, key, memory, rt)).toBe(CYCLE_MS);
+    expect(await cycle(options, key, memory, rt)).toBe(CYCLE_MS);
+    expect(after).toEqual([undefined, 'https://api.waxsweden.org', undefined]);
+    expect(logs[0]).toContain('pending transaction must be settled');
+    expect(logs[0]).not.toContain('Nothing new was signed');
+  });
+
+  test('an all-node outage delays the live check without executing a trade', async () => {
+    let executed = false;
+    const rt = runtime({ pickNode: async () => { throw new ChainError('all down'); }, runCycle: async () => { executed = true; return []; } });
+    expect(await cycle(options, key, newMemory(), rt)).toBe(RETRY_MS);
+    expect(executed).toBe(false);
+  });
+
+  test('unproven transactions wait five minutes but permission, ledger and unexpected failures still stop', async () => {
+    const rt = runtime({ deps: () => ({}) as ReturnType<CycleRuntime['deps']>, runCycle: async () => { throw new RetryLater('pending'); } });
+    expect(await cycle(options, key, newMemory(), rt)).toBe(300_000);
+    for (const error of [new PermissionError('wrong key'), new StopError('unsafe ledger'), new Error('unexpected')]) {
+      rt.runCycle = async () => { throw error; };
+      await expect(cycle(options, key, newMemory(), rt)).rejects.toBe(error);
+    }
+    rt.pickNode = async () => { throw new Error('programming error'); };
+    await expect(cycle(options, key, newMemory(), rt)).rejects.toThrow('programming error');
   });
 });
 

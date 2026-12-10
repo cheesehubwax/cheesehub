@@ -51,6 +51,10 @@ How a transaction is sent:
 
 It stops (exit code 1) on: a wrong or shared key, wrong links, a damaged or missing ledger, a second copy running, RAM in the ledger that the account no longer holds, or an executed transaction it cannot read. Short chain outages only delay the next check.
 
+### Dropped connections
+
+Socket disconnects, timeouts, HTTP failures and interrupted/unreadable JSON during chain reads are reported without printing raw exceptions or request data. In continuous live mode, the trader waits **5 minutes**, then starts node selection after the failed node in the current HerdCheck-ordered list. If no node answers, it waits another 5 minutes. Each snapshot still comes from one node, and pending transactions are settled before any new signing. A broadcast is still attempted exactly once and is never retried. With `--once`, a delayed check is reported and the program exits; use the launcher or live mode without `--once` for automatic retries.
+
 ### First live check (still to do)
 
 Run `bun run live --account rambo.chz --once` and check the buy transaction it prints on the explorer: 100 CHEESE from `rambo.chz` to `ram.chz`, RAM credited to `rambo.chz`, and the same bytes in the ledger (`bun run dry-run --account rambo.chz`).

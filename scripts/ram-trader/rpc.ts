@@ -38,14 +38,27 @@ export type BroadcastResult =
 export function postTo(endpoint: string): ChainPost {
   return async (path, body) => {
     if (!/^get_[a-z_]+$/.test(path)) throw new ChainError(`refusing a non-read request: ${path}`);
-    const response = await fetch(`${endpoint}/v1/chain/${path}`, {
+    const url = `${endpoint}/v1/chain/${path}`;
+    const request = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    };
+    let response: Response;
+    try {
+      response = await fetch(url, request);
+    } catch {
+      // Do not echo a raw exception: it can contain request data. Reads may
+      // be retried, but transaction broadcasts must never use this path.
+      throw new ChainError(`${new URL(endpoint).host}: ${path} connection failed or timed out`);
+    }
     if (!response.ok) throw new ChainError(`${path} returned HTTP ${response.status}`);
-    return await response.json() as unknown;
+    try {
+      return await response.json() as unknown;
+    } catch {
+      throw new ChainError(`${new URL(endpoint).host}: ${path} response was interrupted or was not valid JSON`);
+    }
   };
 }
 
@@ -59,9 +72,12 @@ async function ordered(list: readonly string[], feature: 'chain-api' | 'hyperion
  * Runs `read` against one node at a time, healthiest first, until one gives a
  * complete answer. Safe only because every request is a read.
  */
-export async function withReadNode<T>(read: (post: ChainPost, endpoint: string) => Promise<T>): Promise<T> {
+export async function withReadNode<T>(read: (post: ChainPost, endpoint: string) => Promise<T>, after?: string): Promise<T> {
   const failures: string[] = [];
-  for (const endpoint of await ordered(ENDPOINTS, 'chain-api')) {
+  const endpoints = await ordered(ENDPOINTS, 'chain-api');
+  const failedIndex = after === undefined ? -1 : endpoints.indexOf(after);
+  const candidates = failedIndex < 0 ? endpoints : [...endpoints.slice(failedIndex + 1), ...endpoints.slice(0, failedIndex + 1)];
+  for (const endpoint of candidates) {
     try {
       return await read(postTo(endpoint), endpoint);
     } catch (error) {
@@ -72,11 +88,11 @@ export async function withReadNode<T>(read: (post: ChainPost, endpoint: string) 
 }
 
 /** The healthiest node that is on WAX mainnet and up to date. One cycle reads, signs and sends through it. */
-export async function pickNode(now: () => number = Date.now): Promise<string> {
+export async function pickNode(now: () => number = Date.now, after?: string): Promise<string> {
   return withReadNode(async (post, endpoint) => {
     parseInfo(await post('get_info', {}), now());
     return endpoint;
-  });
+  }, after);
 }
 
 /**
