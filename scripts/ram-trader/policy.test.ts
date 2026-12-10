@@ -7,6 +7,7 @@ import {
   formatCheese,
   parseAssetUnits,
   parseWaxPerCheese,
+  payoutBounds,
   planBuyCycle,
   planSale,
   quoteBuy,
@@ -46,6 +47,7 @@ const tranche = (overrides: Partial<Tranche> = {}): Tranche => ({
 
 const simpleMarket = { ramBytes: 100_000_000n, quoteWaxE8: 1_000n * WAX };
 const simpleRate = parseWaxPerCheese('1');
+const THRESHOLD_BYTES = 1_020_306n;
 const noFees: PolicyConfig = {
   ...DEFAULT_POLICY,
   buySpreadBps: 0n,
@@ -75,10 +77,27 @@ describe('integer assets and RAM quotes', () => {
     expect(double.bytes).toBeLessThan(first.bytes * 2n);
   });
 
-  test('sale quote applies the exact 1% haircut and 0.5% spread', () => {
+  test('sale quote gives a cautious payout (haircut and spread) and an upper bound (haircut only)', () => {
     const quote = quoteSell(1_000_000n, simpleRate, simpleMarket);
-    expect(quote.grossWaxE8).toBe(10n * WAX);
-    expect(quote.payoutUnits).toBe(98_505n); // 9.8505 CHEESE
+    // Bancor proceeds: 1,000,000 * 1,000 WAX / 101,000,000 bytes, rounded down.
+    expect(quote.grossWaxE8).toBe(990_099_009n);
+    // 9.9009 CHEESE -> 1% haircut -> 0.5% spread, each rounded down.
+    expect(quote.payoutUnits).toBe(97_527n);
+    // Spot value 10 WAX at a rate one unit lower, 1% haircut only, rounded up.
+    expect(quote.maxPayoutUnits).toBe(99_001n);
+  });
+
+  test('a confirmed sale falls inside the quoted payout range', () => {
+    // Transaction 243095b3…6727: 211.88294440 WAX sellram proceeds paid 146.9075 CHEESE while
+    // Alcor pool 1252 held 145,595.6021 CHEESE and 207,890.87073833 WAX.
+    const grossWaxE8 = 21_188_294_440n;
+    const paid = 1_469_075n;
+    const rate = (20_789_087_073_833n * 10_000n + 1_455_956_021n - 1n) / 1_455_956_021n;
+    const bounds = payoutBounds(grossWaxE8, grossWaxE8, rate);
+    expect(bounds.payoutUnits).toBeLessThanOrEqual(paid);
+    expect(bounds.maxPayoutUnits).toBeGreaterThanOrEqual(paid);
+    expect(bounds.maxPayoutUnits - paid).toBeLessThanOrEqual(2n);
+    expect(paid - bounds.payoutUnits).toBeLessThan(paid / 100n);
   });
 });
 
@@ -119,17 +138,18 @@ describe('buy scheduling, vote claims and reserve tiers', () => {
 });
 
 describe('FIFO profitable sales and liquidity protection', () => {
-  test('the 1% hurdle rejects 0.9999 CHEESE profit but accepts exactly 1%', () => {
-    // With no fees, 1,010,000 bytes return 10.1000 CHEESE on a 10 CHEESE basis.
+  test('the 1% hurdle rejects a payout one unit short and accepts exactly 1%', () => {
+    // With no fees, 1,020,306 bytes return 10.1000 CHEESE on a 10 CHEESE basis; one byte less returns 10.0999.
     const input = {
-      tranches: [tranche({ bytes: 1_010_000n, costBasisUnits: 100_000n })],
+      tranches: [tranche({ bytes: THRESHOLD_BYTES, costBasisUnits: 100_000n })],
       contractCheesePoolUnits: 30_000_000n,
       waxPerCheeseE8: simpleRate,
       market: simpleMarket,
       config: noFees,
     };
     expect(planSale(input)).toMatchObject({ action: 'sell', payoutUnits: 101_000n, profitUnits: 1000n });
-    expect(planSale({ ...input, tranches: [tranche({ bytes: 1_009_999n, costBasisUnits: 100_000n })] })).toEqual({ action: 'hold', reason: 'not-profitable' });
+    expect(quoteSell(THRESHOLD_BYTES - 1n, simpleRate, simpleMarket, noFees).payoutUnits).toBe(100_999n);
+    expect(planSale({ ...input, tranches: [tranche({ bytes: THRESHOLD_BYTES - 1n, costBasisUnits: 100_000n })] })).toEqual({ action: 'hold', reason: 'not-profitable' });
   });
 
   test('an unprofitable oldest tranche blocks a profitable later tranche', () => {
@@ -145,21 +165,25 @@ describe('FIFO profitable sales and liquidity protection', () => {
   });
 
   test('a partial sale leaves at least 100 CHEESE in the contract and preserves remaining basis', () => {
+    const total = 10_000_000_000n; // worth about 4,243 CHEESE at a rate of 1
     const input = {
-      tranches: [tranche({ bytes: 500_000_000n, costBasisUnits: 1_000_000n })],
+      tranches: [tranche({ bytes: total, costBasisUnits: 1_000_000n })],
       contractCheesePoolUnits: 30_000_000n, // 3,000 CHEESE -> 2,900 maximum payout
       waxPerCheeseE8: simpleRate,
-      market: simpleMarket,
-      config: { ...noFees, maxSellBytes: 500_000_000n },
+      market: MARKET,
+      config: { ...DEFAULT_POLICY, maxSellBytes: total },
     };
     const decision = planSale(input);
-    expect(decision).toMatchObject({ action: 'sell', payoutUnits: 29_000_000n });
     if (decision.action !== 'sell') throw new Error('expected sale');
-    expect(decision.costBasisUnits).toBe((1_000_000n * decision.bytes + 500_000_000n - 1n) / 500_000_000n);
-    expect(decision.payoutUnits).toBeLessThanOrEqual(29_000_000n);
+    // Even the highest possible payout stays within the pool above the floor...
+    expect(decision.maxPayoutUnits).toBeLessThanOrEqual(29_000_000n);
+    expect(decision.payoutUnits).toBeLessThan(decision.maxPayoutUnits);
+    // ...and it is the largest such sale: one more byte could breach the floor.
+    expect(quoteSell(decision.bytes + 1n, simpleRate, MARKET).maxPayoutUnits).toBeGreaterThan(29_000_000n);
+    expect(decision.costBasisUnits).toBe((1_000_000n * decision.bytes + total - 1n) / total);
     expect(decision.remainingTranches).toHaveLength(1);
     expect(decision.remainingTranches[0]!.costBasisUnits).toBe(1_000_000n - decision.costBasisUnits);
-    expect(decision.remainingTranches[0]!.bytes).toBe(500_000_000n - decision.bytes);
+    expect(decision.remainingTranches[0]!.bytes).toBe(total - decision.bytes);
   });
 
   test('pool floor, minimum size and disabled sales fail closed', () => {

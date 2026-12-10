@@ -118,8 +118,15 @@ export interface Tranche {
 
 export interface SellQuote {
   bytes: bigint;
+  /** Bancor proceeds ram.chz would receive from eosio::sellram, before its 0.5% fee. */
   grossWaxE8: bigint;
+  /** Cautious payout (haircut and sell spread both deducted); used for the profit hurdle. */
   payoutUnits: bigint;
+  /**
+   * Upper bound on the payout (spot value, haircut only, rounded up); used for
+   * the contract CHEESE floor. Confirmed sales paid gross / rate * (1 - haircut).
+   */
+  maxPayoutUnits: bigint;
 }
 
 export interface SellCycleInput {
@@ -136,7 +143,10 @@ export type SellDecision =
       action: 'sell';
       trancheId: string;
       bytes: bigint;
+      /** Cautious estimate; the confirmed receipt is the only real figure. */
       payoutUnits: bigint;
+      /** Most the sale could pay; kept at or below the pool above the CHEESE floor. */
+      maxPayoutUnits: bigint;
       costBasisUnits: bigint;
       profitUnits: bigint;
       /** State to persist only after the sale is confirmed on-chain. */
@@ -357,7 +367,37 @@ export function planBuyCycle(input: BuyCycleInput): BuyDecision {
   };
 }
 
-/** Spot-value sale quote matching the CHEESERam UI, with fee deductions floored. */
+/**
+ * Sale payout range for WAX proceeds. `lowWaxE8` feeds the cautious figure and
+ * `highWaxE8` the upper bound, so rounding and the unapplied sell spread can
+ * only make a real sale pay between the two.
+ */
+export function payoutBounds(
+  lowWaxE8: bigint,
+  highWaxE8: bigint,
+  waxPerCheeseE8: bigint,
+  config: PolicyConfig = DEFAULT_POLICY,
+): { payoutUnits: bigint; maxPayoutUnits: bigint } {
+  assertUnits(lowWaxE8, 'low WAX proceeds', true);
+  assertUnits(highWaxE8, 'high WAX proceeds', true);
+  if (highWaxE8 < lowWaxE8) throw new Error('high WAX proceeds must not be below the low figure');
+  validateRate(waxPerCheeseE8);
+  assertBps(config.sellSpreadBps, 'sell spread');
+  assertBps(config.sellHaircutBps, 'sell haircut');
+  const grossCheeseUnits = mulDivFloor(lowWaxE8, CHEESE_FACTOR, waxPerCheeseE8);
+  const afterHaircut = takeBpsFloor(grossCheeseUnits, config.sellHaircutBps);
+  const payoutUnits = takeBpsFloor(afterHaircut, config.sellSpreadBps);
+  // The supplied rate is rounded up, so one unit less is at or below the true rate.
+  const lowestRate = waxPerCheeseE8 > 1n ? waxPerCheeseE8 - 1n : waxPerCheeseE8;
+  const highCheeseUnits = mulDivCeil(highWaxE8, CHEESE_FACTOR, lowestRate);
+  const maxPayoutUnits = mulDivCeil(highCheeseUnits, BPS - config.sellHaircutBps, BPS);
+  return { payoutUnits, maxPayoutUnits };
+}
+
+/**
+ * Sale quote. Proceeds use the equal-weight Bancor curve for the cautious
+ * figure and the (slightly higher) spot value for the upper bound.
+ */
 export function quoteSell(
   bytes: bigint,
   waxPerCheeseE8: bigint,
@@ -367,13 +407,9 @@ export function quoteSell(
   assertUnits(bytes, 'RAM bytes');
   validateRate(waxPerCheeseE8);
   validateMarket(market);
-  assertBps(config.sellSpreadBps, 'sell spread');
-  assertBps(config.sellHaircutBps, 'sell haircut');
-  const grossWaxE8 = mulDivFloor(bytes, market.quoteWaxE8, market.ramBytes);
-  const grossCheeseUnits = mulDivFloor(grossWaxE8, CHEESE_FACTOR, waxPerCheeseE8);
-  const afterHaircut = takeBpsFloor(grossCheeseUnits, config.sellHaircutBps);
-  const payoutUnits = takeBpsFloor(afterHaircut, config.sellSpreadBps);
-  return { bytes, grossWaxE8, payoutUnits };
+  const grossWaxE8 = mulDivFloor(bytes, market.quoteWaxE8, market.ramBytes + bytes);
+  const spotWaxE8 = mulDivCeil(bytes, market.quoteWaxE8, market.ramBytes);
+  return { bytes, grossWaxE8, ...payoutBounds(grossWaxE8, spotWaxE8, waxPerCheeseE8, config) };
 }
 
 function validateTranches(tranches: readonly Tranche[]): void {
@@ -395,14 +431,14 @@ function largestBytesWithinPayout(
   market: RamMarket,
   config: PolicyConfig,
 ): bigint {
-  if (quoteSell(maximumBytes, waxPerCheeseE8, market, config).payoutUnits <= maximumPayoutUnits) {
+  if (quoteSell(maximumBytes, waxPerCheeseE8, market, config).maxPayoutUnits <= maximumPayoutUnits) {
     return maximumBytes;
   }
   let low = 0n; // Always feasible: quoteSell requires positive bytes, so it is not called here.
   let high = maximumBytes; // Known infeasible from the early return above.
   while (high - low > 1n) {
     const middle = (low + high) / 2n;
-    if (quoteSell(middle, waxPerCheeseE8, market, config).payoutUnits <= maximumPayoutUnits) low = middle;
+    if (quoteSell(middle, waxPerCheeseE8, market, config).maxPayoutUnits <= maximumPayoutUnits) low = middle;
     else high = middle;
   }
   return low;
@@ -458,10 +494,11 @@ export function planSale(input: SellCycleInput): SellDecision {
   );
   if (bytes < config.minSellBytes) return { action: 'hold', reason: 'minimum-size' };
 
-  const payoutUnits = quoteSell(bytes, input.waxPerCheeseE8, input.market, config).payoutUnits;
+  const quote = quoteSell(bytes, input.waxPerCheeseE8, input.market, config);
+  const payoutUnits = quote.payoutUnits;
   const costBasisUnits = costBasisForBytes(tranche, bytes);
   const requiredPayoutUnits = mulDivCeil(costBasisUnits, BPS + targetBps, BPS);
-  if (payoutUnits < requiredPayoutUnits || payoutUnits > maximumPayoutUnits) {
+  if (payoutUnits < requiredPayoutUnits || quote.maxPayoutUnits > maximumPayoutUnits) {
     return { action: 'hold', reason: 'pool-floor' };
   }
 
@@ -477,6 +514,7 @@ export function planSale(input: SellCycleInput): SellDecision {
     trancheId: tranche.id,
     bytes,
     payoutUnits,
+    maxPayoutUnits: quote.maxPayoutUnits,
     costBasisUnits,
     profitUnits: payoutUnits - costBasisUnits,
     remainingTranches,
@@ -514,4 +552,24 @@ export function splitExcessProfit(
     xcheeseUnits,
     transfers,
   };
+}
+
+/**
+ * CHEESE that may be distributed: the wallet excess above working capital, but
+ * never more than recorded trading profit that has not been distributed yet.
+ * A top-up or any other CHEESE the ledger did not earn is therefore left alone.
+ */
+export function distributableProfitUnits(
+  walletUnits: bigint,
+  realisedProfitUnits: bigint,
+  distributedUnits: bigint,
+  baseCapitalUnits = BASE_CAPITAL_UNITS,
+): bigint {
+  assertUnits(walletUnits, 'wallet CHEESE', true);
+  assertUnits(distributedUnits, 'distributed CHEESE', true);
+  assertUnits(baseCapitalUnits, 'base capital', true);
+  if (typeof realisedProfitUnits !== 'bigint') throw new Error('realised profit must be an integer');
+  const excessUnits = walletUnits > baseCapitalUnits ? walletUnits - baseCapitalUnits : 0n;
+  const undistributedUnits = realisedProfitUnits > distributedUnits ? realisedProfitUnits - distributedUnits : 0n;
+  return excessUnits < undistributedUnits ? excessUnits : undistributedUnits;
 }

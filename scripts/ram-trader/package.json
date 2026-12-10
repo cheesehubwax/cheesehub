@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dry-run": "bun run run.ts --dry-run",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },
