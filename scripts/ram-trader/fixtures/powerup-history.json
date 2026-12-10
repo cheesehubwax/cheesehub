@@ -1,0 +1,202 @@
+{
+ "executed": true,
+ "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+ "lib": 470820174,
+ "actions": [
+  {
+   "action_ordinal": 1,
+   "creator_action_ordinal": 0,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "cheeseburger",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "stinkywinky1",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "stinkywinky1",
+     "to": "cheesepowerz",
+     "amount": 0.01,
+     "symbol": "CHEESE",
+     "memo": "stinkywinky1",
+     "quantity": "0.0100 CHEESE"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheeseburger"
+    },
+    {
+     "receiver": "stinkywinky1"
+    },
+    {
+     "receiver": "cheesepowerz"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 4,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "eosio",
+    "name": "powerup",
+    "authorization": [
+     {
+      "actor": "cheesepowerz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "payer": "cheesepowerz",
+     "receiver": "stinkywinky1",
+     "days": 1,
+     "net_frac": "0",
+     "cpu_frac": "969404729",
+     "max_payment": "0.02950266 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 7,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "cheesepowerz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "cheesepowerz",
+     "to": "eosio.fees",
+     "amount": 0.01401342,
+     "symbol": "WAX",
+     "memo": "powerup fee from cheesepowerz",
+     "quantity": "0.01401342 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "cheesepowerz"
+    },
+    {
+     "receiver": "eosio.fees"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 8,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "eosio.reserv",
+    "name": "powupresult",
+    "authorization": [],
+    "data": {
+     "fee": "0.01401342 WAX",
+     "powup_net": "0",
+     "powup_cpu": "92443201308"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.reserv"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 5,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "cheeseburger",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "cheesepowerz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "cheesepowerz",
+     "to": "eosio.null",
+     "amount": 0.01,
+     "symbol": "CHEESE",
+     "memo": "CHEESE burned for powerup",
+     "quantity": "0.0100 CHEESE"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheeseburger"
+    },
+    {
+     "receiver": "cheesepowerz"
+    },
+    {
+     "receiver": "eosio.null"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 6,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T02:08:47.500",
+   "block_num": 470588590,
+   "trx_id": "4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd",
+   "act": {
+    "account": "cheesepowerz",
+    "name": "logpowerup",
+    "authorization": [
+     {
+      "actor": "cheesepowerz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "sender": "stinkywinky1",
+     "recipient": "stinkywinky1",
+     "cheese_sent": "0.0100 CHEESE",
+     "wax_equivalent": "0.01475133 WAX",
+     "cpu_percent": 100,
+     "net_percent": 0,
+     "wax_for_cpu": "0.01475133 WAX",
+     "wax_for_net": "0.00000000 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheesepowerz"
+    },
+    {
+     "receiver": "stinkywinky1"
+    }
+   ]
+  }
+ ]
+}

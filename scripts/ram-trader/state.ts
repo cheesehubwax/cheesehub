@@ -10,7 +10,8 @@
 import { createHash } from 'node:crypto';
 import { BUY_INTERVAL_MS, BUY_RETRY_MS, costBasisForBytes, type Tranche } from './policy';
 
-export const STATE_VERSION = 1;
+/** Version 2 added CPU top-ups. Version 1 files are still read and are saved as version 2. */
+export const STATE_VERSION = 2;
 
 export class StateError extends Error {
   constructor(message: string) {
@@ -19,7 +20,7 @@ export class StateError extends Error {
   }
 }
 
-export type PendingKind = 'buy' | 'sell' | 'distribute' | 'claim-votes';
+export type PendingKind = 'buy' | 'sell' | 'distribute' | 'claim-votes' | 'powerup';
 
 /**
  * Write-ahead marker saved before a transaction is broadcast. While it exists
@@ -49,6 +50,9 @@ export interface Totals {
   soldCostBasisUnits: bigint;
   nulledUnits: bigint;
   xcheeseUnits: bigint;
+  powerupCount: number;
+  /** CHEESE paid to CHEESEUp for CPU across all confirmed top-ups. */
+  powerupUnits: bigint;
 }
 
 export interface TraderState {
@@ -61,6 +65,8 @@ export interface TraderState {
   lastSuccessfulBuyAtMs: number | null;
   /** Earliest time to evaluate the next buy: +72h after a buy, +24h after a deferral. */
   nextBuyCheckAtMs: number | null;
+  /** Block time of the last confirmed CPU top-up; starts its 6-hour gap. */
+  lastPowerupAtMs: number | null;
   pending: PendingAction | null;
   totals: Totals;
   /** Every transaction already recorded, so a receipt can never be applied twice. */
@@ -96,9 +102,14 @@ export interface DistributionReceipt extends ConfirmedReceipt {
 
 export type VoteClaimReceipt = ConfirmedReceipt;
 
+export interface PowerupReceipt extends ConfirmedReceipt {
+  /** CHEESE actually paid to CHEESEUp. */
+  cheeseUnits: bigint;
+}
+
 const TX_ID = /^[0-9a-f]{64}$/;
 const ACCOUNT = /^(?=.{1,12}$)[a-z1-5]+(\.[a-z1-5]+)*$/;
-const PENDING_KINDS: readonly PendingKind[] = ['buy', 'sell', 'distribute', 'claim-votes'];
+const PENDING_KINDS: readonly PendingKind[] = ['buy', 'sell', 'distribute', 'claim-votes', 'powerup'];
 
 function fail(message: string): never {
   throw new StateError(message);
@@ -157,6 +168,8 @@ export function validateState(state: TraderState): void {
   checkUnits(totals.soldCostBasisUnits, 'sold cost basis');
   checkUnits(totals.nulledUnits, 'nulled CHEESE');
   checkUnits(totals.xcheeseUnits, 'xCHEESE CHEESE');
+  checkCount(totals.powerupCount, 'CPU top-up count');
+  checkUnits(totals.powerupUnits, 'CPU top-up CHEESE');
 
   let openBytes = 0n;
   let openBasis = 0n;
@@ -189,7 +202,7 @@ export function validateState(state: TraderState): void {
   if (totals.nulledUnits < totals.xcheeseUnits || totals.nulledUnits - totals.xcheeseUnits > BigInt(totals.distributionCount)) {
     fail('profit split totals are not a 50/50 split with odd units nulled');
   }
-  if (processed.size < totals.buyCount + totals.saleCount + totals.distributionCount) {
+  if (processed.size < totals.buyCount + totals.saleCount + totals.distributionCount + totals.powerupCount) {
     fail('fewer recorded transactions than recorded actions');
   }
 
@@ -201,6 +214,13 @@ export function validateState(state: TraderState): void {
     if (state.lastSuccessfulBuyAtMs < previousBoughtAtMs) fail('last successful buy is older than the newest tranche');
   }
   if (state.nextBuyCheckAtMs !== null) checkTime(state.nextBuyCheckAtMs, 'next buy check');
+
+  if (state.lastPowerupAtMs === null) {
+    if (totals.powerupCount !== 0 || totals.powerupUnits !== 0n) fail('a CPU top-up is recorded without its time');
+  } else {
+    checkTime(state.lastPowerupAtMs, 'last CPU top-up');
+    if (totals.powerupCount === 0 || totals.powerupUnits === 0n) fail('a CPU top-up time is recorded without a top-up');
+  }
 
   if (state.pending !== null) {
     checkPending(state.pending);
@@ -215,6 +235,7 @@ export function createInitialState(account: string): TraderState {
     tranches: [],
     lastSuccessfulBuyAtMs: null,
     nextBuyCheckAtMs: null,
+    lastPowerupAtMs: null,
     pending: null,
     totals: {
       buyCount: 0,
@@ -227,6 +248,8 @@ export function createInitialState(account: string): TraderState {
       soldCostBasisUnits: 0n,
       nulledUnits: 0n,
       xcheeseUnits: 0n,
+      powerupCount: 0,
+      powerupUnits: 0n,
     },
     processedTxIds: [],
   };
@@ -385,6 +408,23 @@ export function applyConfirmedVoteClaim(state: TraderState, receipt: VoteClaimRe
   return finish(begin(state, receipt, 'claim-votes'));
 }
 
+/**
+ * A confirmed CPU top-up through CHEESEUp. It is a running cost paid from the
+ * wallet: it touches no RAM lot, cost basis or profit figure, and starts the
+ * gap before the next top-up.
+ */
+export function applyConfirmedPowerup(state: TraderState, receipt: PowerupReceipt): TraderState {
+  const next = begin(state, receipt, 'powerup');
+  checkUnits(receipt.cheeseUnits, 'confirmed CHEESE paid for CPU', false);
+  if (next.lastPowerupAtMs !== null && receipt.blockTimeMs < next.lastPowerupAtMs) {
+    fail('a CPU top-up cannot be older than the last recorded one');
+  }
+  next.totals.powerupCount += 1;
+  next.totals.powerupUnits += receipt.cheeseUnits;
+  next.lastPowerupAtMs = receipt.blockTimeMs;
+  return finish(next);
+}
+
 // ---------------------------------------------------------------------------
 // File format: canonical JSON with integer amounts as decimal strings and a
 // SHA-256 checksum that catches truncation, corruption and hand edits.
@@ -392,10 +432,14 @@ export function applyConfirmedVoteClaim(state: TraderState, receipt: VoteClaimRe
 
 const INTEGER = /^(0|[1-9]\d*)$/;
 
-function body(state: TraderState): Record<string, unknown> {
+type FileVersion = 1 | typeof STATE_VERSION;
+
+/** File content for a format version. Field order is part of the checksum, so it never changes. */
+function body(state: TraderState, version: FileVersion = STATE_VERSION): Record<string, unknown> {
   const t = state.totals;
+  const current = version === STATE_VERSION;
   return {
-    version: state.version,
+    version,
     account: state.account,
     tranches: state.tranches.map((tranche) => ({
       id: tranche.id,
@@ -406,6 +450,7 @@ function body(state: TraderState): Record<string, unknown> {
     })),
     lastSuccessfulBuyAtMs: state.lastSuccessfulBuyAtMs,
     nextBuyCheckAtMs: state.nextBuyCheckAtMs,
+    ...(current ? { lastPowerupAtMs: state.lastPowerupAtMs } : {}),
     pending: state.pending === null ? null : {
       kind: state.pending.kind,
       txId: state.pending.txId,
@@ -423,6 +468,7 @@ function body(state: TraderState): Record<string, unknown> {
       soldCostBasisUnits: t.soldCostBasisUnits.toString(),
       nulledUnits: t.nulledUnits.toString(),
       xcheeseUnits: t.xcheeseUnits.toString(),
+      ...(current ? { powerupCount: t.powerupCount, powerupUnits: t.powerupUnits.toString() } : {}),
     },
     processedTxIds: [...state.processedTxIds],
   };
@@ -467,7 +513,11 @@ function text(value: unknown, label: string): string {
   return value;
 }
 
-/** Strict decode: unknown fields, wrong types, a bad checksum or a ledger that does not balance all throw. */
+/**
+ * Strict decode: unknown fields, wrong types, a bad checksum or a ledger that
+ * does not balance all throw. A version 1 file is checked against its own
+ * format and checksum, then read as a ledger with no CPU top-ups yet.
+ */
 export function parseState(source: string): TraderState {
   let raw: unknown;
   try {
@@ -475,19 +525,25 @@ export function parseState(source: string): TraderState {
   } catch {
     fail('state file is not valid JSON');
   }
+  let fileVersion: FileVersion = STATE_VERSION;
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
     const version = (raw as Record<string, unknown>).version;
-    if (version !== STATE_VERSION) fail(`unsupported state version ${String(version)}`);
+    if (version !== STATE_VERSION && version !== 1) fail(`unsupported state version ${String(version)}`);
+    fileVersion = version;
   }
+  const current = fileVersion === STATE_VERSION;
   const root = object(raw, 'state', [
     'version', 'account', 'tranches', 'lastSuccessfulBuyAtMs', 'nextBuyCheckAtMs',
+    ...(current ? ['lastPowerupAtMs'] : []),
     'pending', 'totals', 'processedTxIds', 'checksum',
   ]);
   const totals = object(root.totals, 'totals', [
     'buyCount', 'saleCount', 'distributionCount', 'boughtUnits', 'bytesBought',
     'soldUnits', 'bytesSold', 'soldCostBasisUnits', 'nulledUnits', 'xcheeseUnits',
+    ...(current ? ['powerupCount', 'powerupUnits'] : []),
   ]);
   for (const key of ['buyCount', 'saleCount', 'distributionCount'] as const) checkCount(totals[key], key);
+  if (current) checkCount(totals.powerupCount, 'powerupCount');
 
   let pending: PendingAction | null = null;
   if (root.pending !== null) {
@@ -518,6 +574,7 @@ export function parseState(source: string): TraderState {
     }),
     lastSuccessfulBuyAtMs: nullableTime(root.lastSuccessfulBuyAtMs, 'last successful buy'),
     nextBuyCheckAtMs: nullableTime(root.nextBuyCheckAtMs, 'next buy check'),
+    lastPowerupAtMs: current ? nullableTime(root.lastPowerupAtMs, 'last CPU top-up') : null,
     pending,
     totals: {
       buyCount: totals.buyCount as number,
@@ -530,11 +587,14 @@ export function parseState(source: string): TraderState {
       soldCostBasisUnits: integer(totals.soldCostBasisUnits, 'sold cost basis'),
       nulledUnits: integer(totals.nulledUnits, 'nulled CHEESE'),
       xcheeseUnits: integer(totals.xcheeseUnits, 'xCHEESE CHEESE'),
+      powerupCount: current ? totals.powerupCount as number : 0,
+      powerupUnits: current ? integer(totals.powerupUnits, 'CPU top-up CHEESE') : 0n,
     },
     processedTxIds: list(root.processedTxIds, 'processed transactions').map((id) => text(id, 'processed transaction')),
   };
   validateState(state);
-  if (text(root.checksum, 'checksum') !== checksum(body(state))) {
+  if (!current && state.pending?.kind === 'powerup') fail('a version 1 ledger cannot hold a CPU top-up');
+  if (text(root.checksum, 'checksum') !== checksum(body(state, fileVersion))) {
     fail('state checksum does not match; the file was altered or damaged');
   }
   return state;

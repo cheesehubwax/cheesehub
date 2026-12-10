@@ -9,6 +9,7 @@ import {
   parseWaxPerCheese,
   payoutBounds,
   planBuyCycle,
+  planPowerup,
   planSale,
   quoteBuy,
   quoteSell,
@@ -218,5 +219,28 @@ describe('50/50 distribution above working capital', () => {
     expect(splitExcessProfit(BASE_CAPITAL_UNITS + 1n).transfers).toEqual([
       { to: 'eosio.null', units: 1n, quantity: '0.0001 CHEESE', memo: 'RAM trading profit nulled' },
     ]);
+  });
+});
+
+describe('CPU top-up through CHEESEUp', () => {
+  const HOUR = 60 * 60 * 1000;
+  const base = { nowMs: NOW, cpuAvailableUs: 5_999n, lastPowerupAtMs: null, walletCheeseUnits: BASE_CAPITAL_UNITS };
+
+  test('below 6,000 microseconds of CPU it sends 0.0100 CHEESE; at or above it does nothing', () => {
+    expect(planPowerup(base)).toEqual({ action: 'powerup', cheeseUnits: 100n });
+    expect(planPowerup({ ...base, cpuAvailableUs: 0n })).toEqual({ action: 'powerup', cheeseUnits: 100n });
+    expect(planPowerup({ ...base, cpuAvailableUs: 6_000n })).toEqual({ action: 'none', reason: 'cpu-ok' });
+  });
+
+  test('at most one top-up every 6 hours, counted from the last confirmed one', () => {
+    expect(planPowerup({ ...base, lastPowerupAtMs: NOW - 6 * HOUR + 1 }))
+      .toEqual({ action: 'none', reason: 'cooldown', nextAllowedAtMs: NOW + 1 });
+    expect(planPowerup({ ...base, lastPowerupAtMs: NOW - 6 * HOUR })).toEqual({ action: 'powerup', cheeseUnits: 100n });
+  });
+
+  test('a wallet that cannot pay 0.0100 CHEESE does not try, and unreadable CPU is refused', () => {
+    expect(planPowerup({ ...base, walletCheeseUnits: 99n })).toEqual({ action: 'none', reason: 'balance' });
+    expect(planPowerup({ ...base, walletCheeseUnits: 100n })).toEqual({ action: 'powerup', cheeseUnits: 100n });
+    expect(() => planPowerup({ ...base, cpuAvailableUs: -1n })).toThrow('available CPU');
   });
 });

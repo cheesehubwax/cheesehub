@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   BUY_INTERVAL_MS,
   BUY_RETRY_MS,
@@ -11,6 +13,7 @@ import {
   abandonPending,
   applyConfirmedBuy,
   applyConfirmedDistribution,
+  applyConfirmedPowerup,
   applyConfirmedSale,
   applyConfirmedVoteClaim,
   applyDeferredBuy,
@@ -205,6 +208,57 @@ describe('pending transactions', () => {
   });
 });
 
+describe('CPU top-ups', () => {
+  const pending = { kind: 'powerup' as const, txId: tx(7), createdAtMs: NOW, expiresAtMs: NOW + 60_000 };
+
+  test('a confirmed top-up is recorded as a cost and touches no RAM lot, profit or buy timer', () => {
+    const before = withTwoBuys();
+    const state = applyConfirmedPowerup(beginPending(before, pending), { ...receipt(7, NOW + 80 * HOUR), cheeseUnits: 100n });
+    expect(state.pending).toBeNull();
+    expect(state.lastPowerupAtMs).toBe(NOW + 80 * HOUR);
+    expect(state.totals).toEqual({ ...before.totals, powerupCount: 1, powerupUnits: 100n });
+    expect(state.tranches).toEqual(before.tranches);
+    expect(state.nextBuyCheckAtMs).toBe(before.nextBuyCheckAtMs);
+    expect(realisedProfitUnits(state)).toBe(realisedProfitUnits(before));
+    expect(parseState(serializeState(state))).toEqual(state);
+  });
+
+  test('it cannot be recorded twice, with no amount, or as another kind of transaction', () => {
+    const state = applyConfirmedPowerup(withTwoBuys(), { ...receipt(7, NOW + 80 * HOUR), cheeseUnits: 100n });
+    expect(() => applyConfirmedPowerup(state, { ...receipt(7, NOW + 90 * HOUR), cheeseUnits: 100n })).toThrow('already recorded');
+    expect(() => applyConfirmedPowerup(state, { ...receipt(8, NOW + 79 * HOUR), cheeseUnits: 100n })).toThrow('cannot be older');
+    expect(() => applyConfirmedPowerup(withTwoBuys(), { ...receipt(7, NOW), cheeseUnits: 0n })).toThrow(StateError);
+    expect(() => buy(beginPending(withTwoBuys(), pending), 7, NOW + 4 * BUY_INTERVAL_MS)).toThrow('must be resolved first');
+  });
+});
+
+describe('ledgers written before CPU top-ups existed', () => {
+  const v1 = readFileSync(join(import.meta.dir, 'fixtures', 'ledger-v1.json'), 'utf8');
+
+  test('a version 1 file is read with every lot, total and pending marker intact and no top-ups', () => {
+    const state = parseState(v1);
+    expect(state.version).toBe(2);
+    expect(state.tranches.map((tranche) => [tranche.bytes, tranche.costBasisUnits])).toEqual([[236_000n, 702_380n], [330_000n, 1_000_000n]]);
+    expect(state.totals).toMatchObject({ buyCount: 2, saleCount: 1, soldUnits: 310_000n, nulledUnits: 3n, xcheeseUnits: 2n, powerupCount: 0, powerupUnits: 0n });
+    expect(state.pending?.kind).toBe('sell');
+    expect(state.lastPowerupAtMs).toBeNull();
+    expect(JSON.parse(serializeState(state)).version).toBe(2);
+    expect(parseState(serializeState(state))).toEqual(state);
+  });
+
+  test('a version 1 file that was edited or given newer fields is still refused', () => {
+    const change = (edit: (json: Record<string, any>) => void) => {
+      const json = JSON.parse(v1);
+      edit(json);
+      return JSON.stringify(json);
+    };
+    expect(() => parseState(change((j) => { j.tranches[0].costBasisUnits = '702381'; }))).toThrow(StateError);
+    expect(() => parseState(change((j) => { j.nextBuyCheckAtMs += 1; }))).toThrow('checksum');
+    expect(() => parseState(change((j) => { j.lastPowerupAtMs = null; }))).toThrow('unexpected field');
+    expect(() => parseState(change((j) => { j.version = 2; }))).toThrow('missing');
+  });
+});
+
 describe('file format', () => {
   const full = () => {
     let state = applyConfirmedSale(withTwoBuys(), { ...receipt(9, NOW + 100 * HOUR), bytes: 100_000n, payoutUnits: 340_000n });
@@ -236,7 +290,10 @@ describe('file format', () => {
     expect(() => parseState(edited((j) => { j.tranches.pop(); }))).toThrow('do not balance');
     expect(() => parseState(edited((j) => { j.extra = 1; }))).toThrow('unexpected field');
     expect(() => parseState(edited((j) => { delete j.pending; }))).toThrow('missing');
-    expect(() => parseState(edited((j) => { j.version = 2; }))).toThrow('unsupported state version');
+    expect(() => parseState(edited((j) => { j.version = 3; }))).toThrow('unsupported state version');
+    expect(() => parseState(edited((j) => { j.version = 1; }))).toThrow('unexpected field');
+    expect(() => parseState(edited((j) => { delete j.lastPowerupAtMs; }))).toThrow('missing');
+    expect(() => parseState(edited((j) => { j.totals.powerupUnits = '1'; }))).toThrow('without its time');
     expect(() => parseState(edited((j) => { j.totals.boughtUnits = 1500000; }))).toThrow('whole-number string');
     expect(() => parseState(edited((j) => { j.totals.boughtUnits = '01500000'; }))).toThrow('whole-number string');
     expect(() => parseState(edited((j) => { j.totals.boughtUnits = '-1'; }))).toThrow('whole-number string');

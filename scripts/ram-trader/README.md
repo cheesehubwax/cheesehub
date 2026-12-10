@@ -23,9 +23,20 @@ Each cycle, from fresh chain reads:
 
 1. Settles any transaction an earlier run left unresolved. Nothing else happens until it is proven executed (and recorded) or proven unable to execute.
 2. Checks the key and permission on chain.
+   - If something below is about to be signed and the account has under 6,000 µs of CPU, it first rents CPU through CHEESEUp (see "CPU top-up").
 3. Sells profitable RAM, oldest lot first (up to 3 sales a cycle, each from a fresh read). A sale that does not go through pauses sales for 6 hours in that run.
 4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split.
 5. When a buy is due: claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier. A buy that cannot happen is retried in 24 hours.
+
+### CPU top-up
+
+With a small CPU stake the account can run short when WAX is busy. Before trading, the trader then sends **0.0100 CHEESE** to `cheesepowerz` with the trading account as the memo, which rents about a day of CPU for it. This is an ordinary CHEESE transfer, so `ramtrader` needs no extra link.
+
+- **Only when needed:** CPU below 6,000 µs *and* a sale, profit split, vote claim or buy planned in this cycle. An idle trader never pays for CPU. 6,000 µs covers a full cycle: a sale used 1,255 µs, a buy 337 µs and a vote claim 250 µs in real transactions.
+- **At most one confirmed top-up every 6 hours**, counted from the ledger, so a restart cannot repeat it. One that did not go through is not retried for 6 hours in that run.
+- **Same send rules as a trade:** ID saved first, sent once, recorded only when irreversible. The ledger records it as a running cost (count and CHEESE); it changes no RAM lot, cost basis or profit figure.
+- **It needs a little CPU itself** (about 400 µs). If the account has none at all, the top-up is refused, the trader says so, and you power the account up by hand; nothing is lost.
+- The cost comes out of the wallet, so it slightly lowers what is above 5,000 CHEESE; it is never added to a lot's cost.
 
 How a transaction is sent:
 
@@ -59,7 +70,8 @@ All prices and payouts are estimates until a transaction is confirmed. The on-ch
 
 `state.ts` is the ledger and `stateStore.ts` stores it on disk (default `state.local/state.json`, which git ignores).
 
-- **What it records:** open RAM tranches oldest-first (confirmed bytes, remaining CHEESE cost basis, buy transaction ID and block time), the last successful buy, the next buy check, lifetime CHEESE bought/sold, and lifetime CHEESE sent to `eosio.null` and `xcheeseliqst`.
+- **What it records:** open RAM tranches oldest-first (confirmed bytes, remaining CHEESE cost basis, buy transaction ID and block time), the last successful buy, the next buy check, lifetime CHEESE bought/sold, lifetime CHEESE sent to `eosio.null` and `xcheeseliqst`, and CPU top-ups (count, CHEESE paid, time of the last one).
+- **Format version 2:** a ledger written before CPU top-ups existed (version 1) is still read, after passing its own checksum, and is saved as version 2 from then on. An older copy of the trader refuses a version 2 file.
 - **Confirmed transactions only:** the ledger changes through receipts for transactions that are already irreversible. Amounts come from the receipt, never from a quote. A transaction ID can be recorded once.
 - **Timers:** a confirmed buy sets the next check to its block time + 72 hours. A deferral sets it to now + 24 hours and leaves the last successful buy alone. Sales never move either timer.
 - **Sales:** confirmed bytes are released oldest-first; a partial sale keeps the remaining bytes and cost basis on the same tranche.
@@ -105,6 +117,6 @@ bun run typecheck
 
 ## Limits of the key restriction
 
-Action links limit *which* actions the key can sign, not their amounts or recipients: a stolen `ramtrader` key could still transfer the account's CHEESE anywhere or send its RAM to `ram.chz`. Keep only the working balance on the trading account, and the key file on a machine only you use. To revoke: `unlinkauth` the three links and `deleteauth` `ramtrader` from Waxblock with the active key.
+Action links limit *which* actions the key can sign, not their amounts or recipients: a stolen `ramtrader` key could still transfer the account's CHEESE anywhere or send its RAM to `ram.chz`. The 0.0100 CHEESE top-up size and its 6-hour gap are rules of this program, not limits on chain. Keep only the working balance on the trading account, and the key file on a machine only you use. To revoke: `unlinkauth` the three links and `deleteauth` `ramtrader` from Waxblock with the active key.
 
 This software is not hosted or operated by CHEESEHub. Automated trading can lose funds through price movement, contract faults, stale quotes or operational errors; start with dry runs and small dedicated balances.

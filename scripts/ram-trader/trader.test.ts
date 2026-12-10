@@ -87,6 +87,18 @@ function world(options: { chain?: Partial<FakeChain>; fates?: Fate[]; links?: ty
       chain.liquidWax = ['880.00000000 WAX'];
       return [root('ram.chz', 'claimvotes', first.data)];
     }
+    if (first.name === 'transfer' && first.data.to === 'cheesepowerz') {
+      const paid = units(first.data.quantity!);
+      chain.wallet = [formatCheese(units(chain.wallet[0]!) - paid)];
+      chain.cpuAvailableUs += 20_000;
+      const powerz = (account: string, name: string, data: Record<string, unknown>, ordinal: number): TraceAction => ({ account, name, actors: ['cheesepowerz'], data, ordinal, creatorOrdinal: 3 });
+      return [
+        root('cheeseburger', 'transfer', first.data),
+        powerz('eosio', 'powerup', { payer: 'cheesepowerz', receiver: first.data.memo, days: 1, net_frac: '0', cpu_frac: '969404729', max_payment: '0.02950266 WAX' }, 4),
+        powerz('cheeseburger', 'transfer', { from: 'cheesepowerz', to: 'eosio.null', quantity: first.data.quantity, memo: 'CHEESE burned for powerup' }, 5),
+        powerz('cheesepowerz', 'logpowerup', { sender: ACCOUNT, recipient: first.data.memo, cheese_sent: first.data.quantity }, 6),
+      ];
+    }
     let spent = 0n;
     const trace = actions.map((action, index) => {
       spent += units(action.data.quantity!);
@@ -266,5 +278,74 @@ describe('live cycle', () => {
     saveState(w.statePath, state);
     await expect(runCycle(w.deps, newMemory())).rejects.toThrow('can only transfer');
     expect(w.sent).toEqual([]);
+  });
+
+  test('low CPU with a buy due: rents CPU through CHEESEUp first, then buys', async () => {
+    const w = world({ chain: { cpuAvailableUs: 900 } });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['powerup:executed', 'buy:executed']);
+    expect(w.sent[0]!.actions).toEqual([{
+      account: 'cheeseburger', name: 'transfer', authorization: [{ actor: ACCOUNT, permission: PERM }],
+      data: { from: ACCOUNT, to: 'cheesepowerz', quantity: '0.0100 CHEESE', memo: ACCOUNT },
+    }]);
+    expect(w.sent[0]!.ledgerPendingAtSend).toMatch(/^[0-9a-f]{64}$/);
+    expect(w.sent[1]!.actions[0]!.data.to).toBe('ram.chz');
+    const state = loadState(w.statePath, ACCOUNT);
+    expect(state.totals).toMatchObject({ powerupCount: 1, powerupUnits: 100n, buyCount: 1, boughtUnits: 1_000_000n });
+    expect(state.lastPowerupAtMs).toBe(HEAD_MS);
+    expect(state.tranches).toHaveLength(1);
+    expect(w.chain.wallet).toEqual(['4899.9900 CHEESE']);
+  });
+
+  test('low CPU with nothing to sign costs nothing', async () => {
+    const w = world();
+    initState(w.statePath, ACCOUNT);
+    await runCycle(w.deps, newMemory());
+    w.chain.cpuAvailableUs = 300;
+    expect(await runCycle(w.deps, newMemory())).toEqual([]);
+    expect(w.sent).toHaveLength(1);
+    expect(loadState(w.statePath, ACCOUNT).totals.powerupCount).toBe(0);
+  });
+
+  test('a top-up confirmed under 6 hours ago is not repeated, even after a restart', async () => {
+    const w = world({ chain: { cpuAvailableUs: 900 }, fates: ['execute', 'reject'] });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['powerup:executed', 'buy:absent', 'buy:deferred']);
+    // Make the buy due again with CPU still low: the saved top-up time blocks a second one.
+    let state = loadState(w.statePath, ACCOUNT);
+    state = { ...state, nextBuyCheckAtMs: HEAD_MS };
+    saveState(w.statePath, state);
+    w.chain.cpuAvailableUs = 900;
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(w.sent.map((item) => item.actions[0]!.data.to)).toEqual(['cheesepowerz', 'ram.chz', 'ram.chz']);
+    expect(loadState(w.statePath, ACCOUNT).totals.powerupCount).toBe(1);
+  });
+
+  test('a refused top-up records nothing, still tries the buy and is not retried in this run', async () => {
+    const w = world({ chain: { cpuAvailableUs: 900 }, fates: ['reject', 'reject'] });
+    initState(w.statePath, ACCOUNT);
+    const memory = newMemory();
+    expect(await runCycle(w.deps, memory)).toEqual(['powerup:absent', 'buy:absent', 'buy:deferred']);
+    expect(memory.powerupRetryAtMs).toBe(HEAD_MS + 6 * 60 * 60 * 1000);
+    let state = loadState(w.statePath, ACCOUNT);
+    expect(state.totals.powerupCount).toBe(0);
+    expect(state.lastPowerupAtMs).toBeNull();
+    expect(w.chain.wallet).toEqual(['5000.0000 CHEESE']);
+    state = { ...state, nextBuyCheckAtMs: HEAD_MS };
+    saveState(w.statePath, state);
+    expect(await runCycle(w.deps, memory)).toEqual(['buy:executed']);
+    expect(w.sent.map((item) => item.actions[0]!.data.to)).toEqual(['cheesepowerz', 'ram.chz', 'ram.chz']);
+  });
+
+  test('a top-up left unsettled by a crash is settled before anything else is signed', async () => {
+    const w = world({ chain: { cpuAvailableUs: 900 } });
+    let state = initState(w.statePath, ACCOUNT);
+    const signed = await w.deps.sign([{ account: 'cheeseburger', name: 'transfer', authorization: [{ actor: ACCOUNT, permission: PERM }], data: { from: ACCOUNT, to: 'cheesepowerz', quantity: '0.0100 CHEESE', memo: ACCOUNT } }]);
+    state = beginPending(state, { kind: 'powerup', txId: signed.txId, createdAtMs: signed.createdAtMs, expiresAtMs: signed.expiresAtMs });
+    saveState(w.statePath, state);
+    await w.deps.broadcast(signed);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['powerup:executed', 'buy:executed']);
+    expect(w.sent.map((item) => item.actions[0]!.data.to)).toEqual(['cheesepowerz', 'ram.chz']);
+    expect(loadState(w.statePath, ACCOUNT).totals.powerupCount).toBe(1);
   });
 });

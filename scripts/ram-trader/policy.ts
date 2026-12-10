@@ -25,6 +25,18 @@ export const XCHEESE_ACCOUNT = 'xcheeseliqst';
 export const NULL_MEMO = 'RAM trading profit nulled';
 export const XCHEESE_MEMO = 'RAM trading profit to xCHEESE liquidity';
 
+// CPU top-up through CHEESEUp: a plain CHEESE transfer to cheesepowerz whose memo names the receiver.
+export const POWERUP_ACCOUNT = 'cheesepowerz';
+export const POWERUP_UNITS = 100n; // 0.0100 CHEESE, about a day of rented CPU
+/**
+ * Below this many microseconds of available CPU the trader tops itself up
+ * before trading. A full cycle (three sales at about 1,255 each, a profit
+ * split, a vote claim, a buy and the top-up itself) measured about 5,000.
+ */
+export const CPU_LOW_US = 6_000n;
+/** At most one confirmed top-up in this window. */
+export const POWERUP_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+
 export interface RamMarket {
   /** Whole bytes backing the RAM side of eosio::rammarket. */
   ramBytes: bigint;
@@ -572,4 +584,38 @@ export function distributableProfitUnits(
   const excessUnits = walletUnits > baseCapitalUnits ? walletUnits - baseCapitalUnits : 0n;
   const undistributedUnits = realisedProfitUnits > distributedUnits ? realisedProfitUnits - distributedUnits : 0n;
   return excessUnits < undistributedUnits ? excessUnits : undistributedUnits;
+}
+
+export interface PowerupInput {
+  nowMs: number;
+  /** Microseconds of CPU the account can use right now, as the chain reports it. */
+  cpuAvailableUs: bigint;
+  /** Block time of the last confirmed top-up. */
+  lastPowerupAtMs: number | null;
+  walletCheeseUnits: bigint;
+}
+
+export type PowerupDecision =
+  | { action: 'powerup'; cheeseUnits: bigint }
+  | { action: 'none'; reason: 'cpu-ok' | 'balance' }
+  | { action: 'none'; reason: 'cooldown'; nextAllowedAtMs: number };
+
+/**
+ * Whether the account should rent CPU through CHEESEUp before it trades. The
+ * caller only acts on this when a transaction is actually planned, so an idle
+ * trader never pays for CPU it will not use.
+ */
+export function planPowerup(input: PowerupInput): PowerupDecision {
+  if (!Number.isSafeInteger(input.nowMs) || input.nowMs < 0) throw new Error('now must be epoch milliseconds');
+  if (typeof input.cpuAvailableUs !== 'bigint' || input.cpuAvailableUs < 0n) throw new Error('available CPU must be a non-negative integer');
+  assertUnits(input.walletCheeseUnits, 'wallet CHEESE', true);
+  if (input.lastPowerupAtMs !== null && (!Number.isSafeInteger(input.lastPowerupAtMs) || input.lastPowerupAtMs < 0)) {
+    throw new Error('last top-up must be epoch milliseconds');
+  }
+  if (input.cpuAvailableUs >= CPU_LOW_US) return { action: 'none', reason: 'cpu-ok' };
+  if (input.lastPowerupAtMs !== null && input.nowMs - input.lastPowerupAtMs < POWERUP_COOLDOWN_MS) {
+    return { action: 'none', reason: 'cooldown', nextAllowedAtMs: input.lastPowerupAtMs + POWERUP_COOLDOWN_MS };
+  }
+  if (input.walletCheeseUnits < POWERUP_UNITS) return { action: 'none', reason: 'balance' };
+  return { action: 'powerup', cheeseUnits: POWERUP_UNITS };
 }

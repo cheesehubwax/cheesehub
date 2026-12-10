@@ -3,7 +3,7 @@
  * disk or keys.
  *
  * - Builders give the exact actions the CHEESERam page signs for a buy, a sale
- *   and a vote claim, plus the two profit transfers.
+ *   and a vote claim, plus the two profit transfers and the CHEESEUp CPU top-up.
  * - `checkPermission` refuses any key that could do more than those actions.
  * - Trace readers turn an executed transaction's history into the amounts the
  *   ledger records. They throw on anything they do not recognise, because a
@@ -12,7 +12,7 @@
 
 import { CHEESE_CONTRACT, RAM_CONTRACT, parseChainTime } from './chain';
 import {
-  CHEESE_PRECISION, NULL_ACCOUNT, NULL_MEMO, XCHEESE_ACCOUNT, XCHEESE_MEMO,
+  CHEESE_PRECISION, NULL_ACCOUNT, NULL_MEMO, POWERUP_ACCOUNT, XCHEESE_ACCOUNT, XCHEESE_MEMO,
   formatCheese, parseAssetUnits, type ProfitSplit,
 } from './policy';
 import type { PendingKind } from './state';
@@ -94,6 +94,15 @@ export function claimActions(account: string, permission: string): ActionJson[] 
     authorization: authorization(account, permission),
     data: { caller: account },
   }];
+}
+
+/**
+ * Rent CPU for the trading account through CHEESEUp: cheesepowerz reads the
+ * memo as the receiving account. It is an ordinary CHEESE transfer, so the
+ * permission needs no extra link.
+ */
+export function powerupActions(account: string, permission: string, cheeseUnits: bigint): ActionJson[] {
+  return [transfer(account, permission, POWERUP_ACCOUNT, cheeseUnits, account)];
 }
 
 /** Both profit transfers in one transaction, so the split happens completely or not at all. */
@@ -258,7 +267,8 @@ export type TraceReceipt =
   | { kind: 'buy'; cheeseUnits: bigint; bytes: bigint }
   | { kind: 'sell'; bytes: bigint; payoutUnits: bigint }
   | { kind: 'distribute'; nulledUnits: bigint; xcheeseUnits: bigint }
-  | { kind: 'claim-votes' };
+  | { kind: 'claim-votes' }
+  | { kind: 'powerup'; cheeseUnits: bigint };
 
 function text(data: Record<string, unknown>, key: string, label: string): string {
   const value = data[key];
@@ -355,6 +365,29 @@ export function receiptFromTrace(kind: PendingKind, actions: readonly TraceActio
     return { kind, nulledUnits, xcheeseUnits };
   }
 
+  if (kind === 'powerup') {
+    const root = single(roots, 'signed action');
+    if (!isTransfer(root, account, POWERUP_ACCOUNT, account)) fail('the signed action is not a CHEESEUp payment for this account');
+    if (cheeseToAccount.length > 0) fail('CHEESE came back during the CPU top-up; the real cost is unclear');
+    const cheeseUnits = cheese(root.data, 'quantity', 'CHEESEUp payment');
+    const record = single(
+      actions.filter((action) => is(action, POWERUP_ACCOUNT, 'logpowerup') && action.data.sender === account
+        && action.actors.length === 1 && action.actors[0] === POWERUP_ACCOUNT),
+      'CHEESEUp record',
+    );
+    if (record.data.recipient !== account || cheese(record.data, 'cheese_sent', 'CHEESEUp record') !== cheeseUnits) {
+      fail('the CHEESEUp record disagrees with the payment');
+    }
+    single(
+      actions.filter((action) => is(action, SYSTEM_CONTRACT, 'powerup')
+        && action.data.payer === POWERUP_ACCOUNT && action.data.receiver === account
+        && action.actors.length === 1 && action.actors[0] === POWERUP_ACCOUNT),
+      'system powerup for this account',
+    );
+    return { kind, cheeseUnits };
+  }
+
+  if (kind !== 'claim-votes') fail('the transaction kind is not recognised');
   const root = single(roots, 'signed action');
   if (!is(root, RAM_CONTRACT, 'claimvotes') || root.data.caller !== account) fail('the signed action is not a vote claim');
   return { kind: 'claim-votes' };

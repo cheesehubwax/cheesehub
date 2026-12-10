@@ -80,6 +80,8 @@ export interface ChainSnapshot {
   walletCheeseUnits: bigint;
   /** RAM bytes the account holds beyond what it uses, i.e. what it could transfer. */
   accountFreeRamBytes: bigint;
+  /** Microseconds of CPU the account can use right now. */
+  cpuAvailableUs: bigint;
   contract: ContractConfig;
   liquidWaxE8: bigint;
   cheesePoolUnits: bigint;
@@ -346,12 +348,17 @@ export function parseInfo(response: unknown, localNowMs: number): Info {
   return { headBlockNum, headBlockTimeMs, lastIrreversibleBlockNum };
 }
 
-function parseAccountRam(response: unknown, account: string): bigint {
+/** Transferable RAM and available CPU from a `get_account` answer. */
+export function parseAccountResources(response: unknown, account: string): { freeRamBytes: bigint; cpuAvailableUs: bigint } {
   const row = record(response, 'account');
   if (text(row, 'account_name', 'account') !== account) fail('account lookup returned another account');
   const quota = integer(row, 'ram_quota', 'account');
   const usage = integer(row, 'ram_usage', 'account');
-  return quota > usage ? quota - usage : 0n;
+  const cpu = record(field(row, 'cpu_limit', 'account'), 'account CPU limit');
+  return {
+    freeRamBytes: quota > usage ? quota - usage : 0n,
+    cpuAvailableUs: integer(cpu, 'available', 'account CPU limit'),
+  };
 }
 
 const tableRow = (code: string, table: string, extra: Record<string, unknown> = {}) => ({
@@ -385,11 +392,13 @@ export async function readSnapshot(
   if (after.headBlockTimeMs < before.headBlockTimeMs || after.headBlockTimeMs - before.headBlockTimeMs > MAX_SNAPSHOT_SPAN_MS) {
     fail('the chain moved too far while it was being read; run again');
   }
+  const resources = parseAccountResources(accountInfo, account);
   return {
     ...after,
     account,
     walletCheeseUnits: parseBalance(wallet, 'CHEESE', 4, `${account} CHEESE balance`),
-    accountFreeRamBytes: parseAccountRam(accountInfo, account),
+    accountFreeRamBytes: resources.freeRamBytes,
+    cpuAvailableUs: resources.cpuAvailableUs,
     contract,
     liquidWaxE8: parseBalance(liquidWax, 'WAX', 8, 'ram.chz WAX balance'),
     cheesePoolUnits: parseBalance(cheesePool, 'CHEESE', 4, 'ram.chz CHEESE balance'),

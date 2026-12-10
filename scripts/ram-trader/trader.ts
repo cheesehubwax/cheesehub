@@ -5,6 +5,8 @@
  * Order, each step from a fresh read of the chain:
  *   0. settle any transaction an earlier run left unresolved;
  *   1. check the signing key can do nothing beyond the trader's three actions;
+ *      then, only when something below is about to be signed and CPU is low,
+ *      rent CPU through CHEESEUp (at most one confirmed top-up per 6 hours);
  *   2. sell profitable RAM, oldest lot first;
  *   3. split recorded trading profit held above working capital;
  *   4. when a buy is due: claim ram.chz vote rewards if eligible, then buy.
@@ -15,17 +17,17 @@
  */
 
 import {
-  ActionError, buyActions, checkPermission, claimActions, distributionActions, receiptFromTrace, sellActions,
+  ActionError, buyActions, checkPermission, claimActions, distributionActions, powerupActions, receiptFromTrace, sellActions,
   type ActionJson, type TraceReceipt,
 } from './actions';
 import type { ChainSnapshot } from './chain';
 import type { Resolution } from './confirm';
-import { amount, inspect, type DryRunReport } from './inspect';
-import type { BuyDecision } from './policy';
+import { amount, inspect, plansTransaction, type DryRunReport } from './inspect';
+import { POWERUP_COOLDOWN_MS, type BuyDecision } from './policy';
 import type { BroadcastResult } from './rpc';
 import type { SignedTx } from './signer';
 import {
-  abandonPending, applyConfirmedBuy, applyConfirmedDistribution, applyConfirmedSale, applyConfirmedVoteClaim,
+  abandonPending, applyConfirmedBuy, applyConfirmedDistribution, applyConfirmedPowerup, applyConfirmedSale, applyConfirmedVoteClaim,
   applyDeferredBuy, beginPending, type PendingAction, type PendingKind, type TraderState,
 } from './state';
 import { loadState, saveState } from './stateStore';
@@ -70,9 +72,11 @@ export interface TraderDeps {
 /** Kept in memory for one run of the program; never saved. */
 export interface Memory {
   saleRetryAtMs: number;
+  /** After a CPU top-up that did not go through, none is tried again before this. */
+  powerupRetryAtMs: number;
 }
 
-export const newMemory = (): Memory => ({ saleRetryAtMs: 0 });
+export const newMemory = (): Memory => ({ saleRetryAtMs: 0, powerupRetryAtMs: 0 });
 
 type Outcome = 'executed' | 'absent';
 
@@ -84,6 +88,7 @@ function describe(receipt: TraceReceipt): string {
   if (receipt.kind === 'buy') return `bought ${bytes(receipt.bytes)} of RAM for ${cheese(receipt.cheeseUnits)}`;
   if (receipt.kind === 'sell') return `sold ${bytes(receipt.bytes)} of RAM for ${cheese(receipt.payoutUnits)}`;
   if (receipt.kind === 'distribute') return `nulled ${cheese(receipt.nulledUnits)} and sent ${cheese(receipt.xcheeseUnits)} to xcheeseliqst`;
+  if (receipt.kind === 'powerup') return `rented CPU through CHEESEUp for ${cheese(receipt.cheeseUnits)}`;
   return 'claimed ram.chz vote rewards into its WAX pool';
 }
 
@@ -123,6 +128,7 @@ export async function runCycle(deps: TraderDeps, memory: Memory): Promise<string
     if (receipt.kind === 'buy') state = applyConfirmedBuy(state, { ...confirmed, cheeseUnits: receipt.cheeseUnits, bytes: receipt.bytes });
     else if (receipt.kind === 'sell') state = applyConfirmedSale(state, { ...confirmed, bytes: receipt.bytes, payoutUnits: receipt.payoutUnits });
     else if (receipt.kind === 'distribute') state = applyConfirmedDistribution(state, { ...confirmed, nulledUnits: receipt.nulledUnits, xcheeseUnits: receipt.xcheeseUnits });
+    else if (receipt.kind === 'powerup') state = applyConfirmedPowerup(state, { ...confirmed, cheeseUnits: receipt.cheeseUnits });
     else state = applyConfirmedVoteClaim(state, confirmed);
     saveState(deps.statePath, state);
     deps.log(`  Confirmed and final: ${describe(receipt)}. Transaction ${pending.txId}`);
@@ -173,6 +179,24 @@ export async function runCycle(deps: TraderDeps, memory: Memory): Promise<string
     return true;
   };
   if (blocked()) return events;
+
+  // CPU, only when something is about to be signed.
+  const topUp = report.powerup!;
+  if (topUp.action === 'powerup' && plansTransaction(report, report.asOfMs >= memory.saleRetryAtMs)) {
+    const available = `${amount(report.snapshot.cpuAvailableUs, 0, 'µs')} of CPU available`;
+    if (report.asOfMs < memory.powerupRetryAtMs) {
+      deps.log(`CPU is low (${available}), but the last top-up did not go through. Trying again after ${utc(memory.powerupRetryAtMs)}.`);
+    } else {
+      deps.log(`CPU is low (${available}). Renting more through CHEESEUp with ${cheese(topUp.cheeseUnits)} before trading.`);
+      const outcome = await execute('powerup', powerupActions(deps.account, deps.permission, topUp.cheeseUnits));
+      report = await look();
+      if (outcome !== 'executed') {
+        memory.powerupRetryAtMs = report.asOfMs + POWERUP_COOLDOWN_MS;
+        deps.log(`Carrying on without the top-up. If trades are refused for CPU, power up ${deps.account} by hand.`);
+      }
+      if (blocked()) return events;
+    }
+  }
 
   // 2. Sales, oldest lot first.
   for (let sales = 0; sales < MAX_SALES_PER_CYCLE; sales += 1) {

@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readSnapshot, type ChainSnapshot } from './chain';
 import { fakeChain, fakePost, HEAD_MS, type FakeChain } from './fixtures';
-import { formatReport, inspect } from './inspect';
+import { formatReport, inspect, plansTransaction } from './inspect';
 import { BUY_INTERVAL_MS, BUY_RETRY_MS, distributableProfitUnits } from './policy';
 import {
-  applyConfirmedBuy, applyConfirmedDistribution, applyConfirmedSale, applyDeferredBuy, beginPending,
+  applyConfirmedBuy, applyConfirmedDistribution, applyConfirmedPowerup, applyConfirmedSale, applyDeferredBuy, beginPending,
   createInitialState, serializeState, type TraderState,
 } from './state';
 
@@ -189,6 +189,31 @@ describe('stops and the report', () => {
   test('a ledger for another account is refused', async () => {
     const snapshot = await snapshotOf();
     expect(() => inspect({ state: createInitialState('other.chz'), ledgerSource: 'file', snapshot })).toThrow('belongs to other.chz');
+  });
+
+  test('low CPU plans a CHEESEUp top-up only when a transaction is planned', async () => {
+    const due = await run(createInitialState(ACCOUNT), { cpuAvailableUs: 800 });
+    expect(due.powerup).toEqual({ action: 'powerup', cheeseUnits: 100n });
+    expect(plansTransaction(due)).toBe(true);
+    expect(formatReport(due)).toContain('0. TOP UP CPU first — send 0.0100 CHEESE to CHEESEUp (cheesepowerz) for trader.chz');
+
+    // Bought an hour ago: nothing to sign, so low CPU costs nothing.
+    const idle = await run(buy(createInitialState(ACCOUNT), 1, HEAD_MS - HOUR, 1_000_000n, 340_000n), { cpuAvailableUs: 800 });
+    expect(idle.powerup).toEqual({ action: 'powerup', cheeseUnits: 100n });
+    expect(plansTransaction(idle)).toBe(false);
+    expect(formatReport(idle)).not.toContain('TOP UP CPU');
+
+    const healthy = await run(createInitialState(ACCOUNT));
+    expect(healthy.powerup).toEqual({ action: 'none', reason: 'cpu-ok' });
+    expect(formatReport(healthy)).toContain('545,000 µs');
+    expect(formatReport(healthy)).not.toContain('TOP UP CPU');
+  });
+
+  test('a top-up confirmed under 6 hours ago is not repeated', async () => {
+    const state = applyConfirmedPowerup(createInitialState(ACCOUNT), { txId: tx(9), blockTimeMs: HEAD_MS - 5 * HOUR, irreversible: true, cheeseUnits: 100n });
+    const report = await run(state, { cpuAvailableUs: 800 });
+    expect(report.powerup).toEqual({ action: 'none', reason: 'cooldown', nextAllowedAtMs: HEAD_MS + HOUR });
+    expect(formatReport(report)).toContain('CPU IS LOW, but the last top-up was under 6 hours ago');
   });
 
   test('inspecting never changes the ledger and the report states nothing is sent', async () => {

@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import buyHistory from './fixtures/buy-history.json';
 import claimHistory from './fixtures/claim-history.json';
+import powerupHistory from './fixtures/powerup-history.json';
 import saleHistory from './fixtures/sale-history.json';
 import {
   blockContains, buyActions, checkPermission, claimActions, distributionActions, parseHistoryTransaction,
-  receiptFromTrace, sellActions, type TraceAction,
+  powerupActions, receiptFromTrace, sellActions, type TraceAction,
 } from './actions';
 import { splitExcessProfit } from './policy';
 
@@ -99,6 +100,7 @@ describe('permission check', () => {
 const SALE_ID = '243095b3cd25aad287156b54bae6e6ed350a4c310eba394ba2a9c10ec1ec6727';
 const BUY_ID = 'b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9';
 const CLAIM_ID = 'ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121';
+const POWERUP_ID = '4a7ae4a22cf3932dca8bb9cc096799de5f091b1fb52b90bfed5f008a0ad90acd';
 
 function trace(history: unknown, id: string): TraceAction[] {
   const parsed = parseHistoryTransaction(history, id);
@@ -121,6 +123,36 @@ describe('reading real ram.chz transactions back', () => {
   test('real vote claim by another caller is not mistaken for ours', () => {
     expect(() => receiptFromTrace('claim-votes', trace(claimHistory, CLAIM_ID), 'rambo.chz')).toThrow('not authorised by rambo.chz');
     expect(receiptFromTrace('claim-votes', trace(claimHistory, CLAIM_ID), 'cheesepromoz')).toEqual({ kind: 'claim-votes' });
+  });
+
+  test('a CPU top-up is a CHEESE payment to CHEESEUp with the account itself as the memo', () => {
+    expect(powerupActions(ACCOUNT, PERM, 100n)).toEqual([{
+      account: 'cheeseburger', name: 'transfer', authorization: [{ actor: ACCOUNT, permission: PERM }],
+      data: { from: ACCOUNT, to: 'cheesepowerz', quantity: '0.0100 CHEESE', memo: ACCOUNT },
+    }]);
+    expect(() => powerupActions(ACCOUNT, 'active', 100n)).toThrow('owner or active');
+    expect(() => powerupActions(ACCOUNT, PERM, 0n)).toThrow('positive');
+  });
+
+  test('real CHEESEUp top-up: the CHEESE paid, confirmed by its record and the system powerup', () => {
+    expect(receiptFromTrace('powerup', trace(powerupHistory, POWERUP_ID), 'stinkywinky1')).toEqual({ kind: 'powerup', cheeseUnits: 100n });
+    expect(() => receiptFromTrace('powerup', trace(powerupHistory, POWERUP_ID), 'rambo.chz')).toThrow('not authorised by rambo.chz');
+    expect(() => receiptFromTrace('buy', trace(powerupHistory, POWERUP_ID), 'stinkywinky1')).toThrow('not a CHEESE payment to ram.chz');
+    expect(() => receiptFromTrace('powerup', trace(buyHistory, BUY_ID), 'm23qs.wam')).toThrow('not a CHEESEUp payment');
+  });
+
+  test('a top-up that powered up someone else, or whose record disagrees, is refused', () => {
+    const change = (name: string, edit: (data: Record<string, unknown>) => void) => {
+      const changed = structuredClone(powerupHistory) as typeof powerupHistory;
+      edit(changed.actions.find((entry) => entry.act.name === name)!.act.data as Record<string, unknown>);
+      return trace(changed, POWERUP_ID);
+    };
+    expect(() => receiptFromTrace('powerup', change('powerup', (data) => { data.receiver = 'someoneelse'; }), 'stinkywinky1')).toThrow('system powerup');
+    expect(() => receiptFromTrace('powerup', change('logpowerup', (data) => { data.cheese_sent = '0.0200 CHEESE'; }), 'stinkywinky1')).toThrow('disagrees');
+    expect(() => receiptFromTrace('powerup', change('logpowerup', (data) => { data.recipient = 'someoneelse'; }), 'stinkywinky1')).toThrow('disagrees');
+    const noRecord = structuredClone(powerupHistory) as typeof powerupHistory;
+    noRecord.actions = noRecord.actions.filter((entry) => entry.act.name !== 'logpowerup');
+    expect(() => receiptFromTrace('powerup', trace(noRecord, POWERUP_ID), 'stinkywinky1')).toThrow('CHEESEUp record');
   });
 
   test('a receipt of the wrong kind or account is refused', () => {

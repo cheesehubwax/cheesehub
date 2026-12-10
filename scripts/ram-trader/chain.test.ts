@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  ChainError, parseAlcorRate, parseBalance, parseContractConfig, parseRamMarket, rateDeviationBps,
+  ChainError, parseAccountResources, parseAlcorRate, parseBalance, parseContractConfig, parseRamMarket, rateDeviationBps,
   readSnapshot, toPolicyConfig, voteClaimCooldownMs,
 } from './chain';
 import { CONFIG_ROW, fakeChain, fakePost, HEAD_MS, POOL_ROW, RAMMARKET_ROW } from './fixtures';
@@ -135,6 +135,16 @@ describe('one snapshot from one node', () => {
     await expect(readSnapshot(fakePost(fakeChain()).post, 'trader.chz', () => HEAD_MS + 121_000)).rejects.toThrow('behind the chain');
     const moved = fakeChain({ headTimes: ['2026-12-10T06:00:08.500', '2026-12-10T06:00:39.000'] });
     await expect(readSnapshot(fakePost(moved).post, 'trader.chz', now)).rejects.toThrow('moved too far');
+  });
+
+  test('available CPU is read from the account, and an account without it stops the snapshot', async () => {
+    const snapshot = await readSnapshot(fakePost(fakeChain({ cpuAvailableUs: 1_234 })).post, 'trader.chz', now);
+    expect(snapshot.cpuAvailableUs).toBe(1_234n);
+    const account = { account_name: 'trader.chz', ram_quota: 10, ram_usage: 4 };
+    expect(parseAccountResources({ ...account, cpu_limit: { available: '7000000000' } }, 'trader.chz')).toEqual({ freeRamBytes: 6n, cpuAvailableUs: 7_000_000_000n });
+    expect(() => parseAccountResources(account, 'trader.chz')).toThrow('missing "cpu_limit"');
+    expect(() => parseAccountResources({ ...account, cpu_limit: { available: -1 } }, 'trader.chz')).toThrow('not a whole number');
+    expect(() => parseAccountResources({ ...account, cpu_limit: {} }, 'trader.chz')).toThrow(ChainError);
   });
 
   test('an unreadable balance stops the snapshot', async () => {

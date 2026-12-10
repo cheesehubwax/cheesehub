@@ -48,6 +48,8 @@ export interface FakeChain {
   wallet: string[];
   ramQuota: number;
   ramUsage: number;
+  /** Microseconds of CPU the account can use; plenty unless a test lowers it. */
+  cpuAvailableUs: number;
   chainId: string;
   headTimes: string[];
 }
@@ -64,6 +66,7 @@ export function fakeChain(overrides: Partial<FakeChain> = {}): FakeChain {
     wallet: ['5000.0000 CHEESE'],
     ramQuota: 7_000_000,
     ramUsage: 706_380,
+    cpuAvailableUs: 545_000,
     chainId: CHAIN_ID,
     headTimes: [HEAD_TIME, HEAD_TIME],
     ...overrides,
@@ -98,7 +101,10 @@ export function fakePost(chain: FakeChain, account = 'trader.chz'): { post: Chai
       if (request.account === account) return chain.wallet;
     }
     if (path === 'get_account' && request.account_name === account) {
-      return { account_name: account, ram_quota: chain.ramQuota, ram_usage: chain.ramUsage };
+      return {
+        account_name: account, ram_quota: chain.ramQuota, ram_usage: chain.ramUsage,
+        cpu_limit: { used: 545, available: chain.cpuAvailableUs, max: chain.cpuAvailableUs + 545 },
+      };
     }
     throw new Error(`unexpected request ${path} ${JSON.stringify(body)}`);
   };

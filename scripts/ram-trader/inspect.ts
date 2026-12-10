@@ -8,8 +8,9 @@ import {
   rateDeviationBps, toPolicyConfig, voteClaimCooldownMs, type ChainSnapshot,
 } from './chain';
 import {
-  BASE_CAPITAL_UNITS, BPS, PROFIT_TARGET_BPS, distributableProfitUnits, planBuyCycle, planSale, quoteSell, splitExcessProfit,
-  type BuyDecision, type PolicyConfig, type ProfitSplit, type SellDecision,
+  BASE_CAPITAL_UNITS, BPS, CPU_LOW_US, POWERUP_UNITS, PROFIT_TARGET_BPS,
+  distributableProfitUnits, planBuyCycle, planPowerup, planSale, quoteSell, splitExcessProfit,
+  type BuyDecision, type PolicyConfig, type PowerupDecision, type ProfitSplit, type SellDecision,
 } from './policy';
 import { isBuyCheckDue, realisedProfitUnits, validateState, type TraderState } from './state';
 
@@ -58,6 +59,20 @@ export interface DryRunReport {
   /** The split if the planned sale paid its cautious estimate. */
   distributionAfterSale: ProfitSplit | null;
   buy: BuyView | null;
+  /** Whether CPU is low enough to top up through CHEESEUp. Acted on only when `plansTransaction` is true. */
+  powerup: PowerupDecision | null;
+}
+
+/**
+ * Whether this report plans anything that has to be signed. `salesAllowed` is
+ * false while the live trader is pausing sales after one that failed.
+ */
+export function plansTransaction(report: DryRunReport, salesAllowed = true): boolean {
+  if (report.blocker !== null) return false;
+  if (salesAllowed && report.sale?.action === 'sell') return true;
+  if (report.distributionNow !== null && report.distributionNow.excessUnits > 0n) return true;
+  const decision = report.buy?.decision;
+  return decision?.action === 'buy' || decision?.action === 'claim-votes';
 }
 
 export interface DryRunInput {
@@ -123,8 +138,15 @@ export function inspect(input: DryRunInput): DryRunReport {
   let distributionNow: ProfitSplit | null = null;
   let distributionAfterSale: ProfitSplit | null = null;
   let buy: BuyView | null = null;
+  let powerup: PowerupDecision | null = null;
 
   if (blocker === null) {
+    powerup = planPowerup({
+      nowMs,
+      cpuAvailableUs: snapshot.cpuAvailableUs,
+      lastPowerupAtMs: state.lastPowerupAtMs,
+      walletCheeseUnits: snapshot.walletCheeseUnits,
+    });
     sale = planSale({
       tranches: state.tranches,
       contractCheesePoolUnits: snapshot.cheesePoolUnits,
@@ -201,6 +223,7 @@ export function inspect(input: DryRunInput): DryRunReport {
     distributionNow,
     distributionAfterSale,
     buy,
+    powerup,
   };
 }
 
@@ -224,6 +247,7 @@ export function amount(units: bigint, precision: number, symbol: string): string
 const cheese = (units: bigint): string => amount(units, 4, 'CHEESE');
 const wax = (units: bigint): string => amount(units, 8, 'WAX');
 const bytes = (value: bigint): string => `${grouped(value.toString())} bytes`;
+const cpu = (microseconds: bigint): string => `${grouped(microseconds.toString())} µs`;
 const percent = (bpsValue: bigint): string => `${(Number(bpsValue) / 100).toFixed(2)}%`;
 
 function utc(ms: number): string {
@@ -303,6 +327,7 @@ export function formatReport(report: DryRunReport, maxLots = 10): string {
   add('ON CHAIN NOW');
   row('Wallet', cheese(chain.walletCheeseUnits));
   row('Transferable RAM', bytes(chain.accountFreeRamBytes));
+  row('CPU available', `${cpu(chain.cpuAvailableUs)} (tops up through CHEESEUp below ${cpu(CPU_LOW_US)}, only before a transaction)`);
   row('ram.chz liquid WAX', `${wax(chain.liquidWaxE8)} (contract floor ${wax(chain.contract.minLiquidReserveWaxE8)})`);
   row('ram.chz CHEESE pool', `${cheese(chain.cheesePoolUnits)} (trader keeps ${cheese(report.policy.contractCheeseFloorUnits)} in it)`);
   row('CHEESE rate', `${wax(chain.rate.waxPerCheeseE8)} per CHEESE (Alcor pool ${chain.rate.poolId})`);
@@ -338,6 +363,16 @@ export function formatReport(report: DryRunReport, maxLots = 10): string {
     add(`  STOP — ${report.blocker.message}`);
   } else {
     const sale = report.sale!;
+    const topUp = report.powerup!;
+    if (plansTransaction(report)) {
+      if (topUp.action === 'powerup') {
+        add(`  0. TOP UP CPU first — send ${cheese(POWERUP_UNITS)} to CHEESEUp (cheesepowerz) for ${report.account}`);
+      } else if (topUp.reason === 'cooldown') {
+        add(`  0. CPU IS LOW, but the last top-up was under 6 hours ago; the next is allowed ${when(topUp.nextAllowedAtMs, now)}`);
+      } else if (topUp.reason === 'balance') {
+        add('  0. CPU IS LOW, but the wallet cannot pay for a top-up');
+      }
+    }
     if (sale.action === 'sell') {
       add(`  1. SELL ${bytes(sale.bytes)} from the oldest lot`);
       add(`     pays about ${cheese(sale.payoutUnits)} (at most ${cheese(sale.maxPayoutUnits)}) against a cost of ${cheese(sale.costBasisUnits)}`);
