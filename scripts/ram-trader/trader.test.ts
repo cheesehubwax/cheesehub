@@ -1,0 +1,270 @@
+import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PermissionError, type ActionJson, type TraceAction } from './actions';
+import { readSnapshot } from './chain';
+import type { Resolution } from './confirm';
+import { fakeChain, fakePost, HEAD_MS, VOTER_ROW, type FakeChain } from './fixtures';
+import { formatCheese, parseAssetUnits } from './policy';
+import type { BroadcastResult } from './rpc';
+import type { SignedTx } from './signer';
+import { applyConfirmedBuy, beginPending, parseState, type PendingAction } from './state';
+import { initState, loadState, saveState } from './stateStore';
+import { newMemory, RetryLater, runCycle, StopError, type TraderDeps } from './trader';
+
+const ACCOUNT = 'rambo.chz';
+const PERM = 'ramtrader';
+const KEY = 'EOS872iHdHbpbRxyvujDGsckuvokP484NE4hDWgqgreTdrf2mvZxN';
+const DAY = 24 * 60 * 60 * 1000;
+
+const LINKS = [
+  { account: 'cheeseburger', action: 'transfer' },
+  { account: 'eosio', action: 'ramtransfer' },
+  { account: 'ram.chz', action: 'claimvotes' },
+];
+
+function accountRow(links = LINKS) {
+  const auth = (key: string) => ({ threshold: 1, keys: [{ key, weight: 1 }], accounts: [], waits: [] });
+  return {
+    account_name: ACCOUNT,
+    permissions: [
+      { perm_name: 'active', parent: 'owner', required_auth: auth('EOS4xuw5Hy7KXN5nB53NWgmwSQV9RyQXCM8dHfehdASjgkVPZnej9'), linked_actions: [] },
+      { perm_name: 'owner', parent: '', required_auth: auth('EOS88hdSLg6nRgMp3HcUTsGHwWq1vXkxUjU1MexPNyWwgpZwgUGei'), linked_actions: [] },
+      { perm_name: PERM, parent: 'active', required_auth: auth(KEY), linked_actions: links },
+    ],
+  };
+}
+
+const units = (asset: string): bigint => parseAssetUnits(asset, 'CHEESE', 4);
+const root = (account: string, name: string, data: Record<string, unknown>): TraceAction => ({ account, name, actors: [ACCOUNT], data, ordinal: 1, creatorOrdinal: 0 });
+
+type Fate = 'execute' | 'reject' | 'unclear-then-execute' | 'never-settles' | 'bad-trace';
+
+/**
+ * A small simulated WAX world: the chain answers come from the fixtures, and
+ * every executed transaction changes balances the way ram.chz would.
+ */
+function world(options: { chain?: Partial<FakeChain>; fates?: Fate[]; links?: typeof LINKS } = {}) {
+  const chain = fakeChain({ ramQuota: 4_399, ramUsage: 4_376, ...options.chain });
+  const { post } = fakePost(chain, ACCOUNT);
+  const fates = [...(options.fates ?? [])];
+  const sent: { kind: string; actions: ActionJson[]; ledgerPendingAtSend: string | null }[] = [];
+  const txs = new Map<string, { actions: ActionJson[]; fate: Fate; trace: TraceAction[] | null }>();
+  const dir = mkdtempSync(join(tmpdir(), 'ram-trader-live-'));
+  const statePath = join(dir, 'state.json');
+  let counter = 0;
+  const logs: string[] = [];
+
+  const apply = (actions: ActionJson[]): TraceAction[] => {
+    const first = actions[0]!;
+    if (first.name === 'transfer' && first.data.to === 'ram.chz') {
+      const paid = units(first.data.quantity!);
+      const bytes = 340_000n * paid / 1_000_000n;
+      chain.wallet = [formatCheese(units(chain.wallet[0]!) - paid)];
+      chain.ramQuota += Number(bytes);
+      return [root('cheeseburger', 'transfer', first.data), {
+        account: 'eosio', name: 'logbuyram', actors: ['eosio'], ordinal: 13, creatorOrdinal: 4,
+        data: { payer: 'ram.chz', receiver: ACCOUNT, quantity: '145.00000000 WAX', bytes: bytes.toString() },
+      }];
+    }
+    if (first.name === 'ramtransfer') {
+      const bytes = BigInt(first.data.bytes!);
+      const payout = 1_469_075n * bytes / 500_000n;
+      chain.ramQuota -= Number(bytes);
+      chain.wallet = [formatCheese(units(chain.wallet[0]!) + payout)];
+      return [root('eosio', 'ramtransfer', first.data), {
+        account: 'cheeseburger', name: 'transfer', actors: ['ram.chz'], ordinal: 7, creatorOrdinal: 5,
+        data: { from: 'ram.chz', to: ACCOUNT, quantity: formatCheese(payout), memo: `CHEESERam: ${bytes} bytes sold` },
+      }, {
+        account: 'ram.chz', name: 'logsell', actors: ['ram.chz'], ordinal: 8, creatorOrdinal: 5,
+        data: { seller: ACCOUNT, bytes_sold: bytes.toString(), cheese_paid: formatCheese(payout) },
+      }];
+    }
+    if (first.name === 'claimvotes') {
+      chain.voter = { ...chain.voter, last_claim_time: new Date(HEAD_MS).toISOString().slice(0, 19) };
+      chain.liquidWax = ['880.00000000 WAX'];
+      return [root('ram.chz', 'claimvotes', first.data)];
+    }
+    let spent = 0n;
+    const trace = actions.map((action, index) => {
+      spent += units(action.data.quantity!);
+      return { ...root('cheeseburger', 'transfer', action.data), ordinal: index + 1 };
+    });
+    chain.wallet = [formatCheese(units(chain.wallet[0]!) - spent)];
+    return trace;
+  };
+
+  const deps: TraderDeps = {
+    account: ACCOUNT,
+    permission: PERM,
+    statePath,
+    keyForms: [KEY],
+    readSnapshot: () => readSnapshot(post, ACCOUNT, () => HEAD_MS),
+    readAccount: async () => accountRow(options.links),
+    sign: async (actions) => {
+      counter += 1;
+      const txId = createHash('sha256').update(`tx${counter}`).digest('hex');
+      txs.set(txId, { actions, fate: fates.shift() ?? 'execute', trace: null });
+      return { txId, createdAtMs: HEAD_MS, expiresAtMs: HEAD_MS + 60_000, body: '{}' } satisfies SignedTx;
+    },
+    broadcast: async (tx): Promise<BroadcastResult> => {
+      const entry = txs.get(tx.txId)!;
+      sent.push({ kind: `${entry.actions[0]!.account}::${entry.actions[0]!.name}`, actions: entry.actions, ledgerPendingAtSend: parseState(readFileSync(statePath, 'utf8')).pending?.txId ?? null });
+      if (entry.fate === 'reject') return { status: 'rejected', message: 'assertion failure' };
+      if (entry.fate !== 'never-settles') entry.trace = apply(entry.actions);
+      return entry.fate === 'unclear-then-execute' ? { status: 'unknown', message: 'timeout' } : { status: 'accepted' };
+    },
+    resolve: async (pending: PendingAction): Promise<Resolution> => {
+      const entry = txs.get(pending.txId);
+      if (!entry || entry.fate === 'never-settles') return { outcome: 'unknown', reason: 'not proven' };
+      if (entry.fate === 'reject') return { outcome: 'absent', lastIrreversibleBlockTimeMs: pending.expiresAtMs + 1 };
+      const trace = entry.fate === 'bad-trace' ? entry.trace!.slice(0, 1) : entry.trace!;
+      return { outcome: 'executed', blockNum: 1, blockTimeMs: HEAD_MS, actions: trace };
+    },
+    log: (message) => logs.push(message),
+  };
+  return { chain, deps, sent, statePath, logs, txs };
+}
+
+describe('live cycle', () => {
+  test('first run: buys 100 CHEESE of RAM, saving the transaction ID before sending it', async () => {
+    const w = world();
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(w.sent).toHaveLength(1);
+    expect(w.sent[0]!.actions[0]!.data).toEqual({ from: ACCOUNT, to: 'ram.chz', quantity: '100.0000 CHEESE', memo: '' });
+    expect(w.sent[0]!.ledgerPendingAtSend).toMatch(/^[0-9a-f]{64}$/);
+    const state = loadState(w.statePath, ACCOUNT);
+    expect(state.pending).toBeNull();
+    expect(state.tranches).toHaveLength(1);
+    expect(state.tranches[0]).toMatchObject({ bytes: 340_000n, costBasisUnits: 1_000_000n, boughtAtMs: HEAD_MS });
+    expect(state.nextBuyCheckAtMs).toBe(HEAD_MS + 3 * DAY);
+  });
+
+  test('a second cycle straight after holds the RAM and does not buy again', async () => {
+    const w = world();
+    initState(w.statePath, ACCOUNT);
+    await runCycle(w.deps, newMemory());
+    expect(await runCycle(w.deps, newMemory())).toEqual([]);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  test('a due vote claim goes first, then the buy is planned from fresh figures', async () => {
+    const w = world({ chain: { voter: { ...VOTER_ROW, last_claim_time: '2026-12-08T00:00:00.000' }, stats: { total_purchases: 72, last_claim_attempt: 0, claim_pending: 0 } } });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['claim-votes:executed', 'buy:executed']);
+    expect(w.sent.map((item) => item.kind)).toEqual(['ram.chz::claimvotes', 'cheeseburger::transfer']);
+    expect(w.sent[0]!.actions[0]!.data).toEqual({ caller: ACCOUNT });
+  });
+
+  test('a refused buy is put off 24 hours and records nothing', async () => {
+    const w = world({ fates: ['reject'] });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:absent', 'buy:deferred']);
+    const state = loadState(w.statePath, ACCOUNT);
+    expect(state.tranches).toEqual([]);
+    expect(state.lastSuccessfulBuyAtMs).toBeNull();
+    expect(state.nextBuyCheckAtMs).toBe(HEAD_MS + DAY);
+  });
+
+  test('an unclear answer from the node is never resent; the chain decides', async () => {
+    const w = world({ fates: ['unclear-then-execute'] });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  test('an unsettled transaction blocks everything, even after a restart', async () => {
+    const w = world({ fates: ['never-settles'] });
+    initState(w.statePath, ACCOUNT);
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(RetryLater);
+    expect(loadState(w.statePath, ACCOUNT).pending?.kind).toBe('buy');
+    // A restart: same ledger, nothing new may be signed.
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(RetryLater);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  test('a pending marker from a crash is settled before anything else', async () => {
+    const w = world();
+    let state = initState(w.statePath, ACCOUNT);
+    const signed = await w.deps.sign([{ account: 'cheeseburger', name: 'transfer', authorization: [{ actor: ACCOUNT, permission: PERM }], data: { from: ACCOUNT, to: 'ram.chz', quantity: '100.0000 CHEESE', memo: '' } }]);
+    state = beginPending(state, { kind: 'buy', txId: signed.txId, createdAtMs: signed.createdAtMs, expiresAtMs: signed.expiresAtMs });
+    saveState(w.statePath, state);
+    await w.deps.broadcast(signed); // it went out just before the crash
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(w.sent).toHaveLength(1);
+    expect(loadState(w.statePath, ACCOUNT).tranches).toHaveLength(1);
+  });
+
+  test('an executed transaction that cannot be read safely stops the trader and keeps the marker', async () => {
+    const w = world({ fates: ['bad-trace'] });
+    initState(w.statePath, ACCOUNT);
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(StopError);
+    expect(loadState(w.statePath, ACCOUNT).pending).not.toBeNull();
+  });
+
+  test('a key with extra powers stops the trader before anything is signed', async () => {
+    const w = world({ links: [...LINKS, { account: 'eosio.token', action: 'transfer' }] });
+    initState(w.statePath, ACCOUNT);
+    await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(PermissionError);
+    expect(w.sent).toEqual([]);
+  });
+
+  test('profitable RAM is sold, the profit split 50/50, then the due buy made', async () => {
+    const w = world({ chain: { wallet: ['4950.0000 CHEESE'], ramQuota: 4_399 + 340_000 } });
+    let state = initState(w.statePath, ACCOUNT);
+    const old = createHash('sha256').update('old buy').digest('hex');
+    state = beginPending(state, { kind: 'buy', txId: old, createdAtMs: HEAD_MS - 10 * DAY, expiresAtMs: HEAD_MS - 10 * DAY + 60_000 });
+    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - 10 * DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    saveState(w.statePath, state);
+
+    expect(await runCycle(w.deps, newMemory())).toEqual(['sell:executed', 'distribute:executed', 'buy:executed']);
+    const sale = w.sent[0]!;
+    expect(sale.actions[0]!.data).toEqual({ from: ACCOUNT, to: 'ram.chz', bytes: '340000', memo: 'CHEESERam sell' });
+    const after = loadState(w.statePath, ACCOUNT);
+    const profit = after.totals.soldUnits - after.totals.soldCostBasisUnits;
+    expect(profit).toBeGreaterThan(0n);
+    // Wallet was 4,950 + payout, so only the part above 5,000 is split, never more than the profit.
+    const excess = 49_500_000n + after.totals.soldUnits - 50_000_000n;
+    const split = excess < profit ? excess : profit;
+    expect(after.totals.nulledUnits + after.totals.xcheeseUnits).toBe(split);
+    expect(after.totals.nulledUnits - after.totals.xcheeseUnits).toBeLessThanOrEqual(1n);
+    expect(w.sent[1]!.actions.map((action) => action.data.to)).toEqual(['eosio.null', 'xcheeseliqst']);
+    expect(after.tranches).toHaveLength(1);
+    expect(after.tranches[0]!.boughtAtMs).toBe(HEAD_MS);
+  });
+
+  test('a top-up above 5,000 CHEESE is never split away', async () => {
+    const w = world({ chain: { wallet: ['7000.0000 CHEESE'] } });
+    initState(w.statePath, ACCOUNT);
+    expect(await runCycle(w.deps, newMemory())).toEqual(['buy:executed']);
+    expect(w.sent.every((item) => item.actions.every((action) => action.data.to === 'ram.chz'))).toBe(true);
+  });
+
+  test('a failed sale pauses sales for six hours in this run', async () => {
+    const w = world({ chain: { ramQuota: 4_399 + 340_000 }, fates: ['reject'] });
+    let state = initState(w.statePath, ACCOUNT);
+    const old = createHash('sha256').update('old buy').digest('hex');
+    state = beginPending(state, { kind: 'buy', txId: old, createdAtMs: HEAD_MS - DAY, expiresAtMs: HEAD_MS - DAY + 60_000 });
+    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    saveState(w.statePath, state);
+    const memory = newMemory();
+    expect(await runCycle(w.deps, memory)).toEqual(['sell:absent']);
+    expect(memory.saleRetryAtMs).toBe(HEAD_MS + 6 * 60 * 60 * 1000);
+    expect(await runCycle(w.deps, memory)).toEqual([]);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  test('RAM the ledger records but the account no longer holds stops the trader', async () => {
+    const w = world({ chain: { ramQuota: 4_399 } });
+    let state = initState(w.statePath, ACCOUNT);
+    const old = createHash('sha256').update('old buy').digest('hex');
+    state = beginPending(state, { kind: 'buy', txId: old, createdAtMs: HEAD_MS - DAY, expiresAtMs: HEAD_MS - DAY + 60_000 });
+    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    saveState(w.statePath, state);
+    await expect(runCycle(w.deps, newMemory())).rejects.toThrow('can only transfer');
+    expect(w.sent).toEqual([]);
+  });
+});

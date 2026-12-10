@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "dry-run": "bun run run.ts --dry-run",
+    "init": "bun run run.ts --init",
+    "live": "bun run run.ts --live",
     "test": "bun test",
     "typecheck": "bunx tsc --noEmit"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@wharfkit/antelope": "1.1.1"
   }
 }

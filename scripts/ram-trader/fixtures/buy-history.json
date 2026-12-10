@@ -1,0 +1,373 @@
+{
+ "executed": true,
+ "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+ "lib": 470800459,
+ "actions": [
+  {
+   "action_ordinal": 1,
+   "creator_action_ordinal": 0,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "cheeseburger",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "m23qs.wam",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "m23qs.wam",
+     "to": "ram.chz",
+     "amount": 100,
+     "symbol": "CHEESE",
+     "memo": "",
+     "quantity": "100.0000 CHEESE"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheeseburger"
+    },
+    {
+     "receiver": "m23qs.wam"
+    },
+    {
+     "receiver": "ram.chz"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 4,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio",
+    "name": "buyram",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "payer": "ram.chz",
+     "receiver": "m23qs.wam",
+     "quant": 145.96874932
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 8,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio",
+    "name": "buyram",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "payer": "ram.chz",
+     "receiver": "m23qs.wam",
+     "quant": 145.96874932
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "m23qs.wam"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 10,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     },
+     {
+      "actor": "eosio.ram",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "ram.chz",
+     "to": "eosio.ram",
+     "amount": 145.23890557,
+     "symbol": "WAX",
+     "memo": "buy ram",
+     "quantity": "145.23890557 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "eosio.ram"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 11,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "ram.chz",
+     "to": "eosio.ramfee",
+     "amount": 0.72984375,
+     "symbol": "WAX",
+     "memo": "ram fee",
+     "quantity": "0.72984375 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "eosio.ramfee"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 12,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio",
+    "name": "logramchange",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "owner": "m23qs.wam",
+     "bytes": "342321",
+     "ram_bytes": "6379301"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    },
+    {
+     "receiver": "m23qs.wam"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 13,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio",
+    "name": "logbuyram",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "payer": "ram.chz",
+     "receiver": "m23qs.wam",
+     "quantity": "145.96874932 WAX",
+     "bytes": "342321",
+     "ram_bytes": "6379301",
+     "fee": "0.72984375 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    },
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "m23qs.wam"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 14,
+   "creator_action_ordinal": 4,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "eosio",
+    "name": "logsystemfee",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "protocol": "eosio.ram",
+     "fee": "0.72984375 WAX",
+     "memo": "buy ram"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 5,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "cheeseburger",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "ram.chz",
+     "to": "xcheeseliqst",
+     "amount": 20,
+     "symbol": "CHEESE",
+     "memo": "CHEESERam liquidity allocation",
+     "quantity": "20.0000 CHEESE"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheeseburger"
+    },
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "xcheeseliqst"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 6,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "cheeseburger",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "ram.chz",
+     "to": "eosio.null",
+     "amount": 80,
+     "symbol": "CHEESE",
+     "memo": "CHEESERam burn: RAM for m23qs.wam",
+     "quantity": "80.0000 CHEESE"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "cheeseburger"
+    },
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "eosio.null"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 7,
+   "creator_action_ordinal": 3,
+   "@timestamp": "2026-12-09T10:41:23.500",
+   "block_num": 470650101,
+   "trx_id": "b9c3954f000976b72429960b2953cb7d66b92c829add2b630c22b26a987b97d9",
+   "act": {
+    "account": "ram.chz",
+    "name": "logbuy",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "sender": "m23qs.wam",
+     "recipient": "m23qs.wam",
+     "cheese_sent": "100.0000 CHEESE",
+     "wax_spent": "145.96874932 WAX",
+     "bytes_bought": "341466"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "ram.chz"
+    },
+    {
+     "receiver": "m23qs.wam"
+    }
+   ]
+  }
+ ]
+}

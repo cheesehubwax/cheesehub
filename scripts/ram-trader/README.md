@@ -1,6 +1,46 @@
-# RAM/CHEESE Trader — Stages 1–3
+# RAM/CHEESE Trader
 
-Tested policy, local ledger and a read-only dry run for a future **self-hosted, non-custodial** RAM/CHEESE companion. Nothing here has wallet keys, a scheduler or signing code, and it cannot place a trade. The dry run only reads public chain data.
+A **self-hosted, non-custodial** RAM/CHEESE trader you start yourself on your own computer. It buys RAM from `ram.chz` with CHEESE every 72 hours, sells RAM back when a lot clears the 1% profit hurdle, and splits trading profit above 5,000 CHEESE 50/50 between `eosio.null` and `xcheeseliqst`.
+
+It signs only with a dedicated permission (default `ramtrader`) that is linked to exactly `cheeseburger::transfer`, `eosio::ramtransfer` and `ram.chz::claimvotes`. It refuses owner/active, a key that is on any other permission, and any extra or missing link. CHEESEHub does not host, run or hold anything for it.
+
+## Running it (Stage 4)
+
+```sh
+cd scripts/ram-trader
+bun install
+bun run dry-run --account rambo.chz          # read-only: what it would do now
+bun run init --account rambo.chz             # once: creates state.local/state.json
+# put ONLY the ramtrader private key in key.local, then:
+chmod 600 key.local                          # macOS/Linux
+bun run live --account rambo.chz --once      # one cycle, then exit
+bun run live --account rambo.chz             # one cycle now, then every hour; Ctrl+C to stop
+```
+
+`key.local` and `state.local/` are git-ignored. Instead of a key file you can set `RAM_TRADER_KEY` for the session. Back up `state.local/` — it is the only record of the RAM lots and their cost.
+
+Each cycle, from fresh chain reads:
+
+1. Settles any transaction an earlier run left unresolved. Nothing else happens until it is proven executed (and recorded) or proven unable to execute.
+2. Checks the key and permission on chain.
+3. Sells profitable RAM, oldest lot first (up to 3 sales a cycle, each from a fresh read). A sale that does not go through pauses sales for 6 hours in that run.
+4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split.
+5. When a buy is due: claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier. A buy that cannot happen is retried in 24 hours.
+
+How a transaction is sent:
+
+- Signed locally with a 60-second expiry, after checking the live contract's action layout matches what the trader was built for.
+- Its ID is saved to the ledger **before** it is sent. It is sent once, to one node, and never resent.
+- It counts as done only when a history node supplies its actions and a chain node shows it in an irreversible block. It counts as failed only when its expiry is irreversible and every block it could have entered was read without it. Until one of those is proven, the trader keeps checking and signs nothing else — also after a restart.
+- Amounts recorded are the chain's: CHEESE paid, bytes credited by the system's RAM purchase record, CHEESE received from `ram.chz`. A transaction that executed but cannot be read safely stops the trader for a person to check.
+
+It stops (exit code 1) on: a wrong or shared key, wrong links, a damaged or missing ledger, a second copy running, RAM in the ledger that the account no longer holds, or an executed transaction it cannot read. Short chain outages only delay the next check.
+
+### First live check (still to do)
+
+Run `bun run live --account rambo.chz --once` and check the buy transaction it prints on the explorer: 100 CHEESE from `rambo.chz` to `ram.chz`, RAM credited to `rambo.chz`, and the same bytes in the ledger (`bun run dry-run --account rambo.chz`).
+
+Tested policy, local ledger and read-only dry run (Stages 1–3) are described below.
 
 ## Implemented rules
 
@@ -63,8 +103,8 @@ bun test
 bun run typecheck
 ```
 
-## Later stage
+## Limits of the key restriction
 
-**Stage 4:** manually started runner using a dedicated action-linked permission, never owner/active keys. No automatic retries after an ambiguous broadcast.
+Action links limit *which* actions the key can sign, not their amounts or recipients: a stolen `ramtrader` key could still transfer the account's CHEESE anywhere or send its RAM to `ram.chz`. Keep only the working balance on the trading account, and the key file on a machine only you use. To revoke: `unlinkauth` the three links and `deleteauth` `ramtrader` from Waxblock with the active key.
 
 This software is not hosted or operated by CHEESEHub. Automated trading can lose funds through price movement, contract faults, stale quotes or operational errors; start with dry runs and small dedicated balances.

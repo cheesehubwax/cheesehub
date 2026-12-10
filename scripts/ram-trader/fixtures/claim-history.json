@@ -1,0 +1,257 @@
+{
+ "executed": true,
+ "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+ "lib": 470800459,
+ "actions": [
+  {
+   "action_ordinal": 1,
+   "creator_action_ordinal": 0,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "ram.chz",
+    "name": "claimvotes",
+    "authorization": [
+     {
+      "actor": "cheesepromoz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "caller": "cheesepromoz"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "ram.chz"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 2,
+   "creator_action_ordinal": 1,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio",
+    "name": "claimgbmvote",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "owner": "ram.chz"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 3,
+   "creator_action_ordinal": 2,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio.token",
+    "name": "issue",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "to": "eosio",
+     "quantity": "57.07344874 WAX",
+     "memo": "issue tokens for producer pay and savings"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 4,
+   "creator_action_ordinal": 2,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "eosio",
+     "to": "eosio.saving",
+     "amount": 33.29094266,
+     "symbol": "WAX",
+     "memo": "unallocated inflation",
+     "quantity": "33.29094266 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "eosio"
+    },
+    {
+     "receiver": "eosio.saving"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 5,
+   "creator_action_ordinal": 2,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "eosio",
+     "to": "eosio.voters",
+     "amount": 9.5141439,
+     "symbol": "WAX",
+     "memo": "fund voters bucket",
+     "quantity": "9.51414390 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "eosio"
+    },
+    {
+     "receiver": "eosio.voters"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 6,
+   "creator_action_ordinal": 2,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "eosio",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "eosio",
+     "to": "eosio.bpay",
+     "amount": 14.26836218,
+     "symbol": "WAX",
+     "memo": "fund bpay bucket",
+     "quantity": "14.26836218 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "eosio"
+    },
+    {
+     "receiver": "eosio.bpay"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 7,
+   "creator_action_ordinal": 2,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "eosio.token",
+    "name": "transfer",
+    "authorization": [
+     {
+      "actor": "eosio.voters",
+      "permission": "active"
+     },
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "from": "eosio.voters",
+     "to": "ram.chz",
+     "amount": 19.85950224,
+     "symbol": "WAX",
+     "memo": "voter pay",
+     "quantity": "19.85950224 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "eosio.token"
+    },
+    {
+     "receiver": "eosio.voters"
+    },
+    {
+     "receiver": "ram.chz"
+    }
+   ]
+  },
+  {
+   "action_ordinal": 16,
+   "creator_action_ordinal": 15,
+   "@timestamp": "2026-12-09T10:10:07.000",
+   "block_num": 470646348,
+   "trx_id": "ff64b6f5549965f933cdcfde4ba4f9488bb6c573f403e4a1f063940978e0d121",
+   "act": {
+    "account": "ram.chz",
+    "name": "logclaim",
+    "authorization": [
+     {
+      "actor": "ram.chz",
+      "permission": "active"
+     }
+    ],
+    "data": {
+     "wax_claimed": "19.85950224 WAX"
+    }
+   },
+   "receipts": [
+    {
+     "receiver": "ram.chz"
+    }
+   ]
+  }
+ ]
+}
