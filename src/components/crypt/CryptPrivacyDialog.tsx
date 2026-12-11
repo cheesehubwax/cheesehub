@@ -11,6 +11,8 @@ import {
 } from '@/lib/cryptNetworkPrivacy';
 import { COLD_LOCK_WARNING, IDLE_OPTIONS, type IdleMinutes, type LockHardening } from '@/lib/cryptPanicLock';
 import { CryptConfirmDialog } from './CryptConfirmDialog';
+import { useHiddenCryptGuidance } from '@/hooks/useCryptGuidance';
+import { CRYPT_GUIDANCE, showAllGuidance } from '@/lib/cryptGuidance';
 import type { CryptConfirm } from './CryptConfirmDialog';
 
 const TOR_CHECK_COMMAND = 'curl.exe --socks5-hostname 127.0.0.1:9150 https://check.torproject.org/api/ip';
@@ -45,6 +47,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
   const [minDraft, setMinDraft] = useState('');
   const [maxDraft, setMaxDraft] = useState('');
   const [expanded, setExpanded] = useState<string[]>([]);
+  const hiddenGuidance = useHiddenCryptGuidance();
   const setJitter = (j: SendJitter) => { const n = saveSendJitter(j); setJitterState(n); setMinDraft(String(n.minSeconds)); setMaxDraft(String(n.maxSeconds)); };
 
   useEffect(() => {
@@ -203,6 +206,11 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               </div>
             </details>
           <p className="text-xs">Without Tor or a VPN, servers see your normal internet address. The helper protects only the connections described above; resource providers and wallet services may still see it. Sending, looking up a friend's key, timing, and the public record of who messaged whom still show your account.</p>
+          </PrivacySection>
+          <PrivacySection value="guidance" title="🔔 Warnings & tips" description={hiddenGuidance.length ? `${hiddenGuidance.length} hidden on this device.` : 'All warnings and tips are showing.'}>
+            <p>Warnings and tips you ticked "don't show again" on stay hidden on this device only. The warning before playing a video directly on Google always asks.</p>
+            {hiddenGuidance.length > 0 && <ul className="list-disc space-y-1 pl-4 text-foreground">{hiddenGuidance.map(id => <li key={id}>{CRYPT_GUIDANCE[id]}</li>)}</ul>}
+            <Button size="sm" variant="outline" disabled={!hiddenGuidance.length} onClick={showAllGuidance}>Show all warnings and tips again</Button>
           </PrivacySection>
           </Accordion>
           <div className="flex justify-end">

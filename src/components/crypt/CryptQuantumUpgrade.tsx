@@ -1,13 +1,15 @@
+import { CryptDontShowAgain } from '@/components/crypt/CryptDontShowAgain';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 /** Slim, non-blocking prompt shown to keys made before Quantum Shield. */
-export function QuantumUpgradeBanner({ onUpgrade, onLater }: { onUpgrade: () => void; onLater: () => void }) {
+export function QuantumUpgradeBanner({ onUpgrade, onLater, onNever }: { onUpgrade: () => void; onLater: () => void; onNever?: () => void }) {
   return <div role="status" className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cheese/40 bg-cheese/10 px-3 py-2 text-xs">
     <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">⚛️ Quantum Shield:</span> prepare your key for experimental direct-chat testing. Free reseal; nothing broadcast.</span>
     <Button size="sm" className="h-7 bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={onUpgrade}>Upgrade now</Button>
     <Button size="sm" variant="ghost" className="h-7" onClick={onLater}>Later</Button>
+    {onNever && <CryptDontShowAgain className="basis-full" checked={false} onChange={on => { if (on) onNever(); }} />}
   </div>;
 }
 

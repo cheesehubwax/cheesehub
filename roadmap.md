@@ -73,3 +73,5 @@ Open tasks only. Completed work lives in git history.
 
 - [ ] Quantum Shield: independently review account/key/transcript authentication, multipart retention, simultaneous-handshake ordering and downgrade policy before recommending sensitive use; requires a cryptographic protocol reviewer. Direct-chat handshakes are available for experimental opt-in testing, not audited encryption.
 - [ ] Quantum Shield: verify existing-user Anchor reseal, new-user mobile creation, updated-backup restore and a real two-device handshake/message readback. Requires the user's Anchor signatures/devices; use non-sensitive test messages.
+
+- [ ] CHEESECrypt Stage 8: view the direct-connection notice, clickable chat links and banner "don't show again" boxes inside a real unlocked chat. Link warning passes a real-browser check on /crypt and 20 tests; the unlocked chat needs the user's wallet.

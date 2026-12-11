@@ -1,5 +1,9 @@
 import { cryptStorage } from '@/lib/cryptStorage';
 import { CryptStorageNotice } from '@/components/crypt/CryptStorageNotice';
+import { CryptLinkShield } from '@/components/crypt/CryptLinkShield';
+import { CryptConnectionNotice } from '@/components/crypt/CryptConnectionNotice';
+import { useHiddenCryptGuidance } from '@/hooks/useCryptGuidance';
+import { hideGuidance } from '@/lib/cryptGuidance';
 import { explorerTx } from '@/lib/explorer';
 // CHEESECrypt — encrypted on-chain messages paid in CHEESE.
 // Intentionally not linked from the header or menus: reachable at /crypt only.
@@ -148,6 +152,7 @@ const CheeseCrypt = () => {
 
   return (
     <Layout>
+      <CryptLinkShield />
       <CryptHero />
 
       <div className="container pb-12 flex flex-col items-center max-w-5xl">
@@ -252,6 +257,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   instantRef.current = instant;
   const [instantOpen, setInstantOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const hiddenGuidance = useHiddenCryptGuidance();
   const [moveOpen, setMoveOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [privacyMode, setPrivacyModeState] = useState<PrivacyMode>(loadPrivacyMode);
@@ -2332,7 +2338,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         backupFile={lockedFile} keyLocked={keyLocked} friendRequests={friendRequestCount} joinRequestCount={joinRequests.length}
         pendingRequests={Object.keys(roomRequests).map(requestRow).filter(Boolean)}
         joinRequestsPanel={<>
-          {rot.nudge && rot.ageDays !== null && lockedFile && <CryptKeyAgeBanner ageDays={rot.ageDays} onRotate={startRotation} onSnooze={rot.snooze} />}
+          {rot.nudge && rot.ageDays !== null && lockedFile && !hiddenGuidance.includes('key-age') && <CryptKeyAgeBanner ageDays={rot.ageDays} onRotate={startRotation} onSnooze={rot.snooze} onNever={() => hideGuidance('key-age')} />}
           {joinRequestPanel(joinRequests)}
           {(() => {
             // Unanswered invites (including owner-approved rejoins) sit with join requests so they can't be missed.
@@ -2382,7 +2388,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         { id: 'friends', label: 'Friends', emoji: '🤝', badge: friendRequestCount, items: partners.map(p => ({ id: p, label: nameFor(p), avatarAccount: p, avatar: shownAvatars[p] })) },
       ].map(s => ({ ...s, items: s.items.map(it => ({ ...it, unread: unread[it.id] ?? 0, replies: replyUnread[it.id] ?? 0 })) }))} />}
       <section className="flex flex-1 flex-col min-h-0 min-w-0">
-        {pq.bannerVisible && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} />}
+        <CryptConnectionNotice onOpenPrivacy={() => setPrivacyOpen(true)} />
+        {pq.bannerVisible && !hiddenGuidance.includes('quantum-upgrade') && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} onNever={() => hideGuidance('quantum-upgrade')} />}
         {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
           cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
         <QuantumUpgradeDialog open={pqUpgradeOpen} onOpenChange={setPqUpgradeOpen}
