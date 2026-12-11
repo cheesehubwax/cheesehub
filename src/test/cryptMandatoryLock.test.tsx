@@ -117,3 +117,35 @@ it.each([false, true])('locking overwrites the unlocked key at once and stops dr
   expect(loadLockedEnvelope('alice') === null).toBe(cold);
   expect(calls.sign).not.toHaveBeenCalled();
 });
+it.each([false, true])('idle auto-lock overwrites the key and locks only CHEESECrypt, never signing the wallet out (cold lock %s)', async cold => {
+  const { saveHardening } = await import('@/lib/cryptPanicLock');
+  const { saveKey } = await import('@/lib/cheeseCrypt');
+  const key = generateKey('alice'); saveLockedEnvelope(await sealKey(async () => 'SIG_K1_abc', key, 'alice')); saveKey(key);
+  saveHardening({ cold });
+  const onLocked = vi.fn(), onIdleLocked = vi.fn();
+  const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={session} onLocked={onLocked} onIdleLocked={onIdleLocked} /></QueryClientProvider>);
+  await screen.findByRole('button', { name: 'Menu' });
+  // Default idle limit is 30 minutes: one second short does nothing, the full time locks.
+  const start = Date.now();
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    clock.mockReturnValue(start + 30 * 60_000 - 60_000);
+    await act(async () => { fireEvent.focus(window); });
+    expect(key.secretKey.wiped).toBe(false);
+    clock.mockReturnValue(start + 31 * 60_000);
+    await act(async () => { fireEvent.focus(window); });
+  } finally { clock.mockRestore(); }
+  expect(key.secretKey.wiped).toBe(true);
+  expect(loadKey('alice')).toBeNull();
+  expect(view.container.querySelector('button')).toBeNull();
+  await waitFor(() => expect(onIdleLocked).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  // The site-wide sign-out belongs to the panic lock only, and a later panic key press cannot fire a second lock.
+  await act(async () => { fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true }); });
+  expect(onLocked).not.toHaveBeenCalled();
+  expect(onIdleLocked).toHaveBeenCalledTimes(1);
+  expect(loadLockedEnvelope('alice') === null).toBe(cold);
+  // The page remounts the messenger with the same connected wallet: it lands on the unlock prompt, not in chat.
+  view.unmount(); mount();
+  expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+  if (!cold) expect(screen.getByRole('button', { name: 'Unlock saved key with Anchor' })).toBeTruthy();
+});

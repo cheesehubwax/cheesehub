@@ -146,12 +146,14 @@ const CheeseCrypt = () => {
   const [lockNonce, setLockNonce] = useState(0);
   const [gateOk, setGateOk] = useState(privacyGateSatisfied);
   const navigate = useNavigate();
-  /** Remounts the messenger, then always disconnects the wallet and stealth-redirects home. */
+  /** Panic lock: remounts the messenger, then always disconnects the wallet and stealth-redirects home. */
   const onLocked = useCallback(() => {
     setLockNonce(n => n + 1);
     void logout().catch(() => {});
     navigate('/', { replace: true });
   }, [logout, navigate]);
+  /** Idle auto-lock: remounts the messenger onto its unlock prompt; the wallet stays connected and the page stays put. */
+  const onIdleLocked = useCallback(() => setLockNonce(n => n + 1), []);
 
   return (
     <Layout>
@@ -169,7 +171,7 @@ const CheeseCrypt = () => {
           </div>
         ) : (
           <CryptMessageBoundary key={`${accountName}:${lockNonce}`}>
-            <Messenger account={accountName} session={session} onLocked={onLocked} />
+            <Messenger account={accountName} session={session} onLocked={onLocked} onIdleLocked={onIdleLocked} />
           </CryptMessageBoundary>
         )}
       </div>
@@ -179,7 +181,7 @@ const CheeseCrypt = () => {
 
 /** Older than this, a WAX block is long past irreversibility (finality lags ~3 minutes). */
 const DELIVERY_SETTLED_MS = 15 * 60 * 1000;
-export function Messenger({ account, session, onLocked }: { account: string; session: NonNullable<ReturnType<typeof useWax>['session']>; onLocked?: () => void }) {
+export function Messenger({ account, session, onLocked, onIdleLocked }: { account: string; session: NonNullable<ReturnType<typeof useWax>['session']>; onLocked?: () => void; onIdleLocked?: () => void }) {
   const { toast } = useToast();
   const [idleMinutes, setIdleMinutesState] = useState<IdleMinutes>(loadIdleMinutes);
   const setIdleMinutes = useCallback((m: IdleMinutes) => { saveIdleMinutes(m); setIdleMinutesState(m); }, []);
@@ -189,19 +191,24 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const [hardening, setHardeningState] = useState<LockHardening>(loadHardening);
   const setHardening = useCallback((h: LockHardening) => { saveHardening(h); setHardeningState(h); }, []);
   const [locking, setLocking] = useState(false);
-  const panicLock = useCallback(() => {
+  /** Shared by both locks: the key handling is identical, only what happens afterwards (`done`) differs. */
+  const lockKeys = useCallback((title: string, done?: () => void) => {
     const h = loadHardening();
     // Overwrites every unlocked secret at once; the page stops using the key in the same step.
     wipeUnlockedSecrets();
     setLocking(true);
     forgetInstantKey(account);
-    toast({ title: 'Signed out' });
-    if (!h.cold) { onLocked?.(); return; }
+    toast({ title });
+    if (!h.cold) { done?.(); return; }
     // Cold lock: drop this device's locked key copy and remembered folder before redrawing, so nothing re-finds it.
     clearLockedEnvelope(account);
     const forget = forgetVaultForAccount(account).catch(() => {});
-    void Promise.race([forget, new Promise(r => setTimeout(r, 1500))]).then(() => onLocked?.());
-  }, [account, onLocked, toast]);
+    void Promise.race([forget, new Promise(r => setTimeout(r, 1500))]).then(() => done?.());
+  }, [account, toast]);
+  /** Panic lock (Lock now, Esc Esc, Ctrl/Cmd+Shift+L): the page then signs the wallet out and leaves for the home page. */
+  const panicLock = useCallback(() => lockKeys('Signed out', onLocked), [lockKeys, onLocked]);
+  /** Idle auto-lock: the same key wipe, but the wallet stays connected and the unlock prompt is shown here. */
+  const idleLock = useCallback(() => lockKeys('CHEESECrypt locked after inactivity', onIdleLocked), [lockKeys, onIdleLocked]);
   const { executeTransaction: executeDirect } = useWaxTransaction(session);
   // Every CHEESECrypt transaction that fits the crypt.cheese router shape is sent through it; others stay direct.
   // Exact routed messages become a free crypt.cheese::sendfree while the live sponsor budget covers them;
@@ -284,7 +291,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const keyLocked = !!lockedFile && !!candidateKey && lockedFile.account === account && lockedFile.publicKey === candidateKey.publicKey && isVerifiedKey(candidateKey);
   const canLock = isAnchorSession(session) && String(session.actor) === account;
   const key = keyLocked && canLock && !locking ? candidateKey : null;
-  const away = useCryptAutoLock(!!key, idleMinutes, panicLock);
+  const away = useCryptAutoLock(!!key, idleMinutes, panicLock, idleLock);
   const shielded = shieldOn && away;
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);

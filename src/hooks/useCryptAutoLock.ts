@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { createDoubleEscDetector, idleExpired } from '@/lib/cryptPanicLock';
 
-/** Locks on inactivity, double-Esc or Ctrl/Cmd+Shift+L; reports whether the tab is hidden (for the shield). Window blur is ignored: embedded players take focus without the user leaving. */
-export function useCryptAutoLock(enabled: boolean, idleMinutes: number, onLock: () => void) {
-  const lockRef = useRef(onLock);
-  lockRef.current = onLock;
+/**
+ * Two separate locks: double-Esc or Ctrl/Cmd+Shift+L is the panic lock (`onPanic`), inactivity is the quieter
+ * auto-lock (`onIdle`). Whichever fires first wins; nothing fires twice. Reports whether the tab is hidden
+ * (for the shield). Window blur is ignored: embedded players take focus without the user leaving.
+ */
+export function useCryptAutoLock(enabled: boolean, idleMinutes: number, onPanic: () => void, onIdle: () => void) {
+  const panicRef = useRef(onPanic);
+  panicRef.current = onPanic;
+  const idleRef = useRef(onIdle);
+  idleRef.current = onIdle;
   const [away, setAway] = useState(false);
 
   useEffect(() => {
     if (!enabled) return;
     let last = Date.now();
     let locked = false;
-    const lock = () => { if (!locked) { locked = true; lockRef.current(); } };
-    const check = () => { if (idleExpired(last, idleMinutes, Date.now())) lock(); };
+    const fire = (run: () => void) => { if (!locked) { locked = true; run(); } };
+    const lock = () => fire(() => panicRef.current());
+    const check = () => { if (idleExpired(last, idleMinutes, Date.now())) fire(() => idleRef.current()); };
     const active = () => { check(); last = Date.now(); };
     const esc = createDoubleEscDetector();
     const onKey = (e: KeyboardEvent) => {

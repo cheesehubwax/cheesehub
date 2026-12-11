@@ -94,7 +94,8 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
             )}
           </PrivacySection>
           <PrivacySection value="lock" title="🔒 Screen shield & panic lock" description={`Auto-lock: ${idleMinutes === 0 ? 'Off' : idleMinutes === 60 ? '1 hour' : idleMinutes === 240 ? '4 hours' : `${idleMinutes} min`} · Tab shield ${shieldOn ? 'on' : 'off'} · Cold lock ${hardening.cold ? 'on' : 'off'}`}>
-            <p>Press 🔒 Lock now, Esc twice quickly, or Ctrl/Cmd+Shift+L to clear the screen instantly. Unlocking again is one free Anchor signature.</p>
+            <p><span className="text-foreground">Panic lock:</span> press 🔒 Lock now, Esc twice quickly, or Ctrl/Cmd+Shift+L. It clears the screen instantly, signs your wallet out of the whole site and jumps to the CHEESEHub home page (Back won't return here), so a locked screen never hints at Crypt.</p>
+            <p><span className="text-foreground">Auto-lock:</span> after the idle time below, only CHEESECrypt locks. Your wallet stays connected to the rest of CHEESEHub and this page shows the unlock prompt. Unlocking again is one free Anchor signature.</p>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-foreground">Auto-lock after</span>
               {IDLE_OPTIONS.map(m => (
@@ -107,13 +108,12 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               <input type="checkbox" checked={shieldOn} onChange={e => setShieldOn(e.target.checked)} />
               Blur messages when I switch tabs or minimise
             </label>
-            <p>Locking always jumps to the CHEESEHub home page (Back won't return to the unlock screen) and signs your wallet out of the whole site, so a locked screen never hints at Crypt.</p>
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={hardening.cold} onChange={e => {
                 if (!e.target.checked) { setHardening({ ...hardening, cold: false }); return; }
                 setConfirm({ title: 'Turn on cold lock?', body: COLD_LOCK_WARNING, okLabel: 'I have my backup — turn on', run: () => setHardening({ ...hardening, cold: true }) });
               }} />
-              <span>Cold lock: forget the saved key on this device <span className="block text-xs">Friends, nicknames, avatars and settings stay. {COLD_LOCK_WARNING}</span></span>
+              <span>Cold lock: forget the saved key on this device, on a panic lock or an auto-lock <span className="block text-xs">Friends, nicknames, avatars and settings stay. {COLD_LOCK_WARNING}</span></span>
             </label>
           </PrivacySection>
           <PrivacySection value="delay" title="⏱️ Random send delay" description={jitter.mode === 'off' ? 'Off · No random delay.' : `${jitter.mode === 'all' ? 'All chats' : `Per chat · Active in ${jitter.chats.length} chats`} · ${jitter.minSeconds}–${jitter.maxSeconds}s`}>
