@@ -153,6 +153,7 @@ function AboutBody() {
           <><B>Direct wallet-to-wallet tips:</B> use /tip 100 cheese in a reply — CHEESE goes straight to the author.</>,
           <><B>Search, names & avatars:</B> search runs on your screen only; set a name, pixel avatar and private nicknames.</>,
           <><B>Instant Messaging:</B> sends free messages without Anchor popups using a restricted WharfKit session key — no transfers. Kept only in this tab, cleared on panic lock and expired after four idle hours; setup requires Anchor approval.</>,
+          <>✔ means in a block, ✔✔ means permanent.</>,
         ]} />
       </Section>
 
@@ -161,8 +162,8 @@ function AboutBody() {
         <Bullets items={[
           <><B>Private:</B> message text, voice, shared NFT IDs and group details.</>,
           <><B>Public forever on WAX:</B> who sent to whom, when, fees paid and number of parts.</>,
+          <><B>Tor helper:</B> hides your IP for supported history, account, NFT and transaction requests. Separate circuits reduce linking; if it stops, protected requests stop rather than connect directly.</>,
           <>Every part is padded to the same size, so a short "ok" looks like a long message.</>,
-          <>✔ means in a block, ✔✔ means permanent.</>,
           <>Verify compares a safety number with a friend to prove no one is impersonating either of you. Once marked verified, a ⚠️ warning appears if their key ever changes.</>,
           <><B>Screen shield:</B> blurs chats while you’re away from the tab; returning reveals them without unlocking.</>,
           <><B>Panic lock:</B> Lock now, Esc twice, Ctrl/Cmd+Shift+L or idle auto-lock clears chats and session keys, overwrites your unlocked keys in this tab's memory straight away and signs you out. Reconnect and unlock with Anchor to return.</>,
@@ -171,7 +172,6 @@ function AboutBody() {
           <>Scheduled sends hold a message until a time you pick, once you confirm the delay.</>,
           <>Key rotation privately refreshes your messaging key and manages the old keys you keep.</>,
           <>Nightcrawler Companion schedules off-hours messages locally using a restricted signing key; set it up in Privacy.</>,
-          <><B>Tor helper:</B> hides your IP for supported history, account, NFT and transaction requests. Separate circuits reduce linking; if it stops, protected requests stop rather than connect directly.</>,
           <><B>Fewer metadata leaks:</B> account-blind polling, 24-hour Respect caching and decoy queries reduce tracking; background balance, ad and music scans are paused.</>,
           <><B>Privacy limits:</B> public WAX activity and requested account/NFT IDs remain visible; website loading, Anchor connections and permitted direct video playback are outside Tor protection.</>,
           <><B>Already set up?</B> Past activity can't be unlinked. To separate future chats, create a key on a fresh account (500 CHEESE again) and share that one with friends.</>,
