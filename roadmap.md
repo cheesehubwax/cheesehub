@@ -4,6 +4,8 @@ Open tasks only. Completed work lives in git history.
 
 - [ ] RAM/CHEESE Trader: live on rambo.chz@ramtrader; first real vote claim and 100 CHEESE buy (337,370 bytes) confirmed on chain 2026-12-10. Open: no real CPU top-up or sale has happened yet, so the top-up readback and whether the contract's 3% pool buffer refuses floor-level sales are unverified; verify the dropped-connection update on the user's Windows PC (151 tests and an offline live CLI ECONNRESET check pass with unchanged ledger and released lock). Real Windows key/connection unavailable here.
 
+- [ ] CHEESECrypt in-memory key protection (security Stage 2): verify with the user's Anchor wallet that an existing locked key file (with retired keys / Quantum Shield if present) unlocks, sends and reads as before, and that Lock now signs out cleanly. Masked keys, lock/destroy overwriting and unchanged file formats pass automated tests against the original derivations; no real wallet unlock was possible here.
+
 - [ ] CHEESECrypt @account mentions: verify one real member-to-member mention on WAX with the user's wallet/room keys. Exact dotted identities, encrypted public-room readback, shared counters, scrolling/jumps and restored receipts pass 48 focused tests plus desktop/phone encrypted-fixture checks; no real transaction was signed.
 
 - [ ] CHEESECrypt guided key creation: verify real Anchor Desktop and Anchor Mobile approval/return, cancellation/retry and native backup save. Four-step walkthrough, same-key free retries, sealed checkpoints and duplicate-payment guards pass 65 tests; desktop/phone browser walkthrough passes with simulated wallet returns. Requires the user's Anchor wallet and phone; no real payment was sent.

@@ -98,7 +98,7 @@ it('a signing result arriving after leaving the account cannot persist or export
   await act(async () => { finish?.({ resolved: { transaction: { expiration: LOCK_TX_EXPIRATION } }, signatures: ['SIG_K1_abc'] }); });
   expect(loadLockedEnvelope('alice')).toBeNull(); expect(calls.download).not.toHaveBeenCalled();
 });
-it.each([false, true])('Lock now overwrites the unlocked key at once and stops drawing the chat (cold lock %s)', async cold => {
+it.each([false, true])('locking overwrites the unlocked key at once and stops drawing the chat (cold lock %s)', async cold => {
   const { saveHardening } = await import('@/lib/cryptPanicLock');
   const { saveKey } = await import('@/lib/cheeseCrypt');
   const key = generateKey('alice'); saveLockedEnvelope(await sealKey(async () => 'SIG_K1_abc', key, 'alice')); saveKey(key);
@@ -107,7 +107,8 @@ it.each([false, true])('Lock now overwrites the unlocked key at once and stops d
   const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={session} onLocked={onLocked} /></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Menu' });
   expect(key.secretKey.wiped).toBe(false);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '🔒 Lock now' })); });
+  // Same lock as the Lock now button and Esc Esc; the button itself only shows inside an open chat.
+  await act(async () => { fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true }); });
   expect(key.secretKey.wiped).toBe(true);
   expect(loadKey('alice')).toBeNull();
   // Nothing of the chat, and no unlock or setup prompt, is drawn while the lock completes.
