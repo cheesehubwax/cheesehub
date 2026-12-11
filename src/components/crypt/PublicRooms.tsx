@@ -13,10 +13,12 @@ import {
 } from '@/lib/cryptRooms';
 
 /** Search listed rooms; asking to join is confirmed (and paid) by the Messenger. Presentational only. */
-export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, refresh, account, nameFor, roomStatus, joinCost, onAsk, onReport }: {
+export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, refresh, account, nameFor, roomStatus, joinCost, joinCostFor, onAsk, onReport }: {
   open: boolean; onOpenChange: (open: boolean) => void; listings: RoomListing[]; loading: boolean; refresh: () => void; account: string;
   roomStatus: (l: RoomListing) => 'own' | 'member' | 'invited' | 'requested' | 'left' | 'restricted' | null; joinCost: string; onAsk: (l: RoomListing) => void;
   nameFor?: (account: string) => string;
+  /** Per-room request cost; a room that requires Quantum Shield also carries the requester's shield key. */
+  joinCostFor?: (l: RoomListing) => string;
   /** Report a listing to CHEESEHub moderators (never shown on your own rooms). */
   onReport?: (l: RoomListing) => void;
 }) {
@@ -39,6 +41,7 @@ export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, ref
         {shown.map(l => {
           const status = roomStatus(l);
           const full = l.members >= MAX_PUBLIC_ROOM_MEMBERS;
+          const cost = joinCostFor?.(l) ?? joinCost;
           return <li key={`${l.creator}:${l.id}`} className="space-y-1.5 rounded-md border border-border bg-background/50 p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
@@ -52,6 +55,7 @@ export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, ref
             </div>
             {l.topic && <p className="break-words text-sm">{l.topic}</p>}
             {l.tags.length > 0 && <div className="flex flex-wrap gap-1">{l.tags.map(t => <span key={t} className="rounded bg-cheese/10 px-1.5 py-0.5 text-[11px] text-cheese">#{t}</span>)}</div>}
+            {l.quantum && <p className="text-[11px] text-cheese" title="The owner admits only people whose key has Quantum Shield, and sends the room key under it. Experimental; not independently reviewed.">⚛️ Quantum Shield required (experimental)</p>}
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1 text-[11px] text-muted-foreground">Listed {new Date(l.time).toLocaleDateString()}
                 {onReport && status !== 'own' && <Button size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" aria-label={`Report ${l.name} to CHEESEHub`} title="Report this room to CHEESEHub" onClick={() => onReport(l)}>🚩 Report</Button>}
@@ -59,10 +63,10 @@ export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, ref
               {status === 'own' ? <span className="text-xs text-muted-foreground">Your room</span>
                 : status === 'member' ? <span className="text-xs text-muted-foreground">Joined</span>
                 : status === 'restricted' ? <span className="text-xs text-muted-foreground">Muted or removed</span>
-                : status === 'left' ? <Button size="sm" variant="outline" onClick={() => onAsk(l)}>Ask to rejoin ({joinCost})</Button>
+                : status === 'left' ? <Button size="sm" variant="outline" onClick={() => onAsk(l)}>Ask to rejoin ({cost})</Button>
                 : status === 'invited' ? <span className="text-xs text-cheese">Invite waiting in Groups</span>
                 : status === 'requested' ? <span className="text-xs text-muted-foreground">Requested</span>
-                : <Button size="sm" disabled={full} className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => onAsk(l)}>{full ? 'Full' : `Ask to join (${joinCost})`}</Button>}
+                : <Button size="sm" disabled={full} className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => onAsk(l)}>{full ? 'Full' : `Ask to join (${cost})`}</Button>}
             </div>
           </li>;
         })}
@@ -75,10 +79,14 @@ export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, ref
  *  group update can never be mistaken for a listing update. A fresh listing pays the 100.0000 CHEESE
  *  anti-spam listing fee; updating a listed room's details and unlisting pay the normal room fee.
  *  One Terms box gates every paid button; each button shows its own cost. */
-export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, publicKey, creatorName, listed, canList = true, busy, metaCost, onNameChange, onPaint, onUpdateMeta, onList, onUnlist, onEditLog, onClose, listCost = LISTING_FEE_QUANTITY, updateCost = ROOM_FEE_QUANTITY, unlistCost = ROOM_FEE_QUANTITY, initialName, initialTopic = '', initialTags = [] }: {
+export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, publicKey, creatorName, listed, canList = true, busy, metaCost, onNameChange, onPaint, onUpdateMeta, onList, onUnlist, onEditLog, onClose, listCost = LISTING_FEE_QUANTITY, updateCost = ROOM_FEE_QUANTITY, unlistCost = ROOM_FEE_QUANTITY, initialName, initialTopic = '', initialTags = [], initialQuantum, quantumReady = true, onUpgradeQuantum }: {
   groupId: string; groupName: string; groupAvatar?: CryptAvatar; members: number; publicKey: string; listed: boolean; canList?: boolean; busy: boolean;
   metaCost: string; onNameChange: (name: string) => void; onPaint: () => void; onUpdateMeta: () => Promise<boolean>;
-  onList: (info: { name: string; topic: string; tags: string[] }) => Promise<boolean>; onUnlist: () => Promise<boolean>; onClose: () => void;
+  onList: (info: { name: string; topic: string; tags: string[] }, quantum: boolean) => Promise<boolean>; onUnlist: () => Promise<boolean>; onClose: () => void;
+  /** Whether the current listing requires Quantum Shield; a room that is not listed yet starts ticked. */
+  initialQuantum?: boolean;
+  /** My own key already holds a post-quantum key (needed to require it of others). */
+  quantumReady?: boolean; onUpgradeQuantum?: () => void;
   listCost?: string; updateCost?: string; unlistCost?: string; initialName?: string; initialTopic?: string; initialTags?: string[];
   creatorName?: string; onEditLog?: () => void;
 }) {
@@ -86,10 +94,12 @@ export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, p
   const [topic, setTopic] = useState(initialTopic);
   const [tags, setTags] = useState(initialTags.join(' '));
   const [agreed, setAgreed] = useState(true);
+  const [quantum, setQuantum] = useState(initialQuantum ?? !listed);
+  const needsUpgrade = quantum && !quantumReady;
   const info = { name: cleanRoomName(name), topic: cleanRoomTopic(topic), tags: cleanTags(tags) };
   let error = '';
   if (!info.name) error = 'Give the room a name';
-  else try { encodeListing({ id: groupId, ...info, publicKey, members, creatorName }); } catch (e) { error = (e as Error).message; }
+  else try { encodeListing({ id: groupId, ...info, publicKey, members, creatorName, quantum }); } catch (e) { error = (e as Error).message; }
   return <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
     <DialogContent className="max-w-md max-h-[85dvh] overflow-y-auto">
       <DialogHeader>
@@ -120,6 +130,17 @@ export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, p
         <Input maxLength={MAX_ROOM_TOPIC} aria-label="Room topic" placeholder="Short topic, e.g. Cheese lovers of Brisbane" value={topic} onChange={e => setTopic(e.target.value)} />
         <Input aria-label="Room tags" placeholder="Up to 3 tags, e.g. cheese wax nfts" value={tags} onChange={e => setTags(e.target.value)} />
         {info.tags.length > 0 && <p className="text-[11px] text-muted-foreground">{info.tags.map(t => `#${t}`).join(' ')}</p>}
+        <div className="space-y-1 rounded-md border border-border p-2">
+          <label htmlFor="crypt-room-quantum" className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+            <input id="crypt-room-quantum" type="checkbox" checked={quantum} onChange={e => setQuantum(e.target.checked)} />
+            ⚛️ Require Quantum Shield (experimental)
+          </label>
+          <p className="text-[11px] text-muted-foreground">{quantum
+            ? 'Only people whose key has Quantum Shield can be admitted, and each member gets the room key under it, so messages recorded today are much harder to open with a future quantum computer. Joining costs requesters about 13 extra message parts, and accepting costs you about 12. Covers text and reactions; not voice notes, member lists or moderation notices. Not independently reviewed.'
+            : 'Off: anyone can ask to join and messages use ordinary encryption only.'}{listed && initialQuantum && !quantum ? ' Turning this off stops the requirement for new members; the current room key keeps working.' : ''}{listed && !initialQuantum && quantum ? ' Existing members must each send you their shield key before they can read or send again.' : ''}</p>
+          {needsUpgrade && <p className="flex flex-wrap items-center gap-2 text-[11px] text-destructive">Your own key needs the free Quantum Shield upgrade first.
+            {onUpgradeQuantum && <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onUpgradeQuantum}>Upgrade key</Button>}</p>}
+        </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
         <p className="rounded-md border border-cheese/30 bg-cheese/5 p-2 text-xs text-muted-foreground">⚠️ <span className="font-semibold text-cheese">Your account and public messaging key are published on chain</span> with this listing, so anyone can read them. That only lets people send join requests for this room: regular messages from accounts you have not added stay hidden unless you turn on the Public Inbox, and you can block anyone at any time.</p>
         <p className="text-xs text-muted-foreground">{listed
@@ -127,7 +148,7 @@ export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, p
           : 'Making a room public pays a one-time, non-refundable 100.0000 CHEESE listing fee (split 80% to eosio.null and 20% to xcheeseliqst) to deter throwaway spam listings; updating details later costs only the normal fee. Costs include encrypted room-policy copies for members.'}</p>
         <div className="flex flex-wrap gap-2">
           {listed && <Button size="sm" variant="outline" disabled={busy || !agreed} onClick={() => void onUnlist()}>{busy ? 'Sending…' : `Pay & unlist (${unlistCost})`}</Button>}
-          <Button size="sm" disabled={busy || !agreed || !!error} onClick={() => void onList(info)}>{busy ? 'Sending…' : listed ? `Update details (${updateCost})` : `Pay & list room (${listCost})`}</Button>
+          <Button size="sm" disabled={busy || !agreed || !!error || needsUpgrade} onClick={() => void onList(info, quantum)}>{busy ? 'Sending…' : listed ? `Update details (${updateCost})` : `Pay & list room (${listCost})`}</Button>
         </div>
         </>}
       </section>
@@ -140,22 +161,26 @@ export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, p
 }
 
 /** Join requests to my listed rooms, shown at the top of the sidebar. Declining and blocking are free. */
-export function JoinRequests({ requests, roomName, roomFull, nameFor, onAccept, onDecline, onBlock, isRejoin = () => false, label = 'Room join requests' }: {
+export function JoinRequests({ requests, roomName, roomFull, nameFor, onAccept, onDecline, onBlock, isRejoin = () => false, label = 'Room join requests', shieldNote }: {
   requests: JoinRequest[]; roomName: (id: string) => string; roomFull: (id: string, requester: string) => boolean; nameFor: (a: string) => string;
   onAccept: (r: JoinRequest) => void; onDecline: (r: JoinRequest) => void; onBlock: (r: JoinRequest) => void;
   isRejoin?: (r: JoinRequest) => boolean; label?: string;
+  /** Quantum Shield rooms: whether the request can be accepted, and why not. */
+  shieldNote?: (r: JoinRequest) => { ok: boolean; text: string } | undefined;
 }) {
   if (!requests.length) return null;
   return <section aria-label={label} className="space-y-2 rounded-md border border-cheese/30 bg-cheese/5 p-2">
     <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-cheese"><Globe className="h-3.5 w-3.5" /> Join requests</div>
     {requests.map(r => {
       const full = roomFull(r.groupId, r.from);
+      const shield = shieldNote?.(r);
       return <div key={`${r.groupId}:${r.from}`} className="space-y-1.5 px-1">
         <p className="text-xs break-words"><span className="font-semibold">{nameFor(r.from)}</span>{nameFor(r.from) !== r.from && <span className="font-mono text-muted-foreground"> ({r.from})</span>} wants to {isRejoin(r) ? 'rejoin' : 'join'} <span className="font-semibold">{roomName(r.groupId)}</span></p>
         <CryptTrustBadge account={r.from} variant="inline" />
         {r.note && <p className="text-xs italic text-muted-foreground break-words">“{r.note}”</p>}
+        {shield && <p className={shield.ok ? 'text-[11px] text-cheese' : 'text-[11px] text-destructive'}>⚛️ {shield.text}</p>}
         <div className="flex gap-1">
-          <Button size="sm" className="h-7 flex-1 bg-cheese text-primary-foreground hover:bg-cheese/90" disabled={full} title={full ? 'This room is full' : 'Sends the updated invite to everyone in the room'} onClick={() => onAccept(r)}>{full ? 'Full' : 'Accept'}</Button>
+          <Button size="sm" className="h-7 flex-1 bg-cheese text-primary-foreground hover:bg-cheese/90" disabled={full || shield?.ok === false} title={full ? 'This room is full' : shield?.ok === false ? shield.text : 'Sends the updated invite to everyone in the room'} onClick={() => onAccept(r)}>{full ? 'Full' : 'Accept'}</Button>
           <Button size="sm" variant="outline" className="h-7 flex-1" onClick={() => onDecline(r)}>Decline</Button>
           <Button size="sm" variant="ghost" className="h-7 text-destructive hover:text-destructive" onClick={() => onBlock(r)}>Block</Button>
         </div>

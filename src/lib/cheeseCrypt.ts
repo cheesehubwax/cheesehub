@@ -355,6 +355,43 @@ export function encryptDirectMemo(text: string, theirPublic: string, mySecret: M
   return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(withUnmaskedKey(k, session => nacl.secretbox(padded, nonce, session)))}`;
 }
 
+/**
+ * Seals text under an explicit Quantum Shield message key (room key delivery, cryptRoomShield.ts).
+ * Same padded CRYPT2 shape and length as every other memo; never falls back to the classical box.
+ */
+export function encryptShieldedMemo(text: string, messageKey: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
+  if (!text) throw new Error('Message is empty');
+  if (utf8Len(text) > size) throw new Error(`Message is longer than ${size} bytes`);
+  if (!messageKey || messageKey.wiped || messageKey.length !== 32) throw new Error('Quantum Shield key is missing');
+  const nonce = nacl.randomBytes(24);
+  const padded = padPlaintext(decodeUTF8(text), size);
+  return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(withUnmaskedKey(messageKey, session => nacl.secretbox(padded, nonce, session)))}`;
+}
+
+/**
+ * Text of a memo that opens ONLY under a Quantum Shield session key for this pair. Null when the classical
+ * box of any of my key pairs opens it (so it was not shielded), or when nothing opens it.
+ */
+export function shieldedOnlyText(memo: string, theirPublic: string, key: Pick<MessagingKey, 'secretKey' | 'retired'>): string | null {
+  if (!memo.startsWith(MSG_PREFIX_V2)) return null;
+  if (key.secretKey.wiped) throw new KeyWipedError();
+  const [n, c] = memo.slice(MSG_PREFIX_V2.length).split(':');
+  try {
+    const cipher = decodeBase64(c), nonce = decodeBase64(n);
+    const secrets = keySecrets(key).filter(s => !s.wiped);
+    for (const s of secrets) if (withSharedKey(theirPublic, s, shared => nacl.box.open.after(cipher, nonce, shared))) return null;
+    for (const s of secrets) for (const k of hybridRecvKeys(theirPublic, s)) {
+      const opened = withUnmaskedKey(k, session => nacl.secretbox.open(cipher, nonce, session));
+      const bytes = opened && unpadPlaintext(opened);
+      if (bytes) return bytesToText(bytes);
+    }
+    return null;
+  } catch (e) {
+    if (e instanceof KeyWipedError) throw e;
+    return null;
+  }
+}
+
 /** Decrypt a CRYPT2: (padded), CRYPT1: or legacy GPKM1: memo to raw bytes; null if it is not readable with these keys. */
 export function decryptMemoBytes(memo: string, theirPublic: string, mySecret: MaskedKey): Uint8Array | null {
   const prefix = msgPrefixOf(memo);

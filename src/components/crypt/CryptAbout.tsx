@@ -169,6 +169,7 @@ function AboutBody() {
           <><B>Key masking:</B> while unlocked, your messaging key, old keys and Quantum Shield keys are held scrambled in this tab's memory and pieced together only for the instant a message is locked or opened.</>,
           <><B>Panic lock:</B> Lock now, Esc twice, Ctrl/Cmd+Shift+L or idle auto-lock clears chats and session keys, overwrites your unlocked keys in this tab's memory straight away and signs you out. Reconnect and unlock with Anchor to return.</>,
           <><B>Shared room key:</B> public room owners can send each text message once, to eosio.null, in the normal message format — the chain no longer shows who is in the room or how many. One normal part fee; the key changes when someone is removed.</>,
+          <><B>Quantum Shield rooms (experimental):</B> new public rooms require it unless the owner unticks the box. The owner admits only keys that have Quantum Shield and sends each member the room key under a combined ML-KEM-768 + Curve25519 link, so text and reactions recorded today are much harder to open with a future quantum computer. Voice notes, member lists and moderation notices are not covered. Not independently reviewed.</>,
           <><B>Random send delay (jitter):</B> adds a cancellable pause within your chosen range to obscure reply timing — per chat or all chats.</>,
           <>Scheduled sends hold a message until a time you pick, once you confirm the delay.</>,
           <>Key rotation privately refreshes your messaging key and manages the old keys you keep.</>,

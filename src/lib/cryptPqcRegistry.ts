@@ -46,3 +46,8 @@ export function syncHybridKeys(k: KeyLike) {
 
 export const hybridSendKey = (theirPub: string, mySecret: MaskedKey): MaskedKey | null => send.get(id(theirPub, mySecret)) ?? null;
 export const hybridRecvKeys = (theirPub: string, mySecret: MaskedKey): readonly MaskedKey[] => recv.get(id(theirPub, mySecret)) ?? [];
+/** Newest session key for a pinned key pair (rooms keep using roster keys, which may be retired ones). */
+export const hybridNewestKey = (theirPub: string, mySecret: MaskedKey): MaskedKey | null => {
+  const k = recv.get(id(theirPub, mySecret))?.[0];
+  return k && !k.wiped ? k : null;
+};

@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 /** Slim, non-blocking prompt shown to keys made before Quantum Shield. */
 export function QuantumUpgradeBanner({ onUpgrade, onLater, onNever }: { onUpgrade: () => void; onLater: () => void; onNever?: () => void }) {
   return <div role="status" className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cheese/40 bg-cheese/10 px-3 py-2 text-xs">
-    <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">⚛️ Quantum Shield:</span> prepare your key for experimental direct-chat testing. Free reseal; nothing broadcast.</span>
+    <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">⚛️ Quantum Shield:</span> prepare your key for experimental Quantum Shield chats and rooms. Free reseal; nothing broadcast.</span>
     <Button size="sm" className="h-7 bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={onUpgrade}>Upgrade now</Button>
     <Button size="sm" variant="ghost" className="h-7" onClick={onLater}>Later</Button>
     {onNever && <CryptDontShowAgain className="basis-full" checked={false} onChange={on => { if (on) onNever(); }} />}
@@ -33,7 +33,7 @@ export function QuantumUpgradeDialog({ open, onOpenChange, onUpgrade, onDownload
         <li>Sealed inside your existing wallet-locked file.</li>
         <li>Your account, friends and chats stay the same.</li>
         <li>Experimental, not independently reviewed: use non-sensitive test messages.</li>
-        <li>Direct chats switch only after a separate handshake. Rooms, groups and voice are unchanged.</li>
+        <li>Direct chats switch only after a separate handshake. Public rooms that require Quantum Shield use it for their room key. Private groups and voice are unchanged.</li>
       </ul> : <p className="text-sm text-muted-foreground">{done.backedUp ? 'Your saved backup in the key folder was refreshed.' : 'Download the updated backup so other devices and restores keep the quantum key. Older backups still open, without it.'}</p>}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <DialogFooter>

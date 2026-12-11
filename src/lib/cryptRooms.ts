@@ -31,7 +31,9 @@ const ID = /^[a-f0-9]{16}$/;
 const ACCOUNT = /^[a-z1-5.]{1,12}$/;
 const utf8Len = (s: string) => new TextEncoder().encode(s).length;
 
-export interface RoomListingInput { id: string; name: string; topic: string; tags: string[]; publicKey: string; members: number; avatar?: string; creatorName?: string }
+export interface RoomListingInput { id: string; name: string; topic: string; tags: string[]; publicKey: string; members: number; avatar?: string; creatorName?: string;
+  /** The owner requires Quantum Shield: an advertised policy the owner's own client enforces, never proof by itself. */
+  quantum?: boolean }
 
 /** Description and tags typed when a room is created, kept on this device so listing can prefill them. */
 const infoKey = (account: string) => `cheesecrypt-room-info-${account}`;
@@ -79,14 +81,15 @@ function validFields(o: Record<string, unknown>): RoomListingInput | null {
   // Optional palette-index room picture (64 hex digits, data only).
   if (o.a !== undefined && (typeof o.a !== 'string' || !AVATAR_RE.test(o.a))) return null;
   if (o.u !== undefined && (!parseCryptName(o.u) || parseCryptName(o.u) !== o.u)) return null;
-  return { id: o.i, name: o.n, topic: o.t, tags, publicKey: o.k, members: o.m, ...(typeof o.a === 'string' ? { avatar: o.a } : {}), ...(typeof o.u === 'string' ? { creatorName: o.u } : {}) };
+  if (o.q !== undefined && o.q !== 1) return null;
+  return { id: o.i, name: o.n, topic: o.t, tags, publicKey: o.k, members: o.m, ...(typeof o.a === 'string' ? { avatar: o.a } : {}), ...(typeof o.u === 'string' ? { creatorName: o.u } : {}), ...(o.q === 1 ? { quantum: true } : {}) };
 }
 const AVATAR_RE = /^[0-9a-f]{64}$/;
 
 /** Plaintext listing memo; throws when a field is invalid or the memo would not fit one 256-byte memo.
  *  The room picture is optional and dropped when it would not fit alongside the text fields. */
 export function encodeListing(l: RoomListingInput): string {
-  const base = { i: l.id, n: l.name, t: l.topic, g: l.tags, k: l.publicKey, m: l.members, ...(l.creatorName !== undefined ? { u: l.creatorName } : {}) };
+  const base = { i: l.id, n: l.name, t: l.topic, g: l.tags, k: l.publicKey, m: l.members, ...(l.creatorName !== undefined ? { u: l.creatorName } : {}), ...(l.quantum ? { q: 1 } : {}) };
   if (!validFields(base)) throw new Error('Invalid room listing');
   if (l.avatar) {
     const withPic = { ...base, a: l.avatar };
@@ -236,12 +239,12 @@ export function encodeJoinMemo(key: MessagingKey, roomId: string, creatorPublicK
   return memo;
 }
 
-/** A join/rejoin request pays exactly the ordinary single-part direct-message fee. */
+/** A join/rejoin request pays exactly the ordinary single-part direct-message fee (plus the same per-part fee for a Quantum Shield key, when the room requires one). */
 export const JOIN_REQUEST_COST = messageCost(1);
 
 /** Encrypted request carrier to the creator plus the normal platform fee; no extra owner payment or identifying fee memo. */
-export const buildJoinRequestActions = (key: MessagingKey, creator: string, creatorPublicKey: string, roomId: string, auth: unknown[], note?: string) =>
-  buildSendMessageActions(key.account, creator, [encodeJoinMemo(key, roomId, creatorPublicKey, note)], auth, false, true);
+export const buildJoinRequestActions = (key: MessagingKey, creator: string, creatorPublicKey: string, roomId: string, auth: unknown[], note?: string, extraMemos: string[] = []) =>
+  buildSendMessageActions(key.account, creator, [encodeJoinMemo(key, roomId, creatorPublicKey, note), ...extraMemos], auth, false, true);
 
 export interface JoinRequest { groupId: string; from: string; publicKey: string; time: number; note?: string }
 /** Join requests to my listed rooms from non-members, newest per (room, requester), after any decline. */

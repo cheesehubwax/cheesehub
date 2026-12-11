@@ -96,7 +96,10 @@ import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collec
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
 import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomText } from '@/lib/cryptRoomKey';
-import { encodeRoomKeyOff } from '@/lib/cryptInviteGroups';
+import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
+import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
+import { CryptRoomShieldBar, QuantumVoiceNotice, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
+import type { MaskedKey } from '@/lib/cryptMaskedKey';
 import { CryptHero } from '@/components/crypt/CryptHero';
 import { CryptKeySetup } from '@/components/crypt/CryptKeySetup';
 import { CryptLockGate } from '@/components/crypt/CryptLockGate';
@@ -783,7 +786,18 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const allGroupEvents = useMemo(() => [...new Map([...cg2Events, ...roomInviteEvents, ...ownedRoomEvents].map(e => [e.key, e])).values()], [cg2Events, roomInviteEvents, ownedRoomEvents]);
   const invites = useMemo(() => key ? collectInvites(allGroupEvents, account, [key.publicKey, ...(key.retired ?? []).map(r => r.publicKey)], contacts, inviteStore, restoredRequests) : inviteStore,
     [allGroupEvents, account, key, contacts, inviteStore, restoredRequests]);
-  const roomKeyList = useMemo(() => [...collectRoomKeys(allGroupEvents, invites, account), ...ownedRoomKeys(allGroupEvents, invites, account)], [allGroupEvents, invites, account]);
+  // Copies of a room key that opened only under a Quantum Shield session key (never the classical box).
+  const shieldedKeyEvents = useMemo(() => key ? shieldedRoomKeyEvents(allGroupEvents, visibleMemos, key) : new Set<string>(), [allGroupEvents, visibleMemos, key]);
+  const roomKeyList = useMemo(() => [...collectRoomKeys(allGroupEvents, invites, account, shieldedKeyEvents), ...ownedRoomKeys(allGroupEvents, invites, account, shieldedKeyEvents)], [allGroupEvents, invites, account, shieldedKeyEvents]);
+  // Rooms whose owner requires Quantum Shield, remembered from the owner's own listing (newest wins) so a failed
+  // listing read never drops a room back to ordinary sending.
+  const [quantumRooms, setQuantumRooms] = useState(() => loadQuantumRooms(account));
+  useEffect(() => {
+    const held = loadQuantumRooms(account);
+    const next = mergeQuantumRooms(held, listings.filter(l => invites[l.id]?.creator === l.creator).map(l => ({ id: l.id, on: !!l.quantum, at: l.time })));
+    if (next !== held) saveQuantumRooms(account, next);
+    setQuantumRooms(current => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+  }, [listings, invites, account]);
   const roomKeyOffs = useMemo(() => collectRoomKeyOffs(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
   const roomKeysNow = useMemo(() => currentRoomKeys(roomKeyList, roomKeyOffs), [roomKeyList, roomKeyOffs]);
   // Account-blind: reads the same crypt.cheese stream every user reads, only while I hold a room key.
@@ -977,6 +991,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const joinRequestPanel = (requests: JoinRequest[], label?: string) => <JoinRequests requests={requests} label={label}
     nameFor={nameFor} roomName={id => inviteViews.find(v => v.invite.id === id)?.name ?? 'a room'} isRejoin={isRejoinRequest}
     roomFull={(id, requester) => (invites[id]?.members.length ?? MAX_PUBLIC_ROOM_MEMBERS) >= MAX_PUBLIC_ROOM_MEMBERS && !inviteViews.find(v => v.invite.id === id)?.left.includes(requester)}
+    shieldNote={r => { const st = joinShield(r); return st.quantum ? { ok: !st.blocked, text: st.blocked ? st.blocked : st.ready === 'link' ? 'Quantum Shield link ready' : 'Request carries a Quantum Shield key' } : undefined; }}
     onAccept={openJoin} onDecline={openDecline} onBlock={blockJoin} />;
   // A member who accepted my friend request becomes a friend with the key their group introduced.
   useEffect(() => {
@@ -1028,7 +1043,28 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   }, [inviteViews, account]);
   const rot = useCryptKeyRotation({ account, key, lockedFile, setKey, setLockedFile, signer, vault, contacts, pendingFriends, roomKeys,
     setRotation, executeTransaction, permission, toast, clock });
-  const pq = useCryptQuantum({ account, key, lockedFile, setKey, setLockedFile, decoded, contacts, vault, signer });
+  // Owner↔member links of rooms that require Quantum Shield: members of my rooms, requesters, and the owners of rooms I am in.
+  const shieldPairs = useMemo<ShieldPair[]>(() => {
+    const out: ShieldPair[] = [];
+    for (const g of Object.values(invites)) {
+      const mine = memberKey(g, account);
+      if (!mine || !quantumRooms[g.id]?.on) continue;
+      if (g.creator === account) { for (const m of g.members) if (m.account !== account) out.push({ peer: m.account, theirPub: m.publicKey, myPub: mine }); }
+      else { const owner = memberKey(g, g.creator); if (owner) out.push({ peer: g.creator, theirPub: owner, myPub: mine }); }
+    }
+    for (const r of joinRequests) {
+      const mine = invites[r.groupId] ? memberKey(invites[r.groupId], account) : undefined;
+      if (mine && quantumRooms[r.groupId]?.on) out.push({ peer: r.from, theirPub: r.publicKey, myPub: mine });
+    }
+    return out;
+  }, [invites, quantumRooms, joinRequests, account]);
+  const pq = useCryptQuantum({ account, key, lockedFile, setKey, setLockedFile, decoded, contacts, vault, signer, roomPairs: shieldPairs, memos: visibleMemos });
+  const isQuantumRoom = (id: string) => !!quantumRooms[id]?.on;
+  /** Sealing key of my Quantum Shield link with another member of `g`, on the keys the roster pins. */
+  const memberShieldKey = (g: InviteGroup, member: string): MaskedKey | null => {
+    const mine = memberKey(g, account), theirs = memberKey(g, member);
+    return mine && theirs ? pq.roomKeyFor(theirs, mine) : null;
+  };
   const [pqUpgradeOpen, setPqUpgradeOpen] = useState(false);
   const pqFileRef = useRef<LockedKeyFile | null>(null);
   /** One-time Quantum Shield handshake notice: classical-encrypted, hidden from the chat, ordinary per-part fees. */
@@ -1039,7 +1075,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     try { text = kind === 'offer' ? pq.offerText(active) : pq.acceptText(active); }
     catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return; }
     const parts = splitMessage(text);
-    if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Rooms, groups and voice keep their current encryption.`)) return;
+    if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Private groups and voice keep their current encryption.`)) return;
     setBusy(true);
     try {
       const actions = buildSendMessageActions(account, active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
@@ -1112,6 +1148,9 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const activeModeration = activeInvite ? moderation[activeInvite.invite.id] : undefined;
   // The open room's public listing (if it has one), so members can report it to CHEESEHub, including its owner or admins.
   const activeListing = useMemo(() => activeInvite ? listings.find(l => l.id === activeInvite.invite.id && l.creator === activeInvite.invite.creator) : undefined, [activeInvite, listings]);
+  // A Quantum Shield room never falls back to one ordinary-encrypted copy per member: without a shielded key, text waits.
+  const activeQuantum = !!activeInvite && isQuantumRoom(activeInvite.invite.id);
+  const shieldBlocked = activeQuantum && !roomKeysNow[activeInvite.invite.id]?.shielded;
   const roomBanned = activeModeration?.bans[account] !== undefined;
   const roomMutedUntil = mutedUntil(activeModeration, account, clock);
   const roomRestricted = roomBanned || !!roomMutedUntil;
@@ -1673,6 +1712,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const send = async (confirmedTip?: Tip) => {
     if (!key || !active || missingKeys.length || !agreed || !text.trim() || tooLong) return;
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
+    if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can send once the shielded room key reaches you.', variant: 'destructive' }); return; }
     if (tipCommand) {
       if (editingMessage) { toast({ title: 'Tips cannot be sent as an edit', variant: 'destructive' }); return; }
       if (tipCommand.ok === false) { toast({ title: 'Invalid tip', description: tipCommand.error, variant: 'destructive' }); return; }
@@ -1712,6 +1752,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (!reactionOpen(threadReactions, account, targetRef(m.from, m.time))) { toast({ title: 'Reactions can only be changed or removed within 24 hours of placing them', variant: 'destructive' }); return; }
     if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
+    if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can react once the shielded room key reaches you.', variant: 'destructive' }); return; }
     const mine = !!pillsByTarget.get(targetRef(m.from, m.time))?.some(p => p.emoji === emoji && p.mine);
     const line = encodeReaction({ add: !mine, author: m.from, time: m.time, emoji, replace: true });
     setBusy(true);
@@ -1823,14 +1864,109 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     if (!to.length) { toast({ title: 'Nobody else is in this room yet' }); return; }
     const current = roomKeysNow[id];
     if (disable && !current) return;
+    const quantum = isQuantumRoom(id);
+    if (quantum && disable) { toast({ title: 'This room requires Quantum Shield', description: 'Untick "Require Quantum Shield" in the room settings before turning the shared room key off.', variant: 'destructive' }); return; }
     setBusy(true);
     try {
       const epoch = latestRoomKeyEpoch(id, roomKeyList, roomKeyOffs) + 1;
       const payload = disable ? encodeRoomKeyOff(id, epoch) : encodeRoomKeyControl(id, epoch, newRoomKeyBytes());
-      const r = await executeTransaction(buildCg2Actions(key, to, keysOf(v.invite), payload, [permission]),
+      // A Quantum Shield room's key goes only to members with a shield link, never under ordinary encryption.
+      const actions = quantum ? shieldedKeyActions(v.invite, v, {}, [], true) : buildCg2Actions(key, to, keysOf(v.invite), payload, [permission]);
+      if (!actions.length) { toast({ title: 'No member has a Quantum Shield link with you yet', description: 'Members send their shield key from this room; you approve it from the notice above the chat.' }); return; }
+      const r = await executeTransaction(actions,
         { successTitle: disable ? 'Shared room key turned off' : current ? 'Room key changed' : 'Shared room key turned on' });
       if (r.success && r.txId) await refresh();
     } catch (e) { toast({ title: 'Could not send the room key', description: (e as Error).message, variant: 'destructive' }); }
+    finally { setBusy(false); }
+  };
+  /**
+   * Room key copies for a Quantum Shield room, each sealed under that member's shield link (`extra` holds links
+   * accepted in this same transaction). Reuses the current key for `newcomers` while it is shielded; otherwise
+   * starts a fresh epoch for every linked member. Members without a link get no copy at all.
+   */
+  const shieldedKeyActions = (g: InviteGroup, v: InviteGroupView, extra: Record<string, MaskedKey>, newcomers: string[], forceNew = false, exclude: string[] = []) => {
+    if (!key) return [];
+    const id = g.id, current = roomKeysNow[id], state = moderation[id];
+    const keyFor = (a: string) => extra[a] ?? memberShieldKey(g, a);
+    const members = g.members.map(m => m.account).filter(a => a !== account && state?.bans[a] === undefined && !v.left.includes(a) && !exclude.includes(a));
+    const reuse = !forceNew && !!current?.shielded;
+    const to = [...new Set(reuse ? newcomers : [...members, ...newcomers])].filter(a => !!keyFor(a));
+    if (!to.length) return [];
+    const payload = reuse ? encodeRoomKeyControl(id, current.epoch, current.key) : encodeRoomKeyControl(id, latestRoomKeyEpoch(id, roomKeyList, roomKeyOffs) + 1, newRoomKeyBytes());
+    return buildShieldedCg2Actions(key, to, keysOf(g), payload, [permission], keyFor);
+  };
+  /** How many shielded key copies shieldedKeyActions would send (for the price shown before confirming). */
+  const shieldedKeyCopies = (g: InviteGroup, v: InviteGroupView, newcomers: string[], withLink: string[]) => {
+    if (roomKeysNow[g.id]?.shielded) return newcomers.length;
+    const state = moderation[g.id];
+    const members = g.members.map(m => m.account).filter(a => a !== account && state?.bans[a] === undefined && !v.left.includes(a));
+    return new Set([...members.filter(a => withLink.includes(a) || !!memberShieldKey(g, a)), ...newcomers]).size;
+  };
+  /** State of a join request to a room that requires Quantum Shield. */
+  const joinShield = (r: JoinRequest): { quantum: boolean; ready?: 'link' | 'offer'; pair?: ShieldPair; blocked?: string } => {
+    if (!isQuantumRoom(r.groupId)) return { quantum: false };
+    const g = invites[r.groupId], mine = g ? memberKey(g, account) : undefined;
+    if (!pq.upgraded || !mine) return { quantum: true, blocked: 'Upgrade your own key with Quantum Shield before admitting anyone to this room.' };
+    const pair = { peer: r.from, theirPub: r.publicKey, myPub: mine };
+    const st = pq.roomState(pair);
+    if (st.on) return { quantum: true, ready: 'link', pair };
+    if (st.incoming) return { quantum: true, ready: 'offer', pair };
+    return { quantum: true, blocked: 'No Quantum Shield key came with this request, so it cannot be admitted. They need the free key upgrade, then a new request.' };
+  };
+  /** What still has to happen in the open Quantum Shield room, for the status bar and its one action. */
+  const shieldPlan = (id: string) => {
+    const v = viewById(id);
+    if (!key || !v || v.status !== 'joined' || !isQuantumRoom(id)) return null;
+    const g = v.invite, mine = memberKey(g, account), state = moderation[id];
+    if (!mine) return null;
+    const hasKey = !!roomKeysNow[id]?.shielded;
+    if (!v.isCreator) {
+      const ownerPub = memberKey(g, g.creator);
+      if (!ownerPub) return null;
+      const pair = { peer: g.creator, theirPub: ownerPub, myPub: mine };
+      const st = pq.roomState(pair);
+      return { role: 'member' as const, v, pair, view: { role: 'member', upgraded: pq.upgraded, linked: st.on, waitingOwner: !!st.outgoing, hasKey, cost: messageCost(pq.offerParts) } satisfies RoomShieldView };
+    }
+    const members = g.members.map(m => m.account).filter(a => a !== account && state?.bans[a] === undefined && !v.left.includes(a));
+    const pairOf = (a: string): ShieldPair => ({ peer: a, theirPub: memberKey(g, a) as string, myPub: mine });
+    const linked = members.filter(a => !!memberShieldKey(g, a));
+    const waiting = members.filter(a => !linked.includes(a) && !!pq.roomState(pairOf(a)).incoming);
+    // Each approval is about 12 message parts; two per transaction keeps it within what one signature can carry.
+    const batch = waiting.slice(0, 2);
+    const copies = batch.length || !hasKey ? shieldedKeyCopies(g, v, batch, batch) : 0;
+    const cost = `${(batch.length * parseFloat(groupMessageCost(pq.acceptParts, 1)) + (copies ? parseFloat(groupMessageCost(1, copies)) : 0)).toFixed(4)} CHEESE`;
+    return { role: 'owner' as const, v, batch, pairOf, view: { role: 'owner', upgraded: pq.upgraded, members: members.length, linked: linked.length, waiting: waiting.length, batch: batch.length, hasKey, cost } satisfies RoomShieldView };
+  };
+  const [pendingShield, setPendingShield] = useState<string | null>(null);
+  const confirmShield = async () => {
+    const plan = pendingShield ? shieldPlan(pendingShield) : null;
+    if (!key || !plan || busy || !plan.view.upgraded) { setPendingShield(null); return false; }
+    const g = plan.v.invite, sender = senderKey(key, memberKey(g, account));
+    let actions: unknown[];
+    try {
+      if (plan.role === 'member') {
+        if (plan.view.linked || plan.view.waitingOwner) { setPendingShield(null); return false; }
+        const offer = pq.roomOfferText(plan.pair.theirPub, plan.pair.myPub);
+        actions = buildSendMessageActions(sender.account, plan.pair.peer, splitMessage(offer).map(part => encryptMemo(part, plan.pair.theirPub, sender.secretKey)), [permission], false);
+      } else {
+        const extra: Record<string, MaskedKey> = {};
+        actions = [];
+        for (const a of plan.batch) {
+          const pair = plan.pairOf(a), accept = pq.roomAccept(pair);
+          extra[a] = accept.key;
+          actions.push(...buildSendMessageActions(sender.account, a, splitMessage(accept.text).map(part => encryptMemo(part, pair.theirPub, sender.secretKey)), [permission], false));
+        }
+        actions.push(...shieldedKeyActions(g, plan.v, extra, plan.batch));
+        if (!actions.length) { setPendingShield(null); return false; }
+      }
+    } catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return false; }
+    setBusy(true);
+    try {
+      const r = await executeTransaction(actions, { successTitle: plan.role === 'member' ? 'Shield key sent to the owner' : plan.batch.length ? 'Members shielded' : 'Shielded room key started' });
+      if (!r.success || !r.txId) return false;
+      setPendingShield(null); await refresh();
+      return true;
+    } catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return false; }
     finally { setBusy(false); }
   };
   const keysOf = (g: InviteGroup) => Object.fromEntries(g.members.map(m => [m.account, m.publicKey]));
@@ -1904,6 +2040,11 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
 
   // ---- public rooms ----
   const roomJoinCost = JOIN_REQUEST_COST;
+  /** The key a join request to this listing is sent from (a rejoin uses the key the room still holds for me). */
+  const joinSender = (l: RoomListing) => key ? senderKey(key, viewById(l.id)?.invite.members.find(m => m.account === account)?.publicKey) : null;
+  /** A room that requires Quantum Shield also gets my shield key, unless I already have a link with its owner. */
+  const joinNeedsOffer = (l: RoomListing) => { const sender = joinSender(l); return !!l.quantum && !!sender && !pq.roomKeyFor(l.publicKey, sender.publicKey); };
+  const roomJoinCostFor = (l: RoomListing) => joinNeedsOffer(l) ? messageCost(1 + pq.offerParts) : roomJoinCost;
   const roomStatus = (l: RoomListing) => {
     if (l.creator === account) return 'own' as const;
     const found = viewById(l.id);
@@ -1918,11 +2059,15 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const askToJoin = async (l: RoomListing) => {
     if (!key || busy || l.creator === account || blocked.includes(l.creator)) return false;
     // The request carries my public key, so no published key is needed; only the creator can read the request.
+    // A rejoin must come from the key the room still holds for me (it may be a retired one).
+    const sender = joinSender(l);
+    if (!sender) return false;
+    if (l.quantum && !pq.upgraded) { setPqUpgradeOpen(true); toast({ title: 'This room requires Quantum Shield', description: 'Upgrade your key first (free), then ask to join again.' }); return false; }
     setBusy(true);
     try {
-      // A rejoin must come from the key the room still holds for me (it may be a retired one).
-      const retainedKey = viewById(l.id)?.invite.members.find(m => m.account === account)?.publicKey;
-      const r = await executeTransaction(buildJoinRequestActions(senderKey(key, retainedKey), l.creator, l.publicKey, l.id, [permission], joinNote), { successTitle: `Request sent to ${l.creator}` }, { paid: true });
+      // The offer is an ordinary classical-encrypted handshake notice in the same transaction as the request.
+      const shield = joinNeedsOffer(l) ? splitMessage(pq.roomOfferText(l.publicKey, sender.publicKey)).map(part => encryptMemo(part, l.publicKey, sender.secretKey)) : [];
+      const r = await executeTransaction(buildJoinRequestActions(sender, l.creator, l.publicKey, l.id, [permission], joinNote, shield), { successTitle: `Request sent to ${l.creator}` }, { paid: true });
       if (!r.success) return false;
       [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms));
     } catch (e) { toast({ title: 'Could not send', description: (e as Error).message, variant: 'destructive' }); return false; }
@@ -1932,11 +2077,12 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     setAskingRoom(null);
     return true;
   };
-  const listRoom = async (id: string, info: { name: string; topic: string; tags: string[] }) => {
+  const listRoom = async (id: string, info: { name: string; topic: string; tags: string[] }, quantum: boolean) => {
     const v = viewById(id);
     if (!key || !v || !v.isCreator) return false;
+    if (quantum && !pq.upgraded) { toast({ title: 'Upgrade your key with Quantum Shield first', description: 'Or untick "Require Quantum Shield" for this room.', variant: 'destructive' }); return false; }
     let memo: string;
-    try { memo = encodeListing({ id, ...info, publicKey: keysOf(v.invite)[account] ?? key.publicKey, creatorName: key.displayName, members: Math.max(1, v.joined.length), ...(v.avatar ? { avatar: v.avatar.pixels } : {}) }); saveRoomInfo(account, id, info); }
+    try { memo = encodeListing({ id, ...info, publicKey: keysOf(v.invite)[account] ?? key.publicKey, creatorName: key.displayName, members: Math.max(1, v.joined.length), quantum, ...(v.avatar ? { avatar: v.avatar.pixels } : {}) }); saveRoomInfo(account, id, info); }
     catch (e) { toast({ title: (e as Error).message, variant: 'destructive' }); return false; }
     // Publish the immutable protected roster privately to every member in the same paid transaction.
     const protectedMembers = moderation[id]?.protected ?? v.invite.members.map(m => m.account);
@@ -1945,7 +2091,13 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     // A room that is already listed pays the cheap update fee; a fresh (or re-)listing pays the 100 CHEESE listing fee.
     const isUpdate = listedIds.has(id);
     if (!canListRooms) { toast({ title: 'Only CHEESEHub admins can list public rooms', description: 'Your room stays private; you can still invite people to it.', variant: 'destructive' }); return false; }
-    return sendRoomPolicy(v, memo, payload, to, true, isUpdate ? ROOM_FEE_QUANTITY : LISTING_FEE_QUANTITY);
+    const done = await sendRoomPolicy(v, memo, payload, to, true, isUpdate ? ROOM_FEE_QUANTITY : LISTING_FEE_QUANTITY);
+    if (done) {
+      // Remembered at once; the chain listing confirms it when it is next read.
+      const next = mergeQuantumRooms(loadQuantumRooms(account), [{ id, on: quantum, at: Date.now() }]);
+      saveQuantumRooms(account, next); setQuantumRooms(next);
+    }
+    return done;
   };
   const sendRoomPolicy = async (v: InviteGroupView, memo: string, payload: string, to: string[], listed: boolean, feeQuantity = ROOM_FEE_QUANTITY) => {
     if (!key || busy) return false;
@@ -2002,7 +2154,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
       // Removing someone from a shared-key room rotates the key for everyone else in the same transaction.
       const rk = pendingModeration.action === 'ban' ? roomKeysNow[plan.v.invite.id] : undefined;
       const keepers = plan.to.filter(a => a !== pendingModeration.member);
-      if (rk && keepers.length) actions.push(...buildCg2Actions(key, keepers, keysOf(plan.v.invite), encodeRoomKeyControl(plan.v.invite.id, rk.epoch + 1, newRoomKeyBytes()), [permission]));
+      if (rk && keepers.length) actions.push(...(isQuantumRoom(plan.v.invite.id) ? shieldedKeyActions(plan.v.invite, plan.v, {}, [], true, [pendingModeration.member])
+        : buildCg2Actions(key, keepers, keysOf(plan.v.invite), encodeRoomKeyControl(plan.v.invite.id, rk.epoch + 1, newRoomKeyBytes()), [permission])));
       const r = await executeTransaction(actions, { successTitle: moderationTitles[pendingModeration.action] });
       if (!r.success || !r.txId) return false;
       setPendingModeration(null); await refresh();
@@ -2014,6 +2167,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const joinPlan = (r: JoinRequest, note = joinNote) => {
     if (!joinRequests.some(p => p.groupId === r.groupId && p.from === r.from && p.time === r.time && p.publicKey === r.publicKey)) return null;
     const v = viewById(r.groupId);
+    const shield = joinShield(r);
+    if (shield.quantum && (shield.blocked || !shield.pair)) return null;
     const retained = v?.invite.members.find(m => m.account === r.from);
     if (!v || !v.isCreator || !listedIds.has(r.groupId) || (retained ? !v.left.includes(r.from) || retained.publicKey !== r.publicKey : v.invite.members.length >= MAX_PUBLIC_ROOM_MEMBERS) || restrictedAt(moderation[r.groupId], r.from, Date.now())) return null;
     if (v.invite.members.length > MAX_INVITE_MEMBERS && !moderation[r.groupId]?.listed) return null;
@@ -2032,16 +2187,34 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     let profiles: string | null = null;
     try { profiles = encodeRoomProfiles(updated.id, roomProfileEntries(v.invite, { account, displayName: key?.displayName, avatar: key?.avatar }, names, avatars, roomProfiles, [...(state?.admins ?? []), ...(state?.protected ?? [])])); } catch { profiles = null; }
     const deltaTo = retained ? [...to, r.from] : to;
-    return { v, updated, payload, delta, deltaTo, policy, snapshot, profiles, to, cost: `${(parseFloat(cg2Cost(payload, 1)) + (deltaTo.length ? parseFloat(cg2Cost(delta, deltaTo.length)) : 0) + parseFloat(cg2Cost(policy, to.length + 1)) + parseFloat(cg2Cost(snapshot, 1)) + (profiles ? parseFloat(cg2Cost(profiles, 1)) : 0)).toFixed(4)} CHEESE` };
+    // Quantum Shield: the accept notice for the requester's key, plus the shielded room key copies.
+    const shieldCost = shield.quantum ? (shield.ready === 'offer' ? parseFloat(groupMessageCost(pq.acceptParts, 1)) : 0) + parseFloat(groupMessageCost(1, shieldedKeyCopies(updated, v, [r.from], [r.from]))) : 0;
+    return { v, updated, payload, delta, deltaTo, policy, snapshot, profiles, to, shield, cost: `${(shieldCost + parseFloat(cg2Cost(payload, 1)) + (deltaTo.length ? parseFloat(cg2Cost(delta, deltaTo.length)) : 0) + parseFloat(cg2Cost(policy, to.length + 1)) + parseFloat(cg2Cost(snapshot, 1)) + (profiles ? parseFloat(cg2Cost(profiles, 1)) : 0)).toFixed(4)} CHEESE` };
   };
   const confirmJoin = async () => {
     if (!acceptingJoin || busy) return false;
     const plan = joinPlan(acceptingJoin);
     if (!plan) { toast({ title: 'This room is full or the request is out of date', variant: 'destructive' }); setAcceptingJoin(null); return false; }
     if (!key) return false;
+    // A Quantum Shield room answers the requester's shield key and seals the room key under that link;
+    // nothing about the key ever travels under ordinary encryption.
+    let keyActions: unknown[];
+    try {
+      if (plan.shield.quantum) {
+        const sender = senderKey(key, memberKey(plan.updated, account));
+        const extra: Record<string, MaskedKey> = {};
+        keyActions = [];
+        if (plan.shield.ready === 'offer' && plan.shield.pair) {
+          const accept = pq.roomAccept(plan.shield.pair);
+          extra[acceptingJoin.from] = accept.key;
+          keyActions.push(...buildSendMessageActions(sender.account, acceptingJoin.from, splitMessage(accept.text).map(part => encryptMemo(part, acceptingJoin.publicKey, sender.secretKey)), [permission], false));
+        }
+        keyActions.push(...shieldedKeyActions(plan.updated, plan.v, extra, [acceptingJoin.from]));
+      } else keyActions = roomKeysNow[plan.updated.id] ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyControl(plan.updated.id, roomKeysNow[plan.updated.id].epoch, roomKeysNow[plan.updated.id].key), [permission])
+        : roomKeyOffs.some(off => off.room === plan.updated.id) ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyOff(plan.updated.id, latestRoomKeyEpoch(plan.updated.id, roomKeyList, roomKeyOffs)), [permission]) : [];
+    } catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return false; }
     const actions = [...buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.payload, [permission]), ...(plan.deltaTo.length ? buildCg2Actions(key, plan.deltaTo, keysOf(plan.updated), plan.delta, [permission]) : []), ...buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.snapshot, [permission]), ...(plan.profiles ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.profiles, [permission]) : []), ...buildCg2Actions(key, [...plan.to, acceptingJoin.from], keysOf(plan.updated), plan.policy, [permission]),
-      ...(roomKeysNow[plan.updated.id] ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyControl(plan.updated.id, roomKeysNow[plan.updated.id].epoch, roomKeysNow[plan.updated.id].key), [permission])
-        : roomKeyOffs.some(off => off.room === plan.updated.id) ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyOff(plan.updated.id, latestRoomKeyEpoch(plan.updated.id, roomKeyList, roomKeyOffs)), [permission]) : [])];
+      ...keyActions];
     setBusy(true);
     let r;
     try { r = await executeTransaction(actions, { successTitle: `${acceptingJoin.from} invited to ${plan.v.name}` }); }
@@ -2220,7 +2393,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
           metaCost={metaCost} onNameChange={name => setEditingInvite({ ...editingInvite, name })} onPaint={() => setPaintingInvite(true)} onUpdateMeta={confirmMeta}
           listCost={fee(LISTING_FEE_QUANTITY)} updateCost={fee(ROOM_FEE_QUANTITY)} unlistCost={fee(ROOM_FEE_QUANTITY)}
           initialName={current?.name ?? v.name} initialTopic={(current ?? saved)?.topic ?? ''} initialTags={(current ?? saved)?.tags ?? []}
-          onList={info => listRoom(v.invite.id, info)} onUnlist={() => unlistRoom(v.invite.id)}
+          initialQuantum={isListed ? isQuantumRoom(v.invite.id) : undefined} quantumReady={pq.upgraded} onUpgradeQuantum={() => setPqUpgradeOpen(true)}
+          onList={(info, quantum) => listRoom(v.invite.id, info, quantum)} onUnlist={() => unlistRoom(v.invite.id)}
           onEditLog={v.isCreator && isListed ? () => setEditLogRoom(v.invite.id) : undefined}
           onClose={() => setEditingInvite(null)} />;
       })()}
@@ -2293,11 +2467,11 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         </DialogContent>
       </Dialog>}
       <DiscoverRoomsDialog open={roomsOpen} onOpenChange={setRoomsOpen} listings={directoryListings} loading={roomsLoading}
-        refresh={() => void refetchRooms()} account={account} nameFor={nameFor} roomStatus={roomStatus} joinCost={roomJoinCost} onAsk={l => { setRoomsOpen(false); setJoinNote(''); setAskingRoom(l); }}
+        refresh={() => void refetchRooms()} account={account} nameFor={nameFor} roomStatus={roomStatus} joinCost={roomJoinCost} joinCostFor={roomJoinCostFor} onAsk={l => { setRoomsOpen(false); setJoinNote(''); setAskingRoom(l); }}
         onReport={l => { setRoomsOpen(false); setReportingRoom(l); }} />
       {reportingRoom && <ReportRoomDialog room={reportingRoom} busy={reportBusy} onReport={reason => void reportRoom(reportingRoom, reason)} onClose={() => setReportingRoom(null)} />}
-      {askingRoom && <PaidActionDialog title={`🌐 Ask to join ${askingRoom.name}`} cost={roomJoinCost} confirmLabel="Pay & ask" busy={busy}
-        description={`Sends ${askingRoom.creatorName || nameFor(askingRoom.creator)} an encrypted request at the ordinary message rate, with no extra owner fee. If they accept, an invite appears in your Groups and you choose Join or Decline. The request payment is not refunded if declined.`}
+      {askingRoom && <PaidActionDialog title={`🌐 Ask to join ${askingRoom.name}`} cost={roomJoinCostFor(askingRoom)} confirmLabel={askingRoom.quantum && !pq.upgraded ? 'Upgrade key first' : 'Pay & ask'} busy={busy}
+        description={`Sends ${askingRoom.creatorName || nameFor(askingRoom.creator)} an encrypted request at the ordinary message rate, with no extra owner fee. If they accept, an invite appears in your Groups and you choose Join or Decline. The request payment is not refunded if declined.${askingRoom.quantum ? (pq.upgraded ? (joinNeedsOffer(askingRoom) ? ` ⚛️ This room requires Quantum Shield (experimental, not independently reviewed), so the request also carries your shield key: ${pq.offerParts} extra message parts.` : ' ⚛️ This room requires Quantum Shield; you already have a shield link with its owner.') : ' ⚛️ This room requires Quantum Shield (experimental). Your key needs the free upgrade first; nothing is sent until then.') : ''}`}
         onConfirm={() => askToJoin(askingRoom)} onClose={() => setAskingRoom(null)}>
         <JoinNoteField value={joinNote} onChange={setJoinNote} disabled={busy} placeholder="e.g. Hey, it's John from work" />
       </PaidActionDialog>}
@@ -2321,7 +2495,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                     hardening={hardening} setHardening={setHardening}
                     quantumSlot={lockedFile ? <div className="space-y-2 text-sm">
                       <p>Post-quantum key: <span className={pq.upgraded ? 'text-cheese' : 'text-muted-foreground'}>{pq.upgraded ? 'Sealed' : 'Not sealed'}</span></p>
-                      <p className="text-xs text-muted-foreground">Experimental direct-chat testing is available. Not independently reviewed; use non-sensitive messages. Rooms, groups and voice are unchanged.</p>
+                      <p className="text-xs text-muted-foreground">Experimental: direct chats after a handshake, and public rooms that require it. Not independently reviewed; use non-sensitive messages. Private groups and voice are unchanged.</p>
                       {!pq.upgraded && <Button size="sm" className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => setPqUpgradeOpen(true)}>Upgrade key</Button>}
                     </div> : undefined}
                     nightcrawlerSlot={privacyOpen ? <CryptNightcrawler key={account} account={account} canSetup={canLock && String(session.permission) === 'active'} execute={executeDirect} vault={vault} /> : undefined}
@@ -2375,8 +2549,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         onOpenProfile={setProfileOf}
         onSearch={() => setSearchOpen(true)} onMarkRead={markAllRead}
         sharedKey={activeInvite && activeInvite.isCreator && activeInvite.status === 'joined' && listedIds.has(activeInvite.invite.id)
-          ? { on: !!roomKeysNow[activeInvite.invite.id], onSend: () => void sendRoomKey(activeInvite.invite.id), onDisable: () => void sendRoomKey(activeInvite.invite.id, true) }
-          : activeInvite ? { on: !!roomKeysNow[activeInvite.invite.id] } : undefined}
+          ? { on: !!roomKeysNow[activeInvite.invite.id], quantum: activeQuantum, onSend: () => void sendRoomKey(activeInvite.invite.id), onDisable: activeQuantum ? undefined : () => void sendRoomKey(activeInvite.invite.id, true) }
+          : activeInvite ? { on: !!roomKeysNow[activeInvite.invite.id], quantum: activeQuantum } : undefined}
         />
       {active && contacts[active] && !activeGroup && !activeInvite && <SafetyNumberDialog open={safetyOpen} onOpenChange={setSafetyOpen}
         me={{ account, publicKey: key.publicKey }} partner={{ account: active, publicKey: contacts[active] }} partnerName={nameFor(active)}
@@ -2396,6 +2570,22 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
         {pq.bannerVisible && !hiddenGuidance.includes('quantum-upgrade') && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} onNever={() => hideGuidance('quantum-upgrade')} />}
         {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
           cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
+        {activeInvite && activeQuantum && (() => {
+          const plan = shieldPlan(activeInvite.invite.id);
+          return plan ? <CryptRoomShieldBar view={plan.view} busy={busy} onUpgrade={() => setPqUpgradeOpen(true)} onAct={() => setPendingShield(activeInvite.invite.id)} /> : null;
+        })()}
+        {pendingShield && (() => {
+          const plan = shieldPlan(pendingShield);
+          if (!plan) return null;
+          const owner = nameFor(plan.v.invite.creator);
+          return <PaidActionDialog busy={busy} cost={plan.view.cost} onConfirm={confirmShield} onClose={() => setPendingShield(null)}
+            title={plan.role === 'member' ? `⚛️ Send your shield key to ${owner}` : plan.batch.length ? `⚛️ Shield ${plan.batch.length} member${plan.batch.length === 1 ? '' : 's'}` : '⚛️ Start shielded room key'}
+            confirmLabel={plan.role === 'member' ? 'Pay & send' : plan.batch.length ? 'Pay & shield' : 'Pay & start'}
+            description={plan.role === 'member'
+              ? `Sends ${owner} your Quantum Shield key in ${pq.offerParts} encrypted message parts. Once they approve, they send you the room key under it. Experimental and not independently reviewed.`
+              : plan.batch.length ? `Answers ${plan.batch.map(nameFor).join(' and ')} (${pq.acceptParts} message parts each) and sends ${plan.view.hasKey ? 'them the room key' : 'every shielded member a new room key'} under Quantum Shield. Experimental and not independently reviewed.`
+              : 'Sends every shielded member a new room key under Quantum Shield, so messages can be sent. Members without a shield link get no key until they send theirs.'} />;
+        })()}
         <QuantumUpgradeDialog open={pqUpgradeOpen} onOpenChange={setPqUpgradeOpen}
           onUpgrade={async () => { const r = await pq.upgrade(); pqFileRef.current = r.file; return { backedUp: r.backedUp }; }}
           onDownload={() => { const f = pqFileRef.current ?? lockedFile; if (f) download(privateKeyName(account), f); }} />
@@ -2523,9 +2713,12 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
               </div>
             ) : activeInvite && !recipients.length ? (
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Nobody else has joined yet. You can send messages once someone joins.</p>
+            ) : shieldBlocked ? (
+              <p className="text-sm text-muted-foreground p-4 border-t border-border">⚛️ This room requires Quantum Shield (experimental). You can send messages once the shielded room key reaches you; see the notice above the chat.</p>
             ) : missingKeys.length ? (
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Public keys needed: {missingKeys.join(', ')}. Add them by name or load their public files.</p>
-            ) : (
+            ) : (<>
+              {activeQuantum && !hiddenGuidance.includes('quantum-room-voice') && <QuantumVoiceNotice onNever={() => hideGuidance('quantum-room-voice')} />}
               <CryptComposer account={account} active={active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
                 replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText} voice={voice} setVoice={setVoice}
                 tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs}
@@ -2544,7 +2737,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
                     currentKey={instant.key?.privateKey ?? null} idleLimit={instant.idleLimit} setIdleLimit={instant.setIdleLimit} />
                   </>}
                 </>} />
-            )}
+            </>)}
           </>
         )}
       </section>

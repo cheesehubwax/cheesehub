@@ -21,7 +21,9 @@ import type { ConversationEntry } from '@/lib/cryptGroups';
 import { encodeGroupText, eventFromMember, memberKey, parseCg2, type Cg2Event, type InviteGroup } from '@/lib/cryptInviteGroups';
 
 export const ROOM_STREAM_TO = 'eosio.null';
-export interface RoomKey { room: string; epoch: number; key: string; /** chain time (ms) the owner sent it */ since: number }
+export interface RoomKey { room: string; epoch: number; key: string; /** chain time (ms) the owner sent it */ since: number;
+  /** Every copy of this key I can see travelled only under a Quantum Shield session key (cryptRoomShield.ts). */
+  shielded?: boolean }
 export interface RoomKeyOff { room: string; epoch: number }
 
 export const newRoomKeyBytes = (random: (n: number) => Uint8Array = nacl.randomBytes) => encodeBase64(random(32));
@@ -69,27 +71,34 @@ function openRoomPartWithKey(memo: string, subkey: Uint8Array): string | null {
  * Owner-sent room keys I hold, oldest first. Only the room's creator, writing to me with the roster-pinned
  * key pair, can deliver one; the first key seen per epoch wins so a replayed copy cannot replace it.
  */
-export function collectRoomKeys(events: readonly Cg2Event[], invites: Record<string, InviteGroup>, me: string): RoomKey[] {
+export function collectRoomKeys(events: readonly Cg2Event[], invites: Record<string, InviteGroup>, me: string, shielded?: ReadonlySet<string>): RoomKey[] {
   const out = new Map<string, RoomKey>();
   for (const e of [...events].sort((a, b) => a.time - b.time)) {
     if (e.control.kind !== 'roomkey' || e.to !== me) continue;
     const g = eventFromMember(e, invites, me);
     if (!g || !g.publicRoom || e.from !== g.creator) continue;
     const id = `${g.id}:${e.control.epoch}`;
-    if (!out.has(id)) out.set(id, { room: g.id, epoch: e.control.epoch, key: e.control.key, since: e.time });
+    noteCopy(out, id, { room: g.id, epoch: e.control.epoch, key: e.control.key, since: e.time }, !!shielded?.has(e.key));
   }
   return [...out.values()];
 }
 
+/** First key per epoch wins; it stays shielded only while every copy of that same key was shielded. */
+function noteCopy(out: Map<string, RoomKey>, id: string, k: RoomKey, shielded: boolean) {
+  const held = out.get(id);
+  if (!held) out.set(id, { ...k, shielded });
+  else if (held.key === k.key && !shielded) held.shielded = false;
+}
+
 /** Keys I sent as owner (my own outgoing roomkey controls), for rooms I created. */
-export function ownedRoomKeys(events: readonly Cg2Event[], invites: Record<string, InviteGroup>, me: string): RoomKey[] {
+export function ownedRoomKeys(events: readonly Cg2Event[], invites: Record<string, InviteGroup>, me: string, shielded?: ReadonlySet<string>): RoomKey[] {
   const out = new Map<string, RoomKey>();
   for (const e of [...events].sort((a, b) => a.time - b.time)) {
     if (e.control.kind !== 'roomkey' || e.from !== me) continue;
     const g = invites[e.control.id];
     if (!g || g.creator !== me || !eventFromMember(e, invites, me)) continue;
     const id = `${g.id}:${e.control.epoch}`;
-    if (!out.has(id)) out.set(id, { room: g.id, epoch: e.control.epoch, key: e.control.key, since: e.time });
+    noteCopy(out, id, { room: g.id, epoch: e.control.epoch, key: e.control.key, since: e.time }, !!shielded?.has(e.key));
   }
   return [...out.values()];
 }
