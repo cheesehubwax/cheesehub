@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import { clearPendingSetup, loadPendingSetup, savePendingSetup, verifiedCreationPayment, checkCreationPayment, findRecentCreationPayment } from '@/lib/cryptKeySetupRecovery';
 import { clearVerifiedKeys, isVerifiedKey, openLockedKey, sealKey, type LockedKeyFile } from '@/lib/cryptKeyLock';
 import { generateKey } from '@/lib/cheeseCrypt';
@@ -53,12 +54,12 @@ describe('interrupted phone setup', () => {
     await expect(sealKey(async () => { if (++calls === 2) throw new Error('cancelled'); return 'SIG_K1_abc'; }, key, 'alice', file => savePendingSetup('alice', id, file))).rejects.toThrow('cancelled');
     const pending = loadPendingSetup('alice');
     expect(pending?.file?.publicKey).toBe(key.publicKey);
-    expect(JSON.stringify(pending)).not.toContain(key.secretKey);
+    expect(JSON.stringify(pending)).not.toContain(secretB64(key.secretKey));
     expect(JSON.stringify(pending)).not.toContain('SIG_K1_abc');
     expect(isVerifiedKey(key)).toBe(false);
     if (!pending?.file) throw new Error('Missing checkpoint');
     const opened = await openLockedKey(async () => 'SIG_K1_abc', pending.file, 'alice');
-    expect(opened.secretKey).toBe(key.secretKey);
+    expect(secretB64(opened.secretKey)).toBe(secretB64(key.secretKey));
     expect(isVerifiedKey(opened)).toBe(true);
     await expect(openLockedKey(async () => 'SIG_K1_wrong', pending.file, 'alice')).rejects.toThrow();
     expect(loadPendingSetup('bob')).toBeNull();

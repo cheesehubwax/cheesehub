@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { plainKeyFile, secretB64 } from './cryptTestKeys';
+import type { MessagingKey } from '@/lib/cheeseCrypt';
 import { generateKey, toPublicFile } from '@/lib/cheeseCrypt';
 import { decodeKeyFileBytes, readKeyFileJson } from '@/lib/cryptKeyFileText';
 import { findPrivateKey, readFriendKeys, readVaultMarks, writeVaultMarks, type DirHandle } from '@/lib/cryptVault';
@@ -30,7 +32,7 @@ function fakeDir(name: string, files: Record<string, string | Uint8Array> = {}, 
 
 describe('finding key files by their contents', () => {
   const key = generateKey('alice');
-  const json = JSON.stringify(key);
+  const json = JSON.stringify(plainKeyFile(key));
 
   it('reads UTF-8 with BOM, UTF-16 with BOM and BOM-less UTF-16 key files', async () => {
     const bom8 = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(json)]);
@@ -43,7 +45,7 @@ describe('finding key files by their contents', () => {
   it('finds the private key whatever the file is called, in a differently-cased key folder', async () => {
     const keys = fakeDir('My Private Key', { 'notes.txt': 'hello', 'backup copy.json.txt': utf16le(json, true) });
     const root = fakeDir('cheesecrypt', {}, { 'My Private Key': keys });
-    expect(((await findPrivateKey(root, 'alice')) as { secretKey?: string } | null)?.secretKey).toBe(key.secretKey);
+    expect(secretB64(((await findPrivateKey(root, 'alice')) as MessagingKey).secretKey)).toBe(secretB64(key.secretKey));
     expect(await findPrivateKey(root, 'bob')).toBeNull();
   });
 
@@ -56,16 +58,16 @@ describe('finding key files by their contents', () => {
 
   it('finds a private key in a stray nested folder, but never one inside friends/', async () => {
     const carol = generateKey('carol');
-    const stray = fakeDir('old backups', { 'carol.json': JSON.stringify(carol) });
+    const stray = fakeDir('old backups', { 'carol.json': JSON.stringify(plainKeyFile(carol)) });
     const nested = fakeDir('stuff', {}, { 'old backups': stray });
-    const root = fakeDir('cheesecrypt', {}, { stuff: nested, friends: fakeDir('friends', { 'alice.json': JSON.stringify(key) }) });
-    expect(((await findPrivateKey(root, 'carol')) as { secretKey?: string } | null)?.secretKey).toBe(carol.secretKey);
+    const root = fakeDir('cheesecrypt', {}, { stuff: nested, friends: fakeDir('friends', { 'alice.json': json }) });
+    expect(secretB64(((await findPrivateKey(root, 'carol')) as MessagingKey).secretKey)).toBe(secretB64(carol.secretKey));
     expect(await findPrivateKey(root, 'alice')).toBeNull();
   });
 
   it('lists the accounts keys were found for, to explain a miss', async () => {
     const { listPrivateKeyAccounts } = await import('@/lib/cryptVault');
-    const root = fakeDir('cheesecrypt', {}, { 'my private key': fakeDir('my private key', { 'a.json': JSON.stringify(key), 'b.json': JSON.stringify(generateKey('bob')) }) });
+    const root = fakeDir('cheesecrypt', {}, { 'my private key': fakeDir('my private key', { 'a.json': json, 'b.json': JSON.stringify(plainKeyFile(generateKey('bob'))) }) });
     expect((await listPrivateKeyAccounts(root)).sort()).toEqual(['alice', 'bob']);
     expect(await listPrivateKeyAccounts(fakeDir('cheesecrypt'))).toEqual([]);
   });

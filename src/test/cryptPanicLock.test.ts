@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { createDoubleEscDetector, DEFAULT_IDLE_MINUTES, idleExpired, loadIdleMinutes, saveIdleMinutes } from '@/lib/cryptPanicLock';
-import { forgetSessionKey, generateKey, loadKey, saveKey } from '@/lib/cheeseCrypt';
+import { generateKey, loadKey, saveKey } from '@/lib/cheeseCrypt';
+import { isVerifiedKey, sealKey, wipeUnlockedSecrets } from '@/lib/cryptKeyLock';
 
 describe('panic lock', () => {
   beforeEach(() => localStorage.clear());
@@ -21,9 +22,15 @@ describe('panic lock', () => {
     const s = createDoubleEscDetector();
     expect(s(1000)).toBe(false); expect(s(1601)).toBe(false);
   });
-  it('forgetSessionKey drops the unlocked key from memory', () => {
-    const k = generateKey('alice');
-    saveKey(k); expect(loadKey('alice')?.publicKey).toBe(k.publicKey);
-    forgetSessionKey('alice'); expect(loadKey('alice')).toBeNull();
+  it('locking forgets and overwrites the unlocked key, for every account', async () => {
+    const k = generateKey('alice'), other = generateKey('bob');
+    await sealKey(async () => 'SIG_K1_abc', k, 'alice');
+    saveKey(k); saveKey(other);
+    expect(loadKey('alice')?.publicKey).toBe(k.publicKey);
+    expect(isVerifiedKey(k)).toBe(true);
+    wipeUnlockedSecrets();
+    expect(loadKey('alice')).toBeNull(); expect(loadKey('bob')).toBeNull();
+    expect(k.secretKey.wiped).toBe(true); expect(other.secretKey.wiped).toBe(true);
+    expect(isVerifiedKey(k)).toBe(false);
   });
 });

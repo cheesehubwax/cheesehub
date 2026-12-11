@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { maskKey } from '@/lib/cryptMaskedKey';
 import nacl from 'tweetnacl';
 import { encodeBase64 } from 'tweetnacl-util';
 import { encryptMemo } from '@/lib/cheeseCrypt';
@@ -25,7 +26,7 @@ const ctl = (from: string, to: string, time: number, control = parsed(encodeRoom
 describe('shared room key', () => {
   it('memos have the same length as an ordinary padded message', () => {
     const k = nacl.box.keyPair();
-    const normal = encryptMemo('hi', encodeBase64(k.publicKey), encodeBase64(k.secretKey));
+    const normal = encryptMemo('hi', encodeBase64(k.publicKey), maskKey(k.secretKey));
     const [stealth] = sealRoomText(rk, 'bob', 'hi');
     expect(stealth.startsWith('CRYPT2:')).toBe(true);
     expect(stealth.length).toBe(normal.length);

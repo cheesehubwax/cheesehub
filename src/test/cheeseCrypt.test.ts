@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { plainKeyFile, secretB64 } from './cryptTestKeys';
 import {
   generateKey, encryptMemo, decryptMemo, MAX_PLAINTEXT_BYTES, MEMO_MAX_BYTES, buildSendMessageActions,
   buildCreateKeyActions, buildPublishKeyActions, MESSAGE_TOTAL_QUANTITY, keyMemo, parseKeyFile, toPublicFile,
@@ -41,7 +42,7 @@ describe('CHEESECrypt', () => {
     ]);
   });
   it('accepts original key files and rejects mismatched private keys', () => {
-    expect(parseKeyFile(JSON.parse(JSON.stringify(a)))?.type).toBe('gpk-msg-key');
+    expect(parseKeyFile(JSON.parse(JSON.stringify(plainKeyFile(a))))?.type).toBe('gpk-msg-key');
     expect(parseKeyFile({ ...a, publicKey: b.publicKey })).toBeNull();
     expect(parseKeyFile(toPublicFile(b))?.type).toBe('gpk-msg-pubkey');
   });

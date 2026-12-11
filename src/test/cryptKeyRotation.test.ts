@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import {
   applyContactRotation, encryptMemo, generateKey, loadContacts, loadPreviousKeys, saveContact, splitMessage, KEY_PREFIX, type ChainMemo, type MessagingKey,
 } from '@/lib/cheeseCrypt';
@@ -14,7 +15,7 @@ import { decryptMemo } from '@/lib/cheeseCrypt';
 const T0 = Date.parse('2026-01-01T00:00:00Z');
 type Act = { account: string; data: { to: string; memo: string; quantity: string } };
 const memoRow = (from: string, to: string, memo: string, time: number, n = 0): ChainMemo => ({ txId: `tx${time}${n}`, time, from, to, memo, quantity: '0.0001 CHEESE' });
-const textOf = (from: string, to: string, text: string, theirPub: string, mySecret: string, time: number) =>
+const textOf = (from: string, to: string, text: string, theirPub: string, mySecret: MessagingKey['secretKey'], time: number) =>
   splitMessage(text).map((p, i) => memoRow(from, to, encryptMemo(p, theirPub, mySecret), time, i));
 
 let alice0: MessagingKey, bob: MessagingKey, ring: MessagingKey;
@@ -132,8 +133,8 @@ describe('locked ring files', () => {
     const file = toLockedFile(ring, await lockSecret(ring.secretKey, sig));
     const parsed = parseLockedKeyFile(JSON.parse(JSON.stringify(file)))!;
     expect(parsed.retired).toHaveLength(1);
-    expect(JSON.stringify(parsed)).not.toContain(alice0.secretKey);
-    expect(fromLockedFile(parsed, ring.secretKey).retired![0].secretKey).toBe(alice0.secretKey);
+    expect(JSON.stringify(parsed)).not.toContain(secretB64(alice0.secretKey));
+    expect(secretB64(fromLockedFile(parsed, ring.secretKey).retired![0].secretKey)).toBe(secretB64(alice0.secretKey));
   });
 
   it('older files without retired keys still parse the same', async () => {

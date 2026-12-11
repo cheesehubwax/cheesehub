@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { secretB64, secretBytes } from './cryptTestKeys';
 import { decodeBase64, encodeBase64 } from 'tweetnacl-util';
-import { decryptMemoBytes, bytesToText, encryptDirectMemo, encryptMemo, generateKey, saveKey, forgetSessionKey, type MessagingKey } from '@/lib/cheeseCrypt';
+import { decryptMemoBytes, bytesToText, encryptDirectMemo, encryptMemo, generateKey, saveKey, type MessagingKey } from '@/lib/cheeseCrypt';
+import { clearHybridKeys } from '@/lib/cryptPqcRegistry';
+import { maskKey, sameKey } from '@/lib/cryptMaskedKey';
 import { buildAccept, derivePairState, encodeOffer, isPqcNotice, newHandshakeId, parsePqcNotice, pqcKeyPairFromSeed, type PqcEntry } from '@/lib/cryptPqcHandshake';
 import { mergeSessions, newPqcMaterial, openPqc, sealPqc, upgradeBannerVisible, UPGRADE_SNOOZE_MS, type PqcSession } from '@/lib/cryptPqcState';
 import { fromLockedFile, parseLockedKeyFile, toLockedFile, withPqc, type KeyLock } from '@/lib/cryptKeyLock';
@@ -32,7 +35,8 @@ describe('Quantum Shield handshake', () => {
     const sa = derivePairState(entries, ctx(a, b)), sb = derivePairState(entries, ctx(b, a));
     expect(sa.sessions).toHaveLength(1);
     expect(sb.sessions).toHaveLength(1);
-    expect(sa.sessions[0].root).toBe(sb.sessions[0].root);
+    expect(sameKey(sa.sessions[0].root, sb.sessions[0].root)).toBe(true);
+    expect(JSON.stringify(sa.sessions)).not.toContain(secretB64(sa.sessions[0].root));
     expect(sa.incoming).toBeNull(); expect(sa.outgoing).toBeNull();
   });
 
@@ -110,10 +114,10 @@ describe('Quantum Shield messages', () => {
     expect(hybrid.startsWith('CRYPT2:')).toBe(true);
     expect(bytesToText(decryptMemoBytes(hybrid, a.publicKey, b.secretKey)!)).toBe('hi there');
     expect(bytesToText(decryptMemoBytes(hybrid, b.publicKey, a.secretKey)!)).toBe('hi there');
-    forgetSessionKey(B);
+    clearHybridKeys(B);
     // Without the session the message is unreadable, even with the classical keys.
     expect(decryptMemoBytes(hybrid, a.publicKey, b.secretKey)).toBeNull();
-    forgetSessionKey(A);
+    clearHybridKeys(A);
     // No session: plain classical box.
     const plain = encryptDirectMemo('hi there', b.publicKey, a.secretKey);
     expect(bytesToText(decryptMemoBytes(plain, a.publicKey, b.secretKey)!)).toBe('hi there');
@@ -139,21 +143,21 @@ describe('Quantum Shield key file', () => {
     const k = { ...generateKey(A), pqc: newPqcMaterial() }, other = generateKey(A);
     const sealed = sealPqc(k.pqc!, k.secretKey);
     expect(() => openPqc(sealed, other.secretKey)).toThrow();
-    expect(openPqc(sealed, k.secretKey).seed).toBe(k.pqc!.seed);
+    expect(sameKey(openPqc(sealed, k.secretKey).seed, k.pqc!.seed)).toBe(true);
     const f = toLockedFile(k, lock);
     expect(parseLockedKeyFile({ ...f, pqc: { nonce: 'x', box: 'y' } })).toBeNull();
   });
 
   it('drops sessions of a destroyed key', () => {
     const k = { ...generateKey(A), pqc: newPqcMaterial() };
-    const s = (myPub: string, hid: string): PqcSession => ({ peer: B, myPub, theirPub: k.publicKey, hid, root: encodeBase64(new Uint8Array(32).fill(1)), at: 5 });
+    const s = (myPub: string, hid: string): PqcSession => ({ peer: B, myPub, theirPub: k.publicKey, hid, root: maskKey(new Uint8Array(32).fill(1)), at: 5 });
     const old = encodeBase64(decodeBase64(generateKey(A).publicKey));
     const ring = { ...k, retired: [{ publicKey: old, secretKey: k.secretKey, retiredAt: new Date().toISOString(), expiresAt: null }], pqc: { ...k.pqc!, sessions: [s(old, 'a'.repeat(16)), s(k.publicKey, 'b'.repeat(16))] } };
     expect(withoutRetired(ring, [old]).pqc!.sessions.map(x => x.hid)).toEqual(['b'.repeat(16)]);
   });
 
   it('merges sessions by handshake id, newest first', () => {
-    const base = { peer: B, myPub: encodeBase64(new Uint8Array(32)), theirPub: encodeBase64(new Uint8Array(32)), root: encodeBase64(new Uint8Array(32)) };
+    const base = { peer: B, myPub: encodeBase64(new Uint8Array(32)), theirPub: encodeBase64(new Uint8Array(32)), root: maskKey(new Uint8Array(32).fill(7)) };
     const m = mergeSessions([{ ...base, hid: '1'.repeat(16), at: 1 }], [{ ...base, hid: '2'.repeat(16), at: 9 }, { ...base, hid: '1'.repeat(16), at: 50 }]);
     expect(m.map(x => [x.hid[0], x.at])).toEqual([['2', 9], ['1', 1]]);
   });

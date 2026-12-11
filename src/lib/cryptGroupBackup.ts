@@ -6,6 +6,7 @@ import { validateHistory } from './cryptHistoryCache';
 import { memberKey, validateInvite, type InviteGroup, type LocalDecision } from './cryptInviteGroups';
 import type { RoomRequest } from './cryptRooms';
 import type { DirHandle } from './cryptVault';
+import { base64Ascii, wipeBytes, withUnmaskedKey } from './cryptMaskedKey';
 
 export interface GroupBackup {
   invites: Record<string, InviteGroup>;
@@ -14,7 +15,17 @@ export interface GroupBackup {
   controls: ChainMemo[];
 }
 export const groupBackupName = (account: string) => `${account}-cheesecrypt-groups.json`;
-const backupKey = (key: MessagingKey) => nacl.hash(decodeUTF8(`CHEESECrypt groups v1:${key.account}:${key.secretKey}`)).slice(0, 32);
+/**
+ * SHA-512("CHEESECrypt groups v1:<account>:<Base64 secret>") truncated to 32 bytes, exactly as before; the Base64
+ * form is built as bytes so the secret never becomes text. The caller overwrites the returned key.
+ */
+const backupKey = (key: Pick<MessagingKey, 'account' | 'secretKey'>) => withUnmaskedKey(key.secretKey, secret => {
+  const label = decodeUTF8(`CHEESECrypt groups v1:${key.account}:`), ascii = base64Ascii(secret);
+  const buf = new Uint8Array(label.length + ascii.length);
+  buf.set(label); buf.set(ascii, label.length);
+  const h = nacl.hash(buf);
+  try { return h.slice(0, 32); } finally { wipeBytes(ascii, buf, h); }
+});
 
 function validate(raw: unknown, key: MessagingKey): GroupBackup | null {
   const b = raw as Partial<GroupBackup> | null;
@@ -52,7 +63,9 @@ export async function readGroupBackup(root: DirHandle, key: MessagingKey): Promi
     const ring = [key, ...(key.retired ?? []).map(k => ({ ...key, ...k }))];
     const matched = ring.find(k => k.publicKey === envelope.publicKey);
     if (!matched) throw new Error('Group backup belongs to a different messaging key');
-    const plain = nacl.secretbox.open(decodeBase64(envelope.box), decodeBase64(envelope.nonce), backupKey(matched));
+    const openKey = backupKey(matched);
+    let plain: Uint8Array | null;
+    try { plain = nacl.secretbox.open(decodeBase64(envelope.box), decodeBase64(envelope.nonce), openKey); } finally { wipeBytes(openKey); }
     const parsed = plain ? validate(JSON.parse(encodeUTF8(plain)), key) : null;
     if (!parsed) throw new Error('Group backup could not be verified');
     return parsed;
@@ -68,8 +81,10 @@ export async function writeGroupBackup(root: DirHandle, key: MessagingKey, data:
   // Never replace an unreadable or different-key backup even if another tab changed it.
   await readGroupBackup(root, key);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-  const envelope = { type: 'cheesecrypt-groups', version: 1, account: key.account, publicKey: key.publicKey,
-    nonce: encodeBase64(nonce), box: encodeBase64(nacl.secretbox(decodeUTF8(JSON.stringify(checked)), nonce, backupKey(key))) };
+  const sealKey = backupKey(key);
+  let box: string;
+  try { box = encodeBase64(nacl.secretbox(decodeUTF8(JSON.stringify(checked)), nonce, sealKey)); } finally { wipeBytes(sealKey); }
+  const envelope = { type: 'cheesecrypt-groups', version: 1, account: key.account, publicKey: key.publicKey, nonce: encodeBase64(nonce), box };
   const writer = await (await root.getFileHandle(groupBackupName(key.account), { create: true })).createWritable();
   try { await writer.write(JSON.stringify(envelope)); await writer.close(); }
   catch (error) { await writer.abort?.().catch(() => {}); throw error; }

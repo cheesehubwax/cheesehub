@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { plainKeyFile, secretB64 } from './cryptTestKeys';
+import { MaskedKey } from '@/lib/cryptMaskedKey';
 import { PrivateKey, Transaction, Serializer } from '@wharfkit/antelope';
 import { generateKey, parseKeyFile, type MessagingKey } from '@/lib/cheeseCrypt';
 import {
@@ -56,7 +58,11 @@ describe('wallet-locked CHEESECrypt key files', () => {
     expect(json.secretKey).toBeUndefined();
     expect(parseKeyFile(json)).toBeNull(); // old readers never mistake it for a plain key
     const parsed = parseLockedKeyFile(json)!;
-    expect(fromLockedFile(parsed, await unlockSecret(parsed.lock, sign(wallet, k), parsed.publicKey))).toMatchObject({ account: 'alice', publicKey: k.publicKey, secretKey: k.secretKey, displayName: 'Alice' });
+    const reopened = fromLockedFile(parsed, await unlockSecret(parsed.lock, sign(wallet, k), parsed.publicKey));
+    expect(reopened).toMatchObject({ account: 'alice', publicKey: k.publicKey, displayName: 'Alice' });
+    expect(secretB64(reopened.secretKey)).toBe(secretB64(k.secretKey));
+    // The locked file and its JSON never contain the secret in any text form.
+    expect(JSON.stringify(file)).not.toContain(secretB64(k.secretKey));
   });
 
   it('another wallet cannot unlock, and tampering is rejected', async () => {
@@ -72,7 +78,9 @@ describe('wallet-locked CHEESECrypt key files', () => {
 
   it('plain v1 files still load, and malformed v2 files are refused', () => {
     const k = generateKey('alice');
-    expect(parseKeyFile(JSON.parse(JSON.stringify(k)))).toMatchObject({ secretKey: k.secretKey });
+    const loaded = parseKeyFile(JSON.parse(JSON.stringify(plainKeyFile(k)))) as MessagingKey;
+    expect(secretB64(loaded.secretKey)).toBe(secretB64(k.secretKey));
+    expect(loaded.secretKey).toBeInstanceOf(MaskedKey);
     expect(parseLockedKeyFile({ ...k, version: 2 })).toBeNull();
     expect(parseLockedKeyFile({ type: 'gpk-msg-key', version: 2, account: 'alice', publicKey: k.publicKey, lock: { scheme: 'wax-anchor-sig-v1', salt: '', nonce: '', ciphertext: '' } })).toBeNull();
   });
@@ -85,7 +93,7 @@ describe('wallet-locked CHEESECrypt key files', () => {
     let calls = 0;
     const file = await sealKey(async () => { calls++; return sign(wallet, k); }, k, 'alice');
     expect(calls).toBe(2);
-    expect((await openLockedKey(async () => sign(wallet, k), file, 'alice')).secretKey).toBe(k.secretKey);
+    expect(secretB64((await openLockedKey(async () => sign(wallet, k), file, 'alice')).secretKey)).toBe(secretB64(k.secretKey));
     await expect(openLockedKey(async () => sign(wallet, k), file, 'bob')).rejects.toThrow('locked to alice');
   });
 
@@ -105,7 +113,7 @@ describe('wallet-locked CHEESECrypt key files', () => {
     const k = generateKey('alice');
     const root = fakeDir('cheesecrypt');
     const dir = await root.getDirectoryHandle('my private key', { create: true }) as ReturnType<typeof fakeDir>;
-    dir.files.set('alice-cheesecrypt-key-PRIVATE.json', JSON.stringify(k));
+    dir.files.set('alice-cheesecrypt-key-PRIVATE.json', JSON.stringify(plainKeyFile(k)));
     const file = toLockedFile(k, await lockSecret(k.secretKey, sign(wallet, k)));
     await replaceWithLocked(root, file, k);
     const stored = JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json')!);
@@ -124,9 +132,9 @@ describe('wallet-locked CHEESECrypt key files', () => {
     const k = generateKey('alice'), otherKey = generateKey('alice');
     const root = fakeDir('cheesecrypt');
     const dir = await root.getDirectoryHandle('my private key', { create: true }) as ReturnType<typeof fakeDir>;
-    dir.files.set('alice-cheesecrypt-key-PRIVATE.json', JSON.stringify(otherKey));
+    dir.files.set('alice-cheesecrypt-key-PRIVATE.json', JSON.stringify(plainKeyFile(otherKey)));
     const file = toLockedFile(k, await lockSecret(k.secretKey, sign(wallet, k)));
     await expect(replaceWithLocked(root, file, k)).rejects.toThrow('does not match');
-    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json')!).secretKey).toBe(otherKey.secretKey);
+    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json')!).secretKey).toBe(secretB64(otherKey.secretKey));
   });
 });

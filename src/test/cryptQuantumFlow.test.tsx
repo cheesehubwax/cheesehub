@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { sameKey } from '@/lib/cryptMaskedKey';
 import type { Session } from '@wharfkit/session';
 import { generateKey, encryptMemo, decryptMemo, loadKey, saveContact, splitMessage, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
 import { decodeConversations } from '@/lib/cryptGroups';
@@ -84,7 +85,7 @@ it('sends the opt-in multipart handshake, seals the accepted session, and reads 
   if (!file) throw new Error('No locked backup');
   const restored = fromLockedFile(file, alice.secretKey);
   expect(restored.pqc?.sessions).toHaveLength(1);
-  expect(restored.pqc?.seed).toBe(alice.pqc?.seed);
+  expect(sameKey(restored.pqc?.seed, alice.pqc?.seed)).toBe(true);
   const bobSessions = derivePairState(decodeConversations(history, bob, { alice: alice.publicKey }), context(bob, alice)).sessions;
   await saveKey({ ...bob, pqc: { ...bob.pqc, sessions: bobSessions } });
   fireEvent.change(screen.getByPlaceholderText('Message bob'), { target: { value: 'Quantum test readback' } });
@@ -118,5 +119,5 @@ it('accepts a friend request only after confirmation and activates only after re
   await user.click(await screen.findByRole('button', { name: 'OK' }));
   await waitFor(() => expect(loadKey('alice')?.pqc?.sessions).toHaveLength(1));
   const bobState = derivePairState(decodeConversations(history, bob, { alice: alice.publicKey }), context(bob, alice));
-  expect(bobState.sessions[0]?.root).toBe(loadKey('alice')?.pqc?.sessions[0]?.root);
+  expect(sameKey(bobState.sessions[0]?.root, loadKey('alice')?.pqc?.sessions[0]?.root)).toBe(true);
 });

@@ -26,7 +26,7 @@ describe('Friends heading friend-request counter', () => {
   });
 });
 
-const key = { type: 'gpk-msg-key', version: 1, account: 'alice', publicKey: 'PUB', secretKey: 'SEC', created: '2026-01-01T00:00:00Z' } as MessagingKey;
+const key = { type: 'gpk-msg-key', version: 1, account: 'alice', publicKey: 'PUB', secretKey: 'SEC', created: '2026-01-01T00:00:00Z' } as unknown as MessagingKey;
 const stubs = {
   account: 'alice', cryptKey: key, loading: false, refresh: vi.fn(), setEditingAvatar: vi.fn(), menuOpen: false, setMenuOpen: vi.fn(),
   fileRef: { current: null }, sharePublicKey: vi.fn(), busy: false, publish: vi.fn(), blocked: [] as string[], setShowBlocked: vi.fn(),

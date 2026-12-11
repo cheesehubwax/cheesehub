@@ -20,6 +20,7 @@ import { TIP_MEMO } from '@/lib/cryptTips';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
 import { clearHybridKeys, hybridRecvKeys, hybridSendKey, syncHybridKeys } from '@/lib/cryptPqcRegistry';
 import { type PqcMaterial } from '@/lib/cryptPqcState';
+import { KeyWipedError, MaskedKey, maskAndWipe, wipeAllMaskedKeys, wipeKey, withUnmaskedKey } from '@/lib/cryptMaskedKey';
 
 export const MSG_PREFIX = 'CRYPT1:';
 /** Padded messages: plaintext is ISO/IEC 7816-4 padded (0x80 then zeros) so every memo has the same length. */
@@ -51,7 +52,8 @@ export interface MessagingKey {
   version: 1;
   account: string;
   publicKey: string;
-  secretKey: string;
+  /** Masked in memory; opened only through withUnmaskedKey and overwritten on lock. Never text. */
+  secretKey: MaskedKey;
   created: string;
   avatar?: CryptAvatar;
   displayName?: string;
@@ -63,15 +65,18 @@ export interface MessagingKey {
   pqc?: PqcMaterial;
 }
 /** A retired key pair. `expiresAt` null = kept until destroyed by hand. */
-export interface RetiredKey { publicKey: string; secretKey: string; retiredAt: string; expiresAt: string | null }
+export interface RetiredKey { publicKey: string; secretKey: MaskedKey; retiredAt: string; expiresAt: string | null }
 
 /** Every secret this key ring can read with: the active one first, then retired ones. */
 export const keySecrets = (k: Pick<MessagingKey, 'secretKey' | 'retired'>) => [k.secretKey, ...(k.retired ?? []).map(r => r.secretKey)];
 
 /** Tries the active secret, then every retired one. */
 export function decryptMemoBytesAny(memo: string, theirPublic: string, key: Pick<MessagingKey, 'secretKey' | 'retired'>): Uint8Array | null {
-  for (const s of keySecrets(key)) {
-    const out = decryptMemoBytes(memo, theirPublic, s);
+  const secrets = keySecrets(key);
+  for (let i = 0; i < secrets.length; i++) {
+    // A destroyed retired key reads nothing; a missing active key means the tab is locked (decryptMemoBytes throws).
+    if (i > 0 && secrets[i].wiped) continue;
+    const out = decryptMemoBytes(memo, theirPublic, secrets[i]);
     if (out) return out;
   }
   return null;
@@ -99,9 +104,48 @@ export interface PublicKeyFile {
 const keyStore = (a: string) => `cheesecrypt-key-${a}`;
 // Unsealed keys are session-only. Old browser copies remain readable for explicit migration.
 const sessionKeys = new Map<string, MessagingKey>();
-export const clearSessionKeys = () => { sessionKeys.clear(); clearHybridKeys(); };
-/** Panic lock: drops the unlocked key from memory (the wallet-locked envelope stays for re-unlock). */
-export const forgetSessionKey = (account: string) => { sessionKeys.delete(account); clearHybridKeys(account); };
+
+// Precomputed pairwise box keys, masked like every other secret. One key exchange per contact pair instead of
+// one per message keeps tweetnacl's unreachable working copies of the secret to a minimum.
+const SHARED_MAX = 2048;
+const sharedKeys = new Map<string, MaskedKey>();
+const sharedId = (theirPublic: string, mySecret: MaskedKey) => `${mySecret.id}|${theirPublic}`;
+function clearSharedKeys(secretIds?: ReadonlySet<number>) {
+  for (const [id, k] of sharedKeys) {
+    if (secretIds && !secretIds.has(Number(id.slice(0, id.indexOf('|'))))) continue;
+    wipeKey(k); sharedKeys.delete(id);
+  }
+}
+/** Runs `use` with the box key for this pair in a temporary buffer; throws KeyWipedError once my secret is gone. */
+function withSharedKey<T>(theirPublic: string, mySecret: MaskedKey, use: (shared: Uint8Array) => T): T {
+  if (mySecret.wiped) throw new KeyWipedError();
+  const id = sharedId(theirPublic, mySecret);
+  let shared = sharedKeys.get(id);
+  if (shared?.wiped) { sharedKeys.delete(id); shared = undefined; }
+  if (!shared) {
+    const theirs = decodeBase64(theirPublic);
+    shared = withUnmaskedKey(mySecret, mine => maskAndWipe(nacl.box.before(theirs, mine)));
+    if (sharedKeys.size >= SHARED_MAX) {
+      const oldest = sharedKeys.keys().next().value as string;
+      wipeKey(sharedKeys.get(oldest)); sharedKeys.delete(oldest);
+    }
+    sharedKeys.set(id, shared);
+  }
+  return withUnmaskedKey(shared, use);
+}
+
+/** Drops this tab's references to unlocked keys without overwriting them (tests; the keys may still be in use). */
+export const clearSessionKeys = () => { sessionKeys.clear(); clearHybridKeys(); clearSharedKeys(); };
+/**
+ * Lock: overwrites every unlocked secret this tab holds, for every account, then drops the references.
+ * The wallet-locked envelope stays, so unlocking again takes one signature.
+ */
+export const lockSessionKeys = () => { sessionKeys.clear(); clearHybridKeys(); clearSharedKeys(); wipeAllMaskedKeys(); };
+
+/** Every secret handle a key ring holds. */
+function ringSecrets(k: MessagingKey): MaskedKey[] {
+  return [k.secretKey, ...(k.retired ?? []).map(r => r.secretKey), ...(k.pqc ? [k.pqc.seed, ...k.pqc.sessions.map(s => s.root)] : [])];
+}
 const contactStore = (a: string) => `cheesecrypt-contacts-${a}`;
 
 export function generateKey(account: string, profile: { avatar?: CryptAvatar; displayName?: string; bio?: string } = {}): MessagingKey {
@@ -109,7 +153,7 @@ export function generateKey(account: string, profile: { avatar?: CryptAvatar; di
   return {
     type: 'gpk-msg-key', version: 1, account,
     publicKey: encodeBase64(kp.publicKey),
-    secretKey: encodeBase64(kp.secretKey),
+    secretKey: maskAndWipe(kp.secretKey),
     created: new Date().toISOString(),
     avatar: parseAvatar(profile.avatar),
     displayName: parseCryptName(profile.displayName),
@@ -126,13 +170,23 @@ export function parseKeyFile(raw: unknown): MessagingKey | PublicKeyFile | null 
   if (!o || typeof o.account !== 'string' || typeof o.publicKey !== 'string') return null;
   if (!validKey(o.publicKey, 32)) return null;
   if (o.type === 'gpk-msg-key') {
-    if (typeof o.secretKey !== 'string' || !validKey(o.secretKey, 32)) return null;
     // the public key must belong to the secret key
-    const derived = nacl.box.keyPair.fromSecretKey(decodeBase64(o.secretKey));
-    if (encodeBase64(derived.publicKey) !== o.publicKey) return null;
+    const matches = (secret: Uint8Array) => encodeBase64(nacl.box.keyPair.fromSecretKey(secret).publicKey) === o.publicKey;
+    let secretKey: MaskedKey;
+    if (o.secretKey instanceof MaskedKey) {
+      // An already-unlocked key passed back in for validation keeps its handle.
+      if (o.secretKey.wiped || o.secretKey.length !== 32 || !withUnmaskedKey(o.secretKey, matches)) return null;
+      secretKey = o.secretKey;
+    } else {
+      // Legacy plain key file: the text copy cannot be overwritten, so the working copy is masked at once.
+      if (typeof o.secretKey !== 'string' || !validKey(o.secretKey, 32)) return null;
+      const bytes = decodeBase64(o.secretKey);
+      if (!matches(bytes)) { bytes.fill(0); return null; }
+      secretKey = maskAndWipe(bytes);
+    }
     // Plain key files never carry retired keys; those only live sealed inside locked files.
     const { retired: _retired, pqc: _pqc, ...plain } = o;
-    return { ...plain, avatar: parseAvatar(o.avatar), displayName: parseCryptName(o.displayName), bio: parseCryptBio(o.bio) } as unknown as MessagingKey;
+    return { ...plain, secretKey, avatar: parseAvatar(o.avatar), displayName: parseCryptName(o.displayName), bio: parseCryptBio(o.bio) } as unknown as MessagingKey;
   }
   if (o.type === 'gpk-msg-pubkey') return { ...o, avatar: parseAvatar(o.avatar), displayName: parseCryptName(o.displayName), bio: parseCryptBio(o.bio) } as unknown as PublicKeyFile;
   return null;
@@ -149,7 +203,17 @@ export function loadKey(account: string): MessagingKey | null {
     return v && v.type === 'gpk-msg-key' && v.account === account ? v : null;
   } catch { return null; }
 }
-export const saveKey = (k: MessagingKey) => { sessionKeys.set(k.account, k); syncHybridKeys(k); cryptStorage.removeItem(keyStore(k.account)); };
+export const saveKey = (k: MessagingKey) => {
+  const old = sessionKeys.get(k.account);
+  sessionKeys.set(k.account, k); syncHybridKeys(k); cryptStorage.removeItem(keyStore(k.account));
+  // Secrets the new ring no longer holds (a destroyed retired key, its Quantum Shield sessions, a replaced key)
+  // are overwritten now rather than left for the browser to free.
+  if (old && old !== k) {
+    const kept = new Set(ringSecrets(k));
+    const dropped = ringSecrets(old).filter(s => !kept.has(s));
+    if (dropped.length) { clearSharedKeys(new Set(dropped.map(s => s.id))); wipeKey(...dropped); }
+  }
+};
 
 export function loadContacts(account: string): Record<string, string> {
   try { return JSON.parse(cryptStorage.getItem(contactStore(account)) || '{}') || {}; } catch { return {}; }
@@ -261,15 +325,17 @@ export function unpadPlaintext(bytes: Uint8Array): Uint8Array | null {
 }
 
 /** Encrypt raw bytes (at most `size`) into a padded CRYPT2: memo whose length depends only on `size`. */
-export function encryptBytesMemo(bytes: Uint8Array, theirPublic: string, mySecret: string, size = MAX_PLAINTEXT_BYTES): string {
+export function encryptBytesMemo(bytes: Uint8Array, theirPublic: string, mySecret: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
   if (!bytes.length) throw new Error('Message is empty');
   if (bytes.length > size) throw new Error(`Message is longer than ${size} bytes`);
   const nonce = nacl.randomBytes(24);
-  const box = nacl.box(padPlaintext(bytes, size), nonce, decodeBase64(theirPublic), decodeBase64(mySecret));
+  // nacl.box is exactly box.before + box.after, so the bytes on the wire are unchanged.
+  const padded = padPlaintext(bytes, size);
+  const box = withSharedKey(theirPublic, mySecret, shared => nacl.box.after(padded, nonce, shared));
   return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(box)}`;
 }
 
-export function encryptMemo(text: string, theirPublic: string, mySecret: string, size = MAX_PLAINTEXT_BYTES): string {
+export function encryptMemo(text: string, theirPublic: string, mySecret: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
   if (!text) throw new Error('Message is empty');
   if (utf8Len(text) > size) throw new Error(`Message is longer than ${size} bytes`);
   return encryptBytesMemo(decodeUTF8(text), theirPublic, mySecret, size);
@@ -279,29 +345,36 @@ export function encryptMemo(text: string, theirPublic: string, mySecret: string,
  * Direct (1:1) memo: uses the friend's completed Quantum Shield session when there is one, else the
  * classical box. Same padded CRYPT2 length either way, so the chain can't tell them apart.
  */
-export function encryptDirectMemo(text: string, theirPublic: string, mySecret: string, size = MAX_PLAINTEXT_BYTES): string {
+export function encryptDirectMemo(text: string, theirPublic: string, mySecret: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
   const k = hybridSendKey(theirPublic, mySecret);
   if (!k) return encryptMemo(text, theirPublic, mySecret, size);
   if (!text) throw new Error('Message is empty');
   if (utf8Len(text) > size) throw new Error(`Message is longer than ${size} bytes`);
   const nonce = nacl.randomBytes(24);
-  return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(nacl.secretbox(padPlaintext(decodeUTF8(text), size), nonce, k))}`;
+  const padded = padPlaintext(decodeUTF8(text), size);
+  return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(withUnmaskedKey(k, session => nacl.secretbox(padded, nonce, session)))}`;
 }
 
 /** Decrypt a CRYPT2: (padded), CRYPT1: or legacy GPKM1: memo to raw bytes; null if it is not readable with these keys. */
-export function decryptMemoBytes(memo: string, theirPublic: string, mySecret: string): Uint8Array | null {
+export function decryptMemoBytes(memo: string, theirPublic: string, mySecret: MaskedKey): Uint8Array | null {
   const prefix = msgPrefixOf(memo);
   if (!prefix) return null;
+  // A locked tab must never report "unreadable": that would be recorded as fact about the message.
+  if (mySecret.wiped) throw new KeyWipedError();
   const [n, c] = memo.slice(prefix.length).split(':');
   try {
-    let opened = nacl.box.open(decodeBase64(c), decodeBase64(n), decodeBase64(theirPublic), decodeBase64(mySecret));
+    const cipher = decodeBase64(c), nonce = decodeBase64(n);
+    let opened = withSharedKey(theirPublic, mySecret, shared => nacl.box.open.after(cipher, nonce, shared));
     // Quantum Shield direct messages use the same padded CRYPT2 shape under a hybrid session key.
     if (!opened && prefix === MSG_PREFIX_V2) {
-      for (const k of hybridRecvKeys(theirPublic, mySecret)) { opened = nacl.secretbox.open(decodeBase64(c), decodeBase64(n), k); if (opened) break; }
+      for (const k of hybridRecvKeys(theirPublic, mySecret)) { opened = withUnmaskedKey(k, session => nacl.secretbox.open(cipher, nonce, session)); if (opened) break; }
     }
     if (!opened) return null;
     return prefix === MSG_PREFIX_V2 ? unpadPlaintext(opened) : opened;
-  } catch { return null; }
+  } catch (e) {
+    if (e instanceof KeyWipedError) throw e;
+    return null;
+  }
 }
 
 /** UTF-8 text from decrypted bytes, or null when they are not valid text. */
@@ -309,7 +382,7 @@ export function bytesToText(bytes: Uint8Array): string | null {
   try { return encodeUTF8(bytes); } catch { return null; }
 }
 
-export function decryptMemo(memo: string, theirPublic: string, mySecret: string): string | null {
+export function decryptMemo(memo: string, theirPublic: string, mySecret: MaskedKey): string | null {
   const out = decryptMemoBytes(memo, theirPublic, mySecret);
   return out ? bytesToText(out) : null;
 }

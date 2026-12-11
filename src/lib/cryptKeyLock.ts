@@ -9,8 +9,10 @@ import nacl from 'tweetnacl';
 import { decodeBase64, encodeBase64, decodeUTF8 } from 'tweetnacl-util';
 import { parseAvatar, type CryptAvatar } from '@/lib/cryptAvatar';
 import { parseCryptBio, parseCryptName } from '@/lib/cryptNames';
-import type { MessagingKey, RetiredKey } from '@/lib/cheeseCrypt';
-import { openPqc, parseSealedPqc, sealPqc, type SealedPqc } from '@/lib/cryptPqcState';
+import { lockSessionKeys, type MessagingKey, type RetiredKey } from '@/lib/cheeseCrypt';
+import { openPqc, parseSealedPqc, sealPqc, wipePqc, type SealedPqc } from '@/lib/cryptPqcState';
+import { clearPqcMemo } from '@/lib/cryptPqcHandshake';
+import { domainSealKey, maskAndWipe, sameKey, wipeBytes, wipeKey, withUnmaskedKey, type MaskedKey } from '@/lib/cryptMaskedKey';
 
 export const LOCK_SCHEME = 'cheesecrypt-anchor-sig-v1';
 const DOMAIN = 'CHEESECrypt-keylock-v1';
@@ -21,12 +23,24 @@ export const LOCK_QUANTITY = '0.0000 CHEESE';
 export const LOCK_MEMO_PREFIX = 'CHEESECrypt key lock v1 ';
 
 // A stored envelope is not proof of unlocking. Only successful sealing/opening grants session access.
-const verifiedKeys = new Map<string, { publicKey: string; secretKey: string }>();
+const verifiedKeys = new Map<string, { publicKey: string; secretKey: MaskedKey }>();
 export const isVerifiedKey = (k: MessagingKey) => {
   const verified = verifiedKeys.get(k.account);
-  return verified?.publicKey === k.publicKey && verified.secretKey === k.secretKey;
+  // An overwritten key is never verified: sameKey is false once either side was wiped.
+  return !!verified && verified.publicKey === k.publicKey && sameKey(verified.secretKey, k.secretKey);
 };
 export const clearVerifiedKeys = () => verifiedKeys.clear();
+
+/**
+ * Lock (Lock now, Esc Esc, Ctrl/Cmd+Shift+L, idle timer): overwrites every unlocked secret this tab holds —
+ * messaging keys, retired keys, Quantum Shield seeds and root keys, and every key derived from them — for
+ * all accounts, and forgets that any key was verified. Best effort: see cryptMaskedKey for what cannot be overwritten.
+ */
+export function wipeUnlockedSecrets(): void {
+  verifiedKeys.clear();
+  clearPqcMemo();
+  lockSessionKeys();
+}
 
 export interface KeyLock { scheme: typeof LOCK_SCHEME; salt: string; nonce: string; ciphertext: string }
 
@@ -36,28 +50,36 @@ export interface KeyLock { scheme: typeof LOCK_SCHEME; salt: string; nonce: stri
  */
 export interface SealedRetiredKey { publicKey: string; nonce: string; box: string; retiredAt: string; expiresAt: string | null }
 const RETIRED_DOMAIN = 'CHEESECrypt-retired-v1';
-const retiredSealKey = (activeSecretB64: string) => {
-  const d = decodeUTF8(RETIRED_DOMAIN), s = decodeBase64(activeSecretB64);
-  const buf = new Uint8Array(d.length + s.length); buf.set(d); buf.set(s, d.length);
-  return nacl.hash(buf).slice(0, nacl.secretbox.keyLength);
-};
-export function sealRetired(retired: RetiredKey[], activeSecretB64: string): SealedRetiredKey[] {
-  const k = retiredSealKey(activeSecretB64);
-  return retired.map(r => {
-    const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-    return { publicKey: r.publicKey, nonce: encodeBase64(nonce), box: encodeBase64(nacl.secretbox(decodeBase64(r.secretKey), nonce, k)), retiredAt: r.retiredAt, expiresAt: r.expiresAt };
-  });
+const RETIRED_DOMAIN_BYTES = decodeUTF8(RETIRED_DOMAIN);
+/** Throws KeyWipedError (sealing nothing) if any key was overwritten: a locked file never silently loses a key. */
+export function sealRetired(retired: RetiredKey[], activeSecret: MaskedKey): SealedRetiredKey[] {
+  const k = domainSealKey(RETIRED_DOMAIN_BYTES, activeSecret);
+  try {
+    return retired.map(r => {
+      const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
+      return { publicKey: r.publicKey, nonce: encodeBase64(nonce), box: encodeBase64(withUnmaskedKey(r.secretKey, secret => nacl.secretbox(secret, nonce, k))), retiredAt: r.retiredAt, expiresAt: r.expiresAt };
+    });
+  } finally { wipeBytes(k); }
 }
 /** Opens every retired entry; throws if any is damaged or does not match its public key. */
-export function openRetired(sealed: SealedRetiredKey[], activeSecretB64: string): RetiredKey[] {
-  const k = retiredSealKey(activeSecretB64);
-  return sealed.map(r => {
-    let secret: Uint8Array | null = null;
-    try { secret = nacl.secretbox.open(decodeBase64(r.box), decodeBase64(r.nonce), k); } catch { secret = null; }
-    if (!secret || secret.length !== nacl.box.secretKeyLength || encodeBase64(nacl.box.keyPair.fromSecretKey(secret).publicKey) !== r.publicKey)
-      throw new Error('Key file is damaged: a retired key does not open');
-    return { publicKey: r.publicKey, secretKey: encodeBase64(secret), retiredAt: r.retiredAt, expiresAt: r.expiresAt };
-  });
+export function openRetired(sealed: SealedRetiredKey[], activeSecret: MaskedKey): RetiredKey[] {
+  const k = domainSealKey(RETIRED_DOMAIN_BYTES, activeSecret);
+  const out: RetiredKey[] = [];
+  try {
+    for (const r of sealed) {
+      let secret: Uint8Array | null = null;
+      try { secret = nacl.secretbox.open(decodeBase64(r.box), decodeBase64(r.nonce), k); } catch { secret = null; }
+      if (!secret || secret.length !== nacl.box.secretKeyLength || encodeBase64(nacl.box.keyPair.fromSecretKey(secret).publicKey) !== r.publicKey) {
+        wipeBytes(secret);
+        throw new Error('Key file is damaged: a retired key does not open');
+      }
+      out.push({ publicKey: r.publicKey, secretKey: maskAndWipe(secret), retiredAt: r.retiredAt, expiresAt: r.expiresAt });
+    }
+    return out;
+  } catch (e) {
+    wipeKey(...out.map(r => r.secretKey));
+    throw e;
+  } finally { wipeBytes(k); }
 }
 const isoOrNull = (v: unknown) => v === null || (typeof v === 'string' && !Number.isNaN(Date.parse(v)));
 function parseSealedRetired(raw: unknown): SealedRetiredKey[] | null {
@@ -118,22 +140,24 @@ async function deriveKey(signature: string, salt: Uint8Array): Promise<Uint8Arra
   return new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
 }
 
-export async function lockSecret(secretKeyB64: string, signature: string): Promise<KeyLock> {
+export async function lockSecret(secretKey: MaskedKey, signature: string): Promise<KeyLock> {
   const salt = nacl.randomBytes(16);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
   const key = await deriveKey(signature, salt);
-  return { scheme: LOCK_SCHEME, salt: encodeBase64(salt), nonce: encodeBase64(nonce), ciphertext: encodeBase64(nacl.secretbox(decodeBase64(secretKeyB64), nonce, key)) };
+  try {
+    return { scheme: LOCK_SCHEME, salt: encodeBase64(salt), nonce: encodeBase64(nonce), ciphertext: encodeBase64(withUnmaskedKey(secretKey, secret => nacl.secretbox(secret, nonce, key))) };
+  } finally { wipeBytes(key); }
 }
 
-/** Returns the Base64 secret key, or throws if the signature is wrong or the file was altered. */
-export async function unlockSecret(lock: KeyLock, signature: string, publicKeyB64: string): Promise<string> {
+/** Returns the secret key (masked, never as text), or throws if the signature is wrong or the file was altered. */
+export async function unlockSecret(lock: KeyLock, signature: string, publicKeyB64: string): Promise<MaskedKey> {
   if (lock.scheme !== LOCK_SCHEME) throw new Error('Unsupported key lock');
   const key = await deriveKey(signature, decodeBase64(lock.salt));
   let secret: Uint8Array | null = null;
-  try { secret = nacl.secretbox.open(decodeBase64(lock.ciphertext), decodeBase64(lock.nonce), key); } catch { secret = null; }
-  if (!secret || secret.length !== nacl.box.secretKeyLength) throw new Error('This wallet could not unlock the key file');
-  if (encodeBase64(nacl.box.keyPair.fromSecretKey(secret).publicKey) !== publicKeyB64) throw new Error('Key file is damaged: secret does not match its public key');
-  return encodeBase64(secret);
+  try { secret = nacl.secretbox.open(decodeBase64(lock.ciphertext), decodeBase64(lock.nonce), key); } catch { secret = null; } finally { wipeBytes(key); }
+  if (!secret || secret.length !== nacl.box.secretKeyLength) { wipeBytes(secret); throw new Error('This wallet could not unlock the key file'); }
+  if (encodeBase64(nacl.box.keyPair.fromSecretKey(secret).publicKey) !== publicKeyB64) { wipeBytes(secret); throw new Error('Key file is damaged: secret does not match its public key'); }
+  return maskAndWipe(secret);
 }
 
 const b64Len = (v: unknown, len: number) => {
@@ -170,9 +194,11 @@ export function toLockedFile(k: MessagingKey, lock: KeyLock): LockedKeyFile {
   return { type: 'gpk-msg-key', version: 2, account: k.account, publicKey: k.publicKey, lock, created: k.created, ...(k.avatar ? { avatar: k.avatar } : {}), ...(displayName ? { displayName } : {}), ...(bio ? { bio } : {}), ...(retired.length ? { retired } : {}), ...(k.pqc ? { pqc: sealPqc(k.pqc, k.secretKey) } : {}) };
 }
 
-export function fromLockedFile(f: LockedKeyFile, secretKey: string): MessagingKey {
+export function fromLockedFile(f: LockedKeyFile, secretKey: MaskedKey): MessagingKey {
   const retired = f.retired?.length ? openRetired(f.retired, secretKey) : [];
-  const pqc = f.pqc ? openPqc(f.pqc, secretKey) : undefined;
+  let pqc: ReturnType<typeof openPqc> | undefined;
+  try { pqc = f.pqc ? openPqc(f.pqc, secretKey) : undefined; }
+  catch (e) { wipeKey(...retired.map(r => r.secretKey)); throw e; }
   return { type: 'gpk-msg-key', version: 1, account: f.account, publicKey: f.publicKey, secretKey, created: f.created, avatar: f.avatar, displayName: f.displayName, ...(f.bio ? { bio: f.bio } : {}), ...(retired.length ? { retired } : {}), ...(pqc ? { pqc } : {}) };
 }
 
@@ -242,17 +268,28 @@ export async function sealKey(sign: (publicKey: string) => Promise<string>, key:
   checkpoint?.(file);
   const second = await sign(key.publicKey);
   if (first !== second) throw new Error("Your wallet gave two different signatures, so it can't lock keys. Nothing was locked.");
-  if ((await unlockSecret(file.lock, second, file.publicKey)) !== key.secretKey) throw new Error('Lock check failed. Nothing was locked.');
+  // Everything reopened here exists only for the comparison and is overwritten straight after it.
+  const FAILED = 'Lock check failed. Nothing was locked.';
+  const reopenedSecret = await unlockSecret(file.lock, second, file.publicKey);
+  try { if (!sameKey(reopenedSecret, key.secretKey)) throw new Error(FAILED); } finally { wipeKey(reopenedSecret); }
   const reopened = file.retired ? openRetired(file.retired, key.secretKey) : [];
-  if (reopened.length !== (key.retired?.length ?? 0) || reopened.some((r, i) => r.secretKey !== key.retired?.[i]?.secretKey)) throw new Error('Lock check failed. Nothing was locked.');
-  if (key.pqc && (!file.pqc || openPqc(file.pqc, key.secretKey).seed !== key.pqc.seed)) throw new Error('Lock check failed. Nothing was locked.');
+  try {
+    if (reopened.length !== (key.retired?.length ?? 0) || reopened.some((r, i) => !sameKey(r.secretKey, key.retired?.[i]?.secretKey))) throw new Error(FAILED);
+  } finally { wipeKey(...reopened.map(r => r.secretKey)); }
+  if (key.pqc) {
+    if (!file.pqc) throw new Error(FAILED);
+    const reopenedPqc = openPqc(file.pqc, key.secretKey);
+    try { if (!sameKey(reopenedPqc.seed, key.pqc.seed)) throw new Error(FAILED); } finally { wipePqc(reopenedPqc); }
+  }
   verifiedKeys.set(account, { publicKey: key.publicKey, secretKey: key.secretKey });
   return file;
 }
 
 export async function openLockedKey(sign: (publicKey: string) => Promise<string>, file: LockedKeyFile, account: string): Promise<MessagingKey> {
   if (file.account !== account) throw new Error(`This key is locked to ${file.account}. Sign in with that Anchor account to unlock it.`);
-  const key = fromLockedFile(file, await unlockSecret(file.lock, await sign(file.publicKey), file.publicKey));
+  const secret = await unlockSecret(file.lock, await sign(file.publicKey), file.publicKey);
+  let key: MessagingKey;
+  try { key = fromLockedFile(file, secret); } catch (e) { wipeKey(secret); throw e; }
   verifiedKeys.set(account, { publicKey: key.publicKey, secretKey: key.secretKey });
   return key;
 }

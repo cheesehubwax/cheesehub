@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { secretB64, secretBytes } from './cryptTestKeys';
 import nacl from 'tweetnacl';
 import { decodeBase64, decodeUTF8, encodeBase64 } from 'tweetnacl-util';
 import { buildSendMessageActions, decryptMemo, decryptMemoBytes, encryptBytesMemo, encryptMemo, generateKey, MAX_PLAINTEXT_BYTES, MEMO_MAX_BYTES, splitMessage } from '@/lib/cheeseCrypt';
@@ -25,12 +26,12 @@ describe('fixed-length padding', () => {
   });
   it('legacy unpadded CRYPT1: memos still decrypt unchanged', () => {
     const nonce = nacl.randomBytes(24);
-    const legacy = `CRYPT1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(decodeUTF8('old\u0080'), nonce, decodeBase64(b.publicKey), decodeBase64(a.secretKey)))}`;
+    const legacy = `CRYPT1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(decodeUTF8('old\u0080'), nonce, decodeBase64(b.publicKey), secretBytes(a.secretKey)))}`;
     expect(decryptMemo(legacy, a.publicKey, b.secretKey)).toBe('old\u0080');
   });
   it('rejects CRYPT2: memos with malformed padding', () => {
     const nonce = nacl.randomBytes(24);
-    const bad = `CRYPT2:${encodeBase64(nonce)}:${encodeBase64(nacl.box(new Uint8Array([104, 105, 0, 0]), nonce, decodeBase64(b.publicKey), decodeBase64(a.secretKey)))}`;
+    const bad = `CRYPT2:${encodeBase64(nonce)}:${encodeBase64(nacl.box(new Uint8Array([104, 105, 0, 0]), nonce, decodeBase64(b.publicKey), secretBytes(a.secretKey)))}`;
     expect(decryptMemoBytes(bad, a.publicKey, b.secretKey)).toBeNull();
   });
   it('padded join requests still fit the memo with the carried key', () => {

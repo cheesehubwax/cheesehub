@@ -2,11 +2,12 @@ import { saveKey } from './cryptLockedFixture';
 import { act, fireEvent, render as renderUi, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import type { Session } from '@wharfkit/session';
 import { generateKey, loadKey, toPublicFile } from '@/lib/cheeseCrypt';
 import { accountAvatar } from '@/lib/cryptAvatar';
 import { loadLockedEnvelope, LOCK_TX_EXPIRATION, clearVerifiedKeys } from '@/lib/cryptKeyLock';
-import { forgetSessionKey } from '@/lib/cheeseCrypt';
+import { clearSessionKeys } from '@/lib/cheeseCrypt';
 import { loadPendingSetup } from '@/lib/cryptKeySetupRecovery';
 import { Messenger } from '@/pages/CheeseCrypt';
 
@@ -137,7 +138,7 @@ describe('profile-first key setup', () => {
     expect(staged).not.toBeNull();
     expect(staged).not.toBeUndefined();
     expect(loadKey('alice')).toBeNull();
-    first.unmount(); forgetSessionKey('alice'); clearVerifiedKeys();
+    first.unmount(); clearSessionKeys(); clearVerifiedKeys();
     render(<Messenger {...props} />);
     expect(screen.queryByRole('button', { name: 'Create a new key' })).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock saved key with Anchor' })); });
@@ -247,7 +248,7 @@ describe('profile-first key setup', () => {
     const input = container.querySelector('input[type="file"]');
     if (!input) throw new Error('Missing import');
     const file = new File([], 'key.json');
-    Object.defineProperty(file, 'text', { value: async () => JSON.stringify(existing) });
+    Object.defineProperty(file, 'text', { value: async () => JSON.stringify(plainKeyFile(existing)) });
     await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
     expect(loadKey('alice')).toBeNull();
     expect(screen.getByRole('button', { name: 'Lock key to continue' })).toBeEnabled();
@@ -293,7 +294,8 @@ describe('profile-first key setup', () => {
     fireEvent.change(await screen.findByLabelText('CHEESECrypt name'), { target: { value: 'Updated Alice' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save profile' })); });
     const updated = loadKey('alice');
-    expect(updated).toMatchObject({ publicKey: original.publicKey, secretKey: original.secretKey, displayName: 'Updated Alice', avatar: accountAvatar('alice') });
+    expect(updated).toMatchObject({ publicKey: original.publicKey, displayName: 'Updated Alice', avatar: accountAvatar('alice') });
+    expect(updated?.secretKey).toBe(original.secretKey);
     expect(screen.queryByLabelText('CHEESECrypt name')).not.toBeInTheDocument();
     if (outcome === 'success' || outcome === 'failure') expect(calls.update).toHaveBeenCalledWith(root, loadLockedEnvelope('alice'), updated);
     else expect(calls.update).not.toHaveBeenCalled();

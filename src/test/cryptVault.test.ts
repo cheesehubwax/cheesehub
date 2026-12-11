@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
+import { shareableKeyFile } from '@/components/crypt/cryptDownload';
 import { DirHandle, VaultFileExistsError, prepareVault, updatePrivateKeyProfile, writeFriendKey, writePrivateKey } from '@/lib/cryptVault';
 import { generateKey, type MessagingKey } from '@/lib/cheeseCrypt';
+import type { LockedKeyFile } from '@/lib/cryptKeyLock';
 
 // In-memory folder handle mimicking the browser API.
 function fakeDir(name: string): DirHandle & { dirs: Map<string, any>; files: Map<string, string> } {
@@ -21,7 +24,9 @@ function fakeDir(name: string): DirHandle & { dirs: Map<string, any>; files: Map
     async *values() { for (const n of dirs.keys()) yield { kind: 'directory', name: n }; for (const n of files.keys()) yield { kind: 'file', name: n }; },
   };
 }
-const key = { type: 'gpk-msg-key', version: 1, account: 'alice', publicKey: 'p', secretKey: 's', created: '' } as MessagingKey;
+// A stand-in file with text fields only; real unlocked keys are refused by the writer (see below).
+const key = { type: 'gpk-msg-key', version: 1, account: 'alice', publicKey: 'p', secretKey: 's', created: '' } as unknown as LockedKeyFile;
+const plainBackup = async (root: DirHandle, k: MessagingKey) => writePrivateKey(root, plainKeyFile(k) as unknown as LockedKeyFile);
 
 describe('cheesecrypt key folder', () => {
   it('creates cheesecrypt with "my private key" and "friends" inside the chosen folder', async () => {
@@ -41,7 +46,7 @@ describe('cheesecrypt key folder', () => {
     await writePrivateKey(root, key);
     const folder = (await root.getDirectoryHandle('my private key')) as ReturnType<typeof fakeDir>;
     const first = folder.files.get('alice-cheesecrypt-key-PRIVATE.json');
-    await expect(writePrivateKey(root, { ...key, secretKey: 'other' })).rejects.toBeInstanceOf(VaultFileExistsError);
+    await expect(writePrivateKey(root, { ...key, secretKey: 'other' } as unknown as LockedKeyFile)).rejects.toBeInstanceOf(VaultFileExistsError);
     expect(folder.files.get('alice-cheesecrypt-key-PRIVATE.json')).toBe(first);
   });
 
@@ -54,20 +59,29 @@ describe('cheesecrypt key folder', () => {
   it('updates only profile fields in a matching backup, preserving keys and creation metadata', async () => {
     const root = await prepareVault(fakeDir('Desktop'));
     const original = generateKey('alice');
-    await writePrivateKey(root, original);
+    await plainBackup(root, original);
     const updated = { ...original, created: 'not a replacement creation date', displayName: 'Alice Cheese', avatar: { version: 1 as const, pixels: '3'.repeat(64) } };
     await updatePrivateKeyProfile(root, updated);
     const dir = await root.getDirectoryHandle('my private key') as ReturnType<typeof fakeDir>;
-    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json') ?? 'null')).toEqual({ ...original, displayName: updated.displayName, avatar: updated.avatar });
+    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json') ?? 'null')).toEqual({ ...plainKeyFile(original), displayName: updated.displayName, avatar: updated.avatar });
     await updatePrivateKeyProfile(root, { ...original, avatar: undefined, displayName: undefined });
-    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json') ?? 'null')).toEqual(original);
+    expect(JSON.parse(dir.files.get('alice-cheesecrypt-key-PRIVATE.json') ?? 'null')).toEqual(plainKeyFile(original));
+  });
+  it('refuses to write an unlocked key to a file or a download', async () => {
+    const root = await prepareVault(fakeDir('Desktop'));
+    const unlocked = generateKey('alice');
+    await expect(writePrivateKey(root, unlocked as unknown as LockedKeyFile)).rejects.toThrow('unlocked key cannot be saved');
+    const dir = await root.getDirectoryHandle('my private key') as ReturnType<typeof fakeDir>;
+    expect(dir.files.has('alice-cheesecrypt-key-PRIVATE.json')).toBe(false);
+    expect(() => shareableKeyFile('x.json', unlocked)).toThrow('unlocked key cannot be saved');
+    expect(JSON.stringify(unlocked)).not.toContain(secretB64(unlocked.secretKey));
   });
   it.each(['different pair', 'wrong account', 'malformed', 'missing', 'different public', 'different secret'])('never overwrites a %s backup', async kind => {
     const root = await prepareVault(fakeDir('Desktop'));
     const current = generateKey('alice');
     const dir = await root.getDirectoryHandle('my private key') as ReturnType<typeof fakeDir>;
     const other = generateKey('alice');
-    const raw = kind === 'malformed' ? '{broken' : JSON.stringify(kind === 'different pair' ? other : kind === 'wrong account' ? { ...current, account: 'bob' } : kind === 'different public' ? { ...current, publicKey: other.publicKey } : kind === 'different secret' ? { ...current, secretKey: other.secretKey } : current);
+    const raw = kind === 'malformed' ? '{broken' : JSON.stringify(kind === 'different pair' ? plainKeyFile(other) : kind === 'wrong account' ? { ...plainKeyFile(current), account: 'bob' } : kind === 'different public' ? { ...plainKeyFile(current), publicKey: other.publicKey } : kind === 'different secret' ? { ...plainKeyFile(current), secretKey: secretB64(other.secretKey) } : plainKeyFile(current));
     if (kind !== 'missing') dir.files.set('alice-cheesecrypt-key-PRIVATE.json', raw);
     const before = dir.files.get('alice-cheesecrypt-key-PRIVATE.json');
     await expect(updatePrivateKeyProfile(root, { ...current, displayName: 'Updated' })).rejects.toThrow();
@@ -75,7 +89,7 @@ describe('cheesecrypt key folder', () => {
   });
   it('aborts a failed staged write and leaves the original backup intact', async () => {
     const root = await prepareVault(fakeDir('Desktop'));
-    const current = generateKey('alice'); await writePrivateKey(root, current);
+    const current = generateKey('alice'); await plainBackup(root, current);
     const dir = await root.getDirectoryHandle('my private key') as ReturnType<typeof fakeDir>;
     const before = dir.files.get('alice-cheesecrypt-key-PRIVATE.json');
     const originalGet = dir.getFileHandle.bind(dir);
@@ -138,7 +152,7 @@ describe('vault root detection', () => {
 
   it('uses a picked folder that already holds a key file', async () => {
     const picked = fakeDir('random folder');
-    picked.files.set('backup.txt', JSON.stringify(generateKey('alice')));
+    picked.files.set('backup.txt', JSON.stringify(plainKeyFile(generateKey('alice'))));
     expect(await prepareVault(picked)).toBe(picked);
     expect(picked.dirs.has('cheesecrypt')).toBe(false);
   });

@@ -4,6 +4,7 @@
 // requests Desktop as its starting location) and the remembered handle is reused afterwards.
 // Select/create cheesecrypt there: Chromium can reject access to Desktop itself.
 import { parseKeyFile, type MessagingKey, type PublicKeyFile } from './cheeseCrypt';
+import { jsonForDisk, sameKey } from './cryptMaskedKey';
 import { readKeyFileJson, skipFileName } from './cryptKeyFileText';
 import { parseLockedKeyFile, withProfile, type LockedKeyFile } from './cryptKeyLock';
 import { parseReadStateFile, toReadStateFile, type ReadMarks } from './cryptUnread';
@@ -55,11 +56,12 @@ async function exists(dir: DirHandle, name: string) {
 async function writeNew(dir: DirHandle, name: string, data: unknown, path: string) {
   if (await exists(dir, name)) throw new VaultFileExistsError(path);
   const w = await (await dir.getFileHandle(name, { create: true })).createWritable();
-  await w.write(JSON.stringify(data, null, 2));
+  await w.write(jsonForDisk(data, 2));
   await w.close();
 }
 
-export async function writePrivateKey(root: DirHandle, key: MessagingKey | LockedKeyFile) {
+/** Backups are always wallet-locked files; an unlocked key is refused by the writer. */
+export async function writePrivateKey(root: DirHandle, key: LockedKeyFile) {
   const name = privateKeyName(key.account);
   await writeNew(await root.getDirectoryHandle(PRIVATE_DIR, { create: true }), name, key, `${VAULT_DIR}/${PRIVATE_DIR}/${name}`);
 }
@@ -76,8 +78,9 @@ export async function updatePrivateKeyProfile(root: DirHandle, key: MessagingKey
   const locked = existing ? null : parseLockedKeyFile(raw);
   let next: unknown;
   if (existing && existing.type === 'gpk-msg-key' && existing.account === incoming.account
-    && existing.publicKey === incoming.publicKey && existing.secretKey === incoming.secretKey) {
-    next = { ...existing, avatar: incoming.avatar, displayName: incoming.displayName, bio: incoming.bio };
+    && existing.publicKey === incoming.publicKey && sameKey(existing.secretKey, incoming.secretKey)) {
+    // A legacy plain backup keeps its own text secret exactly as it was read; the in-memory key is never written.
+    next = { ...existing, secretKey: (raw as { secretKey: string }).secretKey, avatar: incoming.avatar, displayName: incoming.displayName, bio: incoming.bio };
   } else if (locked && locked.account === incoming.account && locked.publicKey === incoming.publicKey) {
     // Profile fields sit outside the seal; the locked secret is copied unchanged.
     next = withProfile(locked, incoming);
@@ -91,7 +94,7 @@ export async function updatePrivateKeyProfile(root: DirHandle, key: MessagingKey
 async function stagedWrite(file: { createWritable(): Promise<{ write(d: string): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }> }, data: unknown) {
   const writable = await file.createWritable();
   try {
-    await writable.write(JSON.stringify(data, null, 2));
+    await writable.write(jsonForDisk(data, 2));
     await writable.close();
   } catch (error) {
     await writable.abort?.().catch(() => {});
@@ -113,7 +116,7 @@ export async function replaceWithLocked(root: DirHandle, locked: LockedKeyFile, 
   const raw = JSON.parse(await (await file.getFile()).text());
   const existing = parseKeyFile(raw);
   const existingLocked = existing ? null : parseLockedKeyFile(raw);
-  const same = (existing && existing.type === 'gpk-msg-key' && existing.account === plain.account && existing.publicKey === plain.publicKey && existing.secretKey === plain.secretKey)
+  const same = (existing && existing.type === 'gpk-msg-key' && existing.account === plain.account && existing.publicKey === plain.publicKey && sameKey(existing.secretKey, plain.secretKey))
     || (existingLocked && existingLocked.account === plain.account && existingLocked.publicKey === plain.publicKey);
   if (!same) throw new Error('Existing backup does not match this private key');
   await stagedWrite(file, locked);
@@ -142,7 +145,7 @@ export async function writeFriendKey(root: DirHandle, file: PublicKeyFile, repla
   const dir = await root.getDirectoryHandle(FRIENDS_DIR, { create: true });
   if (!replace) { await writeNew(dir, name, file, `${VAULT_DIR}/${FRIENDS_DIR}/${name}`); return; }
   const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
-  try { await writable.write(JSON.stringify(file, null, 2)); await writable.close(); }
+  try { await writable.write(jsonForDisk(file, 2)); await writable.close(); }
   catch (error) { await writable.abort?.().catch(() => {}); throw error; }
 }
 
@@ -151,7 +154,7 @@ export async function writeOwnPublicKey(root: DirHandle, file: PublicKeyFile) {
   if (file.type !== 'gpk-msg-pubkey' || 'secretKey' in file) throw new Error('Not a public key file');
   const dir = await root.getDirectoryHandle(PRIVATE_DIR, { create: true });
   const writable = await (await dir.getFileHandle(friendKeyName(file.account), { create: true })).createWritable();
-  try { await writable.write(JSON.stringify(file, null, 2)); await writable.close(); }
+  try { await writable.write(jsonForDisk(file, 2)); await writable.close(); }
   catch (error) { await writable.abort?.().catch(() => {}); throw error; }
 }
 

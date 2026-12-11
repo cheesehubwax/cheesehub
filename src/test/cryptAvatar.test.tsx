@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { plainKeyFile, secretB64 } from './cryptTestKeys';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import { accountAvatar, parseAvatar, quantizeAvatar } from '@/lib/cryptAvatar';
 import { generateKey, loadContactAvatars, loadContacts, parseKeyFile, saveContact, toPublicFile } from '@/lib/cheeseCrypt';
@@ -14,7 +15,9 @@ describe('CHEESECrypt avatar data', () => {
   it('keeps private keys and public keys unchanged while sharing the optional avatar', () => {
     const original = generateKey('alice.wam');
     const key = { ...original, avatar: accountAvatar('alice.wam') };
-    expect(parseKeyFile(JSON.parse(JSON.stringify(key)))).toEqual(key);
+    const reread = parseKeyFile(JSON.parse(JSON.stringify(plainKeyFile(key)))) as typeof key;
+    expect(secretB64(reread.secretKey)).toBe(secretB64(key.secretKey));
+    expect({ ...reread, secretKey: null }).toEqual({ ...key, secretKey: null });
     expect(toPublicFile(key).avatar).toEqual(key.avatar);
     expect(toPublicFile(key)).not.toHaveProperty('secretKey');
     expect(parseKeyFile(original)?.publicKey).toBe(original.publicKey);

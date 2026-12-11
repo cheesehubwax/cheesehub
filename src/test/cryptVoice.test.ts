@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { secretB64, secretBytes } from './cryptTestKeys';
 import nacl from 'tweetnacl';
 import { encodeBase64, decodeBase64, decodeUTF8 } from 'tweetnacl-util';
 import {
@@ -23,7 +24,7 @@ describe('CHEESECrypt memo prefixes', () => {
   });
   it('legacy GPKM1: messages still decrypt', () => {
     const nonce = nacl.randomBytes(24);
-    const legacy = `GPKM1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(decodeUTF8('old hello'), nonce, decodeBase64(b.publicKey), decodeBase64(a.secretKey)))}`;
+    const legacy = `GPKM1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(decodeUTF8('old hello'), nonce, decodeBase64(b.publicKey), secretBytes(a.secretKey)))}`;
     expect(decryptMemo(legacy, a.publicKey, b.secretKey)).toBe('old hello');
   });
   it('legacy GPKMKEY1: keys still resolve, newest of either prefix wins', () => {
@@ -128,5 +129,5 @@ describe('CHEESECrypt voice notes', () => {
 
 function encryptBytes(p: Uint8Array) {
   const nonce = nacl.randomBytes(24);
-  return `CRYPT1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(p, nonce, decodeBase64(b.publicKey), decodeBase64(a.secretKey)))}`;
+  return `CRYPT1:${encodeBase64(nonce)}:${encodeBase64(nacl.box(p, nonce, decodeBase64(b.publicKey), secretBytes(a.secretKey)))}`;
 }

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import type { Session } from '@wharfkit/session';
 import { clearSessionKeys, generateKey, loadContacts, loadKey, saveContact } from '@/lib/cheeseCrypt';
 import { loadLockedEnvelope, LOCK_TX_EXPIRATION, saveLockedEnvelope, sealKey, clearVerifiedKeys } from '@/lib/cryptKeyLock';
@@ -23,13 +24,13 @@ beforeEach(() => {
 
 it('legacy keys cannot enter chat until sealed, and sealing preserves identity and friends without payment', async () => {
   const key = generateKey('alice'), friend = generateKey('bob');
-  localStorage.setItem('cheesecrypt-key-alice', JSON.stringify(key)); saveContact('alice', 'bob', friend.publicKey);
+  localStorage.setItem('cheesecrypt-key-alice', JSON.stringify(plainKeyFile(key))); saveContact('alice', 'bob', friend.publicKey);
   mount();
   expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
   expect(calls.fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Lock key to continue' }));
   await screen.findByRole('button', { name: 'Menu' });
-  expect(loadKey('alice')).toEqual(key);
+  expect(keyView(loadKey('alice'))).toEqual(keyView(key));
   expect(loadContacts('alice')).toEqual({ bob: friend.publicKey });
   expect(localStorage.getItem('cheesecrypt-key-alice')).toBeNull();
   expect(calls.pay).not.toHaveBeenCalled(); expect(calls.sign).toHaveBeenCalledTimes(2);
@@ -64,7 +65,7 @@ it('stored envelopes require a fresh explicit unlock after a browser restart, ne
   mount(); expect(calls.sign).not.toHaveBeenCalled(); expect(calls.fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Unlock saved key with Anchor' }));
   await screen.findByRole('button', { name: 'Menu' });
-  expect(calls.sign).toHaveBeenCalledTimes(1); expect(loadKey('alice')).toEqual(key);
+  expect(calls.sign).toHaveBeenCalledTimes(1); expect(keyView(loadKey('alice'))).toEqual(keyView(key));
 });
 
 it('non-Anchor wallets cannot create keys or pay the creation fee', () => {
@@ -80,7 +81,7 @@ it('importing a plain key stays gated even when its matching envelope is already
   const input = view.container.querySelector('input[type=file]');
   if (!input) throw new Error('Missing key import');
   const file = new File([], 'legacy.json');
-  Object.defineProperty(file, 'text', { value: async () => JSON.stringify(key) });
+  Object.defineProperty(file, 'text', { value: async () => JSON.stringify(plainKeyFile(key)) });
   await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
   expect(screen.getByRole('button', { name: 'Lock key to continue' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
@@ -89,11 +90,29 @@ it('importing a plain key stays gated even when its matching envelope is already
 });
 
 it('a signing result arriving after leaving the account cannot persist or export its key', async () => {
-  const key = generateKey('alice'); localStorage.setItem('cheesecrypt-key-alice', JSON.stringify(key));
+  const key = generateKey('alice'); localStorage.setItem('cheesecrypt-key-alice', JSON.stringify(plainKeyFile(key)));
   let finish: ((result: unknown) => void) | undefined;
   calls.sign.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const view = mount(); fireEvent.click(screen.getByRole('button', { name: 'Lock key to continue' }));
   view.unmount();
   await act(async () => { finish?.({ resolved: { transaction: { expiration: LOCK_TX_EXPIRATION } }, signatures: ['SIG_K1_abc'] }); });
   expect(loadLockedEnvelope('alice')).toBeNull(); expect(calls.download).not.toHaveBeenCalled();
+});
+it.each([false, true])('Lock now overwrites the unlocked key at once and stops drawing the chat (cold lock %s)', async cold => {
+  const { saveHardening } = await import('@/lib/cryptPanicLock');
+  const { saveKey } = await import('@/lib/cheeseCrypt');
+  const key = generateKey('alice'); saveLockedEnvelope(await sealKey(async () => 'SIG_K1_abc', key, 'alice')); saveKey(key);
+  saveHardening({ cold });
+  const onLocked = vi.fn();
+  const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={session} onLocked={onLocked} /></QueryClientProvider>);
+  await screen.findByRole('button', { name: 'Menu' });
+  expect(key.secretKey.wiped).toBe(false);
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '🔒 Lock now' })); });
+  expect(key.secretKey.wiped).toBe(true);
+  expect(loadKey('alice')).toBeNull();
+  // Nothing of the chat, and no unlock or setup prompt, is drawn while the lock completes.
+  expect(view.container.querySelector('button')).toBeNull();
+  await waitFor(() => expect(onLocked).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  expect(loadLockedEnvelope('alice') === null).toBe(cold);
+  expect(calls.sign).not.toHaveBeenCalled();
 });

@@ -15,6 +15,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { decapsulate, deriveHybridRootKey, encapsulate, generatePqcKeyPair, PQC_CIPHERTEXT_BYTES, PQC_PUBLIC_KEY_BYTES, wipe } from '@/lib/cryptPqc';
 import { PQC_SEED_BYTES, type PqcSession } from '@/lib/cryptPqcState';
+import { maskAndWipe, withUnmaskedKey, type MaskedKey } from '@/lib/cryptMaskedKey';
 
 export const PQ_PREFIX = '\u0002PQ1:';
 const HID_RE = /^[0-9a-f]{16}$/;
@@ -55,30 +56,30 @@ export function parsePqcNotice(text: unknown): PqcOffer | PqcAccept | null {
   return null;
 }
 
-export const pqcKeyPairFromSeed = (seedB64: string) => {
-  const seed = b64(seedB64, PQC_SEED_BYTES);
-  if (!seed) throw new Error('Quantum key is damaged');
-  return generatePqcKeyPair(seed);
+export const pqcKeyPairFromSeed = (seed: MaskedKey) => {
+  if (!seed || seed.length !== PQC_SEED_BYTES) throw new Error('Quantum key is damaged');
+  return withUnmaskedKey(seed, s => generatePqcKeyPair(s));
 };
 
 /** Responder randomness from its own sealed seed: reproducible for it, unknowable to anyone else. */
-export function responderEncapsulate(seedB64: string, hid: string, pqPub: Uint8Array) {
-  const seed = b64(seedB64, PQC_SEED_BYTES);
-  if (!seed || !HID_RE.test(hid)) throw new Error('Quantum key is damaged');
+export function responderEncapsulate(seed: MaskedKey, hid: string, pqPub: Uint8Array) {
+  if (!seed || seed.length !== PQC_SEED_BYTES || !HID_RE.test(hid)) throw new Error('Quantum key is damaged');
   const info = new Uint8Array([...enc.encode(`CRYPTPQ1 enc\0${hid}\0`), ...sha256(pqPub)]);
-  const msg = hkdf(sha256, seed, undefined, info, 32);
-  try { return encapsulate(pqPub, msg); } finally { wipe(msg, seed); }
+  const msg = withUnmaskedKey(seed, s => hkdf(sha256, s, undefined, info, 32));
+  try { return encapsulate(pqPub, msg); } finally { wipe(msg); }
 }
 
 export const confirmTag = (root: Uint8Array) => hmac(sha256, root, enc.encode('CRYPTPQ1 confirm')).slice(0, TAG_BYTES);
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-export function classicalShared(theirPub: string, mySecret: string): Uint8Array {
-  return nacl.box.before(decodeBase64(theirPub), decodeBase64(mySecret));
+/** The caller overwrites the returned shared secret. */
+export function classicalShared(theirPub: string, mySecret: MaskedKey): Uint8Array {
+  const theirs = decodeBase64(theirPub);
+  return withUnmaskedKey(mySecret, mine => nacl.box.before(theirs, mine));
 }
 
 /** Builds the accept for a peer's offer (I am the responder). */
-export function buildAccept(offer: PqcOffer, ctx: { account: string; peer: string; mySecret: string; seed: string }): { text: string; root: Uint8Array } {
+export function buildAccept(offer: PqcOffer, ctx: { account: string; peer: string; mySecret: MaskedKey; seed: MaskedKey }): { text: string; root: Uint8Array } {
   const { ciphertext, sharedSecret } = responderEncapsulate(ctx.seed, offer.hid, offer.pqPub);
   const classical = classicalShared(offer.initiatorPub, ctx.mySecret);
   try {
@@ -88,7 +89,7 @@ export function buildAccept(offer: PqcOffer, ctx: { account: string; peer: strin
 }
 
 export interface PqcEntry { from: string; to: string; time: number; txId: string; text: string | null; missing: number }
-export interface PqcContext { account: string; peer: string; myPub: string; mySecret: string; theirPub: string; seed: string | null }
+export interface PqcContext { account: string; peer: string; myPub: string; mySecret: MaskedKey; theirPub: string; seed: MaskedKey | null }
 export interface PqcPairState {
   sessions: PqcSession[];
   /** Peer offer I should answer (newest, winning). */
@@ -100,15 +101,22 @@ export interface PqcPairState {
 const before = (a: { time: number; txId: string }, b: { time: number; txId: string }) => a.time < b.time || (a.time === b.time && a.txId < b.txId);
 
 // Decapsulation is ~1 ms; keep results so redraws never redo it. Keyed by every input that matters.
-const memo = new Map<string, string | null>();
+// Cache keys name secrets only by their handle ids, never by their contents; cached root keys stay masked.
+const memo = new Map<string, string | MaskedKey | null>();
 const MEMO_MAX = 500;
-function cached(k: string, f: () => string | null) {
-  if (memo.has(k)) return memo.get(k) ?? null;
+function cached<T extends string | MaskedKey>(k: string, f: () => T | null): T | null {
+  if (memo.has(k)) {
+    const hit = (memo.get(k) ?? null) as T | null;
+    // A root key overwritten since (its key pair was destroyed) is derived again rather than handed out dead.
+    if (!(typeof hit === 'object' && hit !== null && hit.wiped)) return hit;
+    memo.delete(k);
+  }
   const v = f();
   if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value as string);
   memo.set(k, v);
   return v;
 }
+/** Drops the cache only: completed sessions share these root keys, so they are overwritten by the lock, not here. */
 export const clearPqcMemo = () => memo.clear();
 
 /**
@@ -140,13 +148,13 @@ export function derivePairState(entries: readonly PqcEntry[], ctx: PqcContext): 
   const sessions: PqcSession[] = [];
   if (ctx.seed) {
     const seed = ctx.seed;
-    const myPq = cached(`kp|${seed}`, () => encodeBase64(pqcKeyPairFromSeed(seed).publicKey));
+    const myPq = cached<string>(`kp|${seed.id}`, () => { const kp = pqcKeyPairFromSeed(seed); wipe(kp.secretKey); return encodeBase64(kp.publicKey); });
     for (const [hid, a] of accepts) {
       const o = offers.get(hid);
       if (!o) continue;
       const iAmInitiator = o.from === account;
-      const key = `s|${ctx.seed}|${ctx.mySecret}|${theirPub}|${hid}|${encodeBase64(o.pqPub)}|${encodeBase64(a.ciphertext)}|${encodeBase64(a.tag)}|${iAmInitiator}`;
-      const root = cached(key, () => {
+      const key = `s|${seed.id}|${ctx.mySecret.id}|${theirPub}|${hid}|${encodeBase64(o.pqPub)}|${encodeBase64(a.ciphertext)}|${encodeBase64(a.tag)}|${iAmInitiator}`;
+      const root = cached<MaskedKey>(key, () => {
         let ss: Uint8Array | null = null;
         if (iAmInitiator) {
           if (encodeBase64(o.pqPub) !== myPq) return null;
@@ -161,7 +169,9 @@ export function derivePairState(entries: readonly PqcEntry[], ctx: PqcContext): 
         try {
           const r = deriveHybridRootKey({ classicalSecret: classical, pqSecret: ss, initiator: o.from, responder: a.from, pqPublicKey: o.pqPub, pqCiphertext: a.ciphertext });
           // ML-KEM rejects implicitly (wrong key still yields a secret), so the tag decides.
-          return sameBytes(confirmTag(r), a.tag) ? encodeBase64(r) : null;
+          if (sameBytes(confirmTag(r), a.tag)) return maskAndWipe(r);
+          wipe(r);
+          return null;
         } catch { return null; } finally { wipe(classical, ss); }
       });
       if (root) sessions.push({ peer, myPub, theirPub, hid, root, at: a.time });

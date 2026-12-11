@@ -68,7 +68,7 @@ import { fetchSponsorBudget, invalidateSponsorBudget, isSponsorRejection, sponso
 import { buildVoiceBatches, voiceNoteCost, voicePartCount, voiceTransactions, type VoiceClip } from '@/lib/cryptVoice';
 import { baselineMarks, defaultMark, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
 import { readKeyFileJson } from '@/lib/cryptKeyFileText';
-import { isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
+import { wipeUnlockedSecrets, isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
 import { buildGroupMessageActions, decodeConversations, groupMessageCost, groupMessageSize, isDirectMessage, loadGroups, loadHiddenGroups, mergeGroups, saveGroups, setGroupHidden, type CryptGroup } from '@/lib/cryptGroups';
 import {
   DirHandle, FRIENDS_DIR, PRIVATE_DIR, VAULT_DIR, VaultFileExistsError, forgetVault, friendKeyName, isMissingFolderError, listPrivateKeyAccounts, pickVault, privateKeyName,
@@ -111,10 +111,10 @@ import { CryptComposer } from '@/components/crypt/CryptComposer';
 import { DiscoverRoomsDialog, JoinRequests, RoomSettingsDialog } from '@/components/crypt/PublicRooms';
 import { ReportRoomDialog } from '@/components/crypt/ReportRoomDialog';
 import { buildReportAction, type ReportReason } from '@/lib/cryptRoomReports';
-import { fetchRoomMemos, forgetSessionKey, loadPreviousKeys, applyContactRotation, senderKey, encryptDirectMemo } from '@/lib/cheeseCrypt';
+import { fetchRoomMemos, loadPreviousKeys, applyContactRotation, senderKey, encryptDirectMemo } from '@/lib/cheeseCrypt';
 import { newPqcMaterial } from '@/lib/cryptPqcState';
 import { useCryptQuantum } from '@/hooks/useCryptQuantum';
-import { clearPqcMemo, isPqcNotice } from '@/lib/cryptPqcHandshake';
+import { isPqcNotice } from '@/lib/cryptPqcHandshake';
 import { QuantumOfferNotice, QuantumUpgradeBanner, QuantumUpgradeDialog } from '@/components/crypt/CryptQuantumUpgrade';
 import { isRotateNotice, loadRotation, markAnnounced, noticeMemos, pendingContactRotations, unannouncedFriends } from '@/lib/cryptKeyRing';
 import { PROFILE_RECIPIENTS_PER_TX } from '@/lib/cryptProfileNotes';
@@ -185,10 +185,12 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   /** Panic lock: forget the unlocked key and this tab's instant key, then remount to discard all decrypted state. */
   const [hardening, setHardeningState] = useState<LockHardening>(loadHardening);
   const setHardening = useCallback((h: LockHardening) => { saveHardening(h); setHardeningState(h); }, []);
+  const [locking, setLocking] = useState(false);
   const panicLock = useCallback(() => {
     const h = loadHardening();
-    forgetSessionKey(account);
-    clearPqcMemo();
+    // Overwrites every unlocked secret at once; the page stops using the key in the same step.
+    wipeUnlockedSecrets();
+    setLocking(true);
     forgetInstantKey(account);
     toast({ title: 'Signed out' });
     if (!h.cold) { onLocked?.(); return; }
@@ -278,7 +280,7 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
   const [lockedFile, setLockedFile] = useState<LockedKeyFile | null>(() => { const k = loadKey(account); return loadLockedEnvelope(account, k?.publicKey) ?? loadPendingSetup(account)?.file ?? null; });
   const keyLocked = !!lockedFile && !!candidateKey && lockedFile.account === account && lockedFile.publicKey === candidateKey.publicKey && isVerifiedKey(candidateKey);
   const canLock = isAnchorSession(session) && String(session.actor) === account;
-  const key = keyLocked && canLock ? candidateKey : null;
+  const key = keyLocked && canLock && !locking ? candidateKey : null;
   const away = useCryptAutoLock(!!key, idleMinutes, panicLock);
   const shielded = shieldOn && away;
   const alive = useRef(true);
@@ -2118,6 +2120,8 @@ export function Messenger({ account, session, onLocked }: { account: string; ses
     <DeviceTransferReceiveDialog open={receiveOpen} onOpenChange={setReceiveOpen} account={account} onImported={() => window.location.reload()} />
   </div>;
 
+  // Locked: nothing is drawn while a cold lock finishes forgetting this device's key copy.
+  if (locking) return null;
   if (!candidateKey && lockedFile) {
     return <>{setupApprovalDialog}{fileInput}{receiveBar}<CryptLockGate account={account} busy={busy} canLock={canLock} unlock
       restoring={searchingVault} onRestore={() => fileRef.current?.click()} onLock={() => {
