@@ -45,6 +45,9 @@ export function CryptKeySetup({ account, fileInput, profileEditor, creationDialo
       <div className="rounded-lg border border-border bg-card/80 p-4 space-y-2 text-left">
         <p className="font-semibold text-sm">I'm new here</p>
         <p className="text-xs text-muted-foreground">Choose your name and avatar first, then pay 500 CHEESE and lock your key to this WAX account with two free Anchor signatures. Only wallet-locked backups are saved. Restoring an existing key is free. A new key cannot read messages sent to an older one.</p>
+        <p className="rounded-md border border-cheese/30 bg-cheese/5 p-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Before you create a key:</span> everything you send will stay linked to <span className="font-semibold text-cheese">{account}</span> on chain forever, next to that account's balances, NFTs and history. For more privacy, sign in with a separate WAX account used only for messaging. This can't be changed later without paying for a new key on another account.
+        </p>
         {!canCreate && <p className="text-xs text-destructive">Sign in with Anchor to create or unlock your messaging key.</p>}
         <Button className="w-full" variant="outline" disabled={!canCreate} onClick={makeKey}>Create a new key</Button>
       </div>

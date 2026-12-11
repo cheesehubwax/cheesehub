@@ -37,6 +37,11 @@ function CryptographyDetails() {
             <p>Each encrypted chunk carries a 16-byte (128-bit) authentication tag. Decryption checks that tag and rejects altered or invalid ciphertext. This authenticates possession of the shared key, not a person’s real-world identity; verify that a friend’s public key genuinely belongs to their account.</p>
           </section>
           <section className="space-y-2">
+            <h3 className="font-semibold text-foreground">Attribution — messages are not deniable</h3>
+            <p>CHEESECrypt never signs your message text: a direct message carries only a Poly1305 tag made with a key that you and your friend both hold. In an off-chain messenger that would let either of you have produced the message, so neither could prove to others who wrote it. That does not hold here. The encrypted bytes travel inside a WAX transaction that your account authorised, and the chain keeps that record permanently. Someone you messaged who reveals their own key lets anyone decrypt those exact bytes and see what your account sent.</p>
+            <p>A copied or screenshotted transcript on its own proves nothing, because plain text can be typed by anyone. The proof comes only from the on-chain bytes together with a key that opens them. Treat everything you send as attributable to your WAX account.</p>
+          </section>
+          <section className="space-y-2">
             <h3 className="font-semibold text-foreground">Private content versus public activity</h3>
             <dl className="space-y-3">
               <div><dt className="font-medium text-foreground">Encrypted</dt><dd>Message text and chunk contents, including voice recordings and shared NFT references; group membership metadata inside the encrypted group envelope.</dd></div>
@@ -114,6 +119,7 @@ function AboutBody() {
         <Bullets items={[
           <>Connect with Anchor and create a messaging key (one-time 500 CHEESE), or load an existing key file for free.</>,
           <>Every key is locked to your WAX account with Anchor before use — unlocking is a free signature.</>,
+          <><B>Pick your account first:</B> your messaging activity stays linked to this WAX account on chain forever. For more privacy, use a separate account that holds nothing else — its funding transfers are public too.</>,
           <>Add friends by swapping public key files. Share your public key only, never your private key.</>,
           <>Keep your locked backup and your Anchor key safe: a lost key means old messages can't be read.</>,
           <>Move device copies your key, friends and groups to another device by QR code — nothing goes on chain or to a server.</>,
@@ -168,6 +174,8 @@ function AboutBody() {
           <><B>Tor helper:</B> hides your IP for supported history, account, NFT and transaction requests. Separate circuits reduce linking; if it stops, protected requests stop rather than connect directly.</>,
           <><B>Fewer metadata leaks:</B> account-blind polling, 24-hour Respect caching and decoy queries reduce tracking; background balance, ad and music scans are paused.</>,
           <><B>Privacy limits:</B> public WAX activity and requested account/NFT IDs remain visible; website loading, Anchor connections and permitted direct video playback are outside Tor protection.</>,
+          <><B>Not deniable:</B> every message rides in a transaction your WAX account approved, so someone you messaged who reveals their key can show others exactly what you sent. A copied transcript alone proves nothing.</>,
+          <><B>Already set up?</B> Past activity can't be unlinked. To separate future chats, create a key on a fresh account (500 CHEESE again) and share that one with friends.</>,
           <>Anyone you message can still copy or share it, and a compromised device can expose your messages.</>,
         ]} />
       </Section>

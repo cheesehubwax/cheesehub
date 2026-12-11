@@ -52,6 +52,7 @@ export function CryptCreationPaymentDialog({ account, busy, agreed, canLock, onC
       <div id="crypt-creation-fee" className="space-y-3 text-sm text-muted-foreground">
         <p>This one-time creation fee supports sponsored messaging: {KEY_CREATION_QUANTITY}, with 400 CHEESE nulled at eosio.null and 100 CHEESE sent to xcheeseliqst.</p>
         <p>Next come two free lock signatures, each with its own explanation and approval button, then your private backup. Your public key is not published.</p>
+        <p>This key will belong to <span className="font-semibold text-cheese">{account}</span>, and messaging activity stays publicly linked to that account for good. If you would rather chat from a separate account, cancel and sign in with it first.</p>
         <p>If you already completed setup, load your backup instead. A recent payment can resume interrupted setup, but cannot restore a lost key or its messages.</p>
       </div>
       <CryptAnchorInstructions device={device ?? localDevice} onDevice={onDevice ?? setLocalDevice} waiting={busy} />
