@@ -1,0 +1,84 @@
+name: Protocol Reserves History
+
+on:
+  schedule:
+    # One snapshot per UTC day. Several ticks are spread across the day because
+    # GitHub's shared cron queue often delays ticks by hours or drops them, and
+    # because a run that cannot read every account writes nothing. The logger
+    # records only when the day has no snapshot yet, so extra ticks are no-ops.
+    - cron: "52 1 * * *"
+    - cron: "52 5 * * *"
+    - cron: "52 9 * * *"
+    - cron: "52 13 * * *"
+    - cron: "52 17 * * *"
+    - cron: "52 21 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Set to '1' to re-record even when today already has a snapshot"
+        required: false
+        default: "0"
+
+concurrency:
+  group: protocol-history
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Prepare data branch checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git clone --depth 1 --branch protocol-history-data "$REPO_URL" /tmp/protocol-data 2>/dev/null; then
+            echo "Existing protocol-history-data branch checked out."
+          else
+            echo "Creating orphan protocol-history-data branch..."
+            git clone --depth 1 "$REPO_URL" /tmp/protocol-data
+            cd /tmp/protocol-data
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout --orphan protocol-history-data
+            git rm -rf --quiet . || true
+            mkdir -p data/days
+            echo '{"updatedAt":0,"days":[]}' > data/index.json
+            printf '%s\n' "# Protocol reserves history" "" "Data-only branch written by .github/workflows/protocol-history.yml. Amounts and prices only." > README.md
+            git add -A
+            git commit -m "chore: init protocol reserves history data branch"
+            git push -u origin protocol-history-data
+          fi
+          mkdir -p /tmp/protocol-data/data/days
+
+      - name: Record protocol account holdings
+        working-directory: scripts/protocol-history
+        env:
+          PROTOCOL_HISTORY_DIR: /tmp/protocol-data/data
+          FORCE: ${{ github.event.inputs.force }}
+        run: bun run sample.ts
+
+      - name: Commit snapshot
+        run: |
+          set -euo pipefail
+          cd /tmp/protocol-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git commit -m "chore: protocol reserves snapshot $(date -u +'%Y-%m-%dT%H:%MZ')"
+          git push origin protocol-history-data

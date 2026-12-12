@@ -4,6 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useProtocolReserves } from '@/hooks/useProtocolReserves';
 import { totalExcludingOwnTokens } from '@/lib/protocolReserves';
 import { ReserveAccountRow } from './ReserveAccountRow';
+import { ReservesHistory } from './ReservesHistory';
 import { ShareBars } from './ShareBars';
 import { fmtBytes, fmtQty, fmtUsd, fmtWax } from './format';
 
@@ -110,6 +111,8 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
         />
       </div>
 
+      <ReservesHistory />
+
       <div className="rounded-lg border border-border/50 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -133,6 +136,8 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
 
       <ul className="text-[11px] text-muted-foreground space-y-1 list-disc pl-4">
         <li>Values use Alcor's trusted spot prices; USD goes through the WAX/USDC pool. Tokens without a trusted price are listed inside each account but not counted.</li>
+        <li>Counted balances are read from the chain itself, not from an indexer.</li>
+        <li>The public history files hold amounts and prices only; the totals are worked out here.</li>
         <li>Spot prices are not sale prices: selling large amounts, especially of CHEESE or HOLE, would fetch less.</li>
         <li>Pooled amounts are sized at each pool's current price and leave out uncollected fees.</li>
         <li>RAM is valued at the current market price for the whole amount owned, including RAM in use, before the 0.5% sale fee.</li>

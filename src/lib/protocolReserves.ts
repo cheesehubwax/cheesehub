@@ -2,8 +2,10 @@
 // in WAX. Admin-only view (see /admin → Reserves).
 //
 // Rules:
-//  - WAX, CHEESE, stakes and RAM come straight from chain nodes; other token
-//    balances come from the history indexer's token list.
+//  - Everything counted is read from chain nodes. The history indexer only
+//    suggests which other token contracts to look at: indexers differ and one
+//    was seen omitting a whole contract, so the contracts in ALWAYS_READ are
+//    read from the chain for every account regardless.
 //  - Alcor names the pools an account is in; the position amounts come from the
 //    chain, sized at each pool's current price (uncollected fees not included).
 //  - A token counts toward a total only when Alcor publishes a trusted price
@@ -11,12 +13,38 @@
 //  - A read that fails is reported in `failed` and leaves its part out of the
 //    sums, which are then flagged incomplete. It is never treated as zero.
 //  - eosio.null (nulled CHEESE) is reported separately and never added in.
-import { fetchTableRows, waxRpcCall, fetchAllTokenBalances } from '@/lib/waxRpcFallback';
-import { fetchAllAmmPools, type AnyAmmPool } from '@/lib/lpVenues';
-import { positionRawAmounts, rangeState, type RangeState } from '@/lib/alcorV3Amounts';
-import { withRetry, ALCOR_POOL_CONCURRENCY, TACO_SHARE_CONTRACT, DEFIBOX_SHARE_CONTRACT } from '@/lib/folio/pooled';
-import { fetchRamPricePerByte } from '@/lib/cheeseRam';
-import { mapLimit } from '@/lib/chainRequest';
+//
+// Relative imports of self-contained modules only: the daily logger
+// (scripts/protocol-history) runs this same file under Bun. The browser's
+// reads live in protocolReservesLive.ts.
+import type { AnyAmmPool } from './lpVenues';
+import { positionRawAmounts, rangeState, type RangeState } from './alcorV3Amounts';
+
+export const TACO_SHARE_CONTRACT = 'swap.taco';
+export const DEFIBOX_SHARE_CONTRACT = 'lptoken.box';
+/** Pool reads at once and attempts per read (same limits as the Folio pool reader). */
+const ALCOR_POOL_CONCURRENCY = 3;
+const READ_ATTEMPTS = 3;
+
+async function withRetry<T>(read: () => Promise<T>, delayMs: number): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < READ_ATTEMPTS; i++) {
+    try { return await read(); } catch (e) {
+      last = e;
+      if (i < READ_ATTEMPTS - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs * (i + 1)));
+    }
+  }
+  throw last;
+}
+
+async function mapLimit<I, O>(items: I[], limit: number, fn: (item: I) => Promise<O>): Promise<O[]> {
+  const out = new Array<O>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i]); }
+  }));
+  return out;
+}
 
 export const PROTOCOL_ACCOUNTS = [
   'liquidcheese', 'cheesepromoz', 'cheesefarmzz', 'cheesereserv', 'ram.chz',
@@ -42,7 +70,7 @@ export interface ReservePrices {
   waxUsd: number | null;
 }
 
-interface AlcorTokenRow { symbol?: string; contract?: string; safe_system_price?: number | string }
+export interface AlcorTokenRow { symbol?: string; contract?: string; safe_system_price?: number | string }
 
 /** Builds the price table from Alcor's token list. Pure. */
 export function pricesFromAlcor(rows: AlcorTokenRow[]): ReservePrices {
@@ -161,7 +189,8 @@ export interface RawAccount {
   } | null;
   delband: { from: string; to: string; net_weight: string; cpu_weight: string }[] | null;
   cheese: number | null;
-  tokens: { list: RawToken[]; stale: boolean } | null;
+  /** `incomplete`: a chain read behind this list failed, so amounts may be missing. */
+  tokens: { list: RawToken[]; stale: boolean; incomplete?: boolean } | null;
   alcor: RawAlcorPosition[] | null;
 }
 
@@ -183,31 +212,59 @@ function floorTo(value: number, precision: number): number {
   return Math.floor(value * f + 1e-9) / f;
 }
 
-/* --------------------------------------------------------- pure valuation */
+/* ------------------------------------------- stored form (amounts only) */
 
-function line(prices: ReservePrices, contract: string, symbol: string, qty: number): TokenLine {
-  const key = tokenKey(contract, symbol);
-  return { key, contract, symbol: symbol.toUpperCase(), qty, wax: waxValue(prices, key, qty) };
+export interface StoredToken { contract: string; symbol: string; qty: number }
+
+export interface StoredPosition {
+  venue: 'alcor' | 'taco' | 'defibox';
+  poolId?: number;
+  feePct?: number;
+  range?: RangeState;
+  a: StoredToken;
+  b: StoredToken;
 }
 
-function position(prices: ReservePrices, base: Omit<LpPosition, 'a' | 'b' | 'wax'>, a: TokenLine, b: TokenLine): LpPosition {
-  const wax = a.wax == null && b.wax == null ? null : (a.wax ?? 0) + (b.wax ?? 0);
-  return { ...base, a, b, wax };
+/** One account's holdings as plain amounts: no prices, values or totals. */
+export interface StoredAccount {
+  account: string;
+  failed: ReservePart[];
+  staleTokens: boolean;
+  liquid: StoredToken[];
+  stake: Omit<StakeInfo, 'total'> | null;
+  ram: { quota: number; usage: number } | null;
+  positions: StoredPosition[];
 }
 
-/** Turns one account's raw readings into valued holdings. Pure. */
-export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePerByte: number | null, pools: AmmPools): AccountReserves {
+/**
+ * What the daily logger writes: amounts per account plus that moment's market
+ * prices. Deliberately holds no combined value; the admin tab does the sums.
+ */
+export interface StoredSnapshot {
+  v: 1;
+  at: number;
+  accounts: StoredAccount[];
+  /** WAX per whole token (trusted prices only) for the tokens held. */
+  prices: Record<string, number>;
+  waxUsd: number | null;
+  ramPricePerByte: number | null;
+  nulledCheese: number | null;
+}
+
+/** Turns one account's raw readings into plain amounts. Pure. */
+export function resolveAccount(raw: RawAccount, pools: AmmPools): StoredAccount {
   const failed: ReservePart[] = [];
-  const liquid: TokenLine[] = [];
-  const positions: LpPosition[] = [];
+  const liquid: StoredToken[] = [];
+  const positions: StoredPosition[] = [];
+  const tok = (contract: string, symbol: string, qty: number): StoredToken => ({ contract, symbol: symbol.toUpperCase(), qty });
 
-  let stake: StakeInfo | null = null;
-  let ram: RamInfo | null = null;
+  let stake: StoredAccount['stake'] = null;
+  let ram: StoredAccount['ram'] = null;
   if (!raw.info || !raw.delband) {
     failed.push('account');
   } else {
     const wax = amount(raw.info.core_liquid_balance);
-    if (wax > 0) liquid.push(line(prices, 'eosio.token', 'WAX', wax));
+    if (wax > 0) liquid.push(tok('eosio.token', 'WAX', wax));
     let cpu = 0, net = 0, toOthers = 0;
     for (const row of raw.delband) {
       if (row.from !== raw.account) continue;
@@ -216,17 +273,17 @@ export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePer
       if (row.to !== raw.account) toOthers += c + n;
     }
     const unstaking = amount(raw.info.refund_request?.cpu_amount) + amount(raw.info.refund_request?.net_amount);
-    stake = { cpu, net, toOthers, unstaking, total: cpu + net + unstaking };
-    const quota = Number(raw.info.ram_quota ?? 0) || 0;
-    ram = { quota, usage: Number(raw.info.ram_usage ?? 0) || 0, wax: ramPricePerByte != null ? quota * ramPricePerByte : null };
+    stake = { cpu, net, toOthers, unstaking };
+    ram = { quota: Number(raw.info.ram_quota ?? 0) || 0, usage: Number(raw.info.ram_usage ?? 0) || 0 };
   }
 
   if (raw.cheese == null) failed.push('cheese');
-  else if (raw.cheese > 0) liquid.push(line(prices, 'cheeseburger', 'CHEESE', raw.cheese));
+  else if (raw.cheese > 0) liquid.push(tok('cheeseburger', 'CHEESE', raw.cheese));
 
   if (!raw.tokens) {
     failed.push('tokens');
   } else {
+    if (raw.tokens.incomplete) failed.push('tokens');
     const shares = { taco: [] as RawToken[], defibox: [] as RawToken[] };
     for (const t of raw.tokens.list) {
       if (!(t.amount > 0)) continue;
@@ -234,7 +291,7 @@ export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePer
       if (key === WAX_KEY || key === CHEESE_KEY) continue; // read from the chain above
       if (t.contract === TACO_SHARE_CONTRACT) shares.taco.push(t);
       else if (t.contract === DEFIBOX_SHARE_CONTRACT) shares.defibox.push(t);
-      else liquid.push(line(prices, t.contract, t.symbol, t.amount));
+      else liquid.push(tok(t.contract, t.symbol, t.amount));
     }
     for (const venue of ['taco', 'defibox'] as const) {
       if (!shares[venue].length) continue;
@@ -245,9 +302,11 @@ export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePer
         const pool = bySymbol.get(s.symbol.toUpperCase());
         if (!pool || !(pool.totalShares > 0)) { if (!failed.includes(venue)) failed.push(venue); continue; }
         const frac = s.amount / pool.totalShares;
-        const a = line(prices, pool.contractA, pool.symbolA, floorTo(frac * pool.reserveA, pool.precisionA ?? 8));
-        const b = line(prices, pool.contractB, pool.symbolB, floorTo(frac * pool.reserveB, pool.precisionB ?? 8));
-        positions.push(position(prices, { venue, pair: `${a.symbol} / ${b.symbol}` }, a, b));
+        positions.push({
+          venue,
+          a: tok(pool.contractA, pool.symbolA, floorTo(frac * pool.reserveA, pool.precisionA ?? 8)),
+          b: tok(pool.contractB, pool.symbolB, floorTo(frac * pool.reserveB, pool.precisionB ?? 8)),
+        });
       }
     }
   }
@@ -256,14 +315,38 @@ export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePer
     failed.push('alcor');
   } else {
     for (const p of raw.alcor) {
-      const a = line(prices, p.a.contract, p.a.symbol, p.a.qty);
-      const b = line(prices, p.b.contract, p.b.symbol, p.b.qty);
-      positions.push(position(prices, {
-        venue: 'alcor', pair: `${a.symbol} / ${b.symbol}`, poolId: p.poolId, feePct: p.fee / 10_000,
-        range: rangeState(p.tick, p.tickLower, p.tickUpper),
-      }, a, b));
+      positions.push({
+        venue: 'alcor', poolId: p.poolId, feePct: p.fee / 10_000, range: rangeState(p.tick, p.tickLower, p.tickUpper),
+        a: tok(p.a.contract, p.a.symbol, p.a.qty), b: tok(p.b.contract, p.b.symbol, p.b.qty),
+      });
     }
   }
+  return { account: raw.account, failed, staleTokens: !!raw.tokens?.stale, liquid, stake, ram, positions };
+}
+
+/* --------------------------------------------------------- pure valuation */
+
+function line(prices: ReservePrices, t: StoredToken): TokenLine {
+  const key = tokenKey(t.contract, t.symbol);
+  return { key, contract: t.contract, symbol: t.symbol.toUpperCase(), qty: t.qty, wax: waxValue(prices, key, t.qty) };
+}
+
+/** Values one account's amounts at the given prices. Pure. */
+export function valueAccount(stored: StoredAccount, prices: ReservePrices, ramPricePerByte: number | null): AccountReserves {
+  const liquid = stored.liquid.map((t) => line(prices, t));
+  const positions: LpPosition[] = stored.positions.map((p) => {
+    const a = line(prices, p.a), b = line(prices, p.b);
+    return {
+      venue: p.venue, pair: `${a.symbol} / ${b.symbol}`, poolId: p.poolId, feePct: p.feePct, range: p.range, a, b,
+      wax: a.wax == null && b.wax == null ? null : (a.wax ?? 0) + (b.wax ?? 0),
+    };
+  });
+  const stake: StakeInfo | null = stored.stake
+    ? { ...stored.stake, total: stored.stake.cpu + stored.stake.net + stored.stake.unstaking }
+    : null;
+  const ram: RamInfo | null = stored.ram
+    ? { ...stored.ram, wax: ramPricePerByte != null ? stored.ram.quota * ramPricePerByte : null }
+    : null;
 
   const byValue = (x: { wax: number | null }, y: { wax: number | null }) => (y.wax ?? -1) - (x.wax ?? -1);
   liquid.sort(byValue);
@@ -272,8 +355,31 @@ export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePer
   const sum = (xs: { wax: number | null }[]) => xs.reduce((s, x) => s + (x.wax ?? 0), 0);
   const totals: CategoryTotals = { liquid: sum(liquid), staked: stake?.total ?? 0, ram: ram?.wax ?? 0, pooled: sum(positions), total: 0 };
   totals.total = totals.liquid + totals.staked + totals.ram + totals.pooled;
-  const unpriced = liquid.filter((l) => l.wax == null).length;
-  return { account: raw.account, failed, staleTokens: !!raw.tokens?.stale, liquid, stake, ram, positions, totals, unpriced };
+  return {
+    account: stored.account, failed: [...stored.failed], staleTokens: stored.staleTokens, liquid, stake, ram, positions, totals,
+    unpriced: liquid.filter((l) => l.wax == null).length,
+  };
+}
+
+/** Raw readings straight to valued holdings. Pure. */
+export function buildAccount(raw: RawAccount, prices: ReservePrices, ramPricePerByte: number | null, pools: AmmPools): AccountReserves {
+  return valueAccount(resolveAccount(raw, pools), prices, ramPricePerByte);
+}
+
+/** Values a stored snapshot (live or logged) with the prices saved in it. Pure. */
+export function valueStored(stored: StoredSnapshot): ReservesSnapshot {
+  const prices: ReservePrices = { waxPer: new Map(Object.entries(stored.prices)), waxUsd: stored.waxUsd };
+  prices.waxPer.set(WAX_KEY, 1);
+  const ram = stored.ramPricePerByte != null && stored.ramPricePerByte > 0 ? stored.ramPricePerByte : null;
+  return summarize(stored.accounts.map((a) => valueAccount(a, prices, ram)), prices, ram, stored.nulledCheese, stored.at);
+}
+
+/** True when every reading in the snapshot succeeded, so it is safe to log. */
+export function isCompleteSnapshot(stored: StoredSnapshot): boolean {
+  return stored.ramPricePerByte != null && stored.nulledCheese != null && stored.waxUsd != null
+    && stored.prices[CHEESE_KEY] > 0
+    && stored.accounts.length > 0
+    && stored.accounts.every((a) => a.failed.length === 0 && !a.staleTokens);
 }
 
 /** Combines the accounts into the protocol-wide picture. Pure. */
@@ -327,64 +433,29 @@ interface ChainPool {
 
 interface ChainPosition { owner: string; liquidity: string | number; tickLower: number; tickUpper: number }
 
-/** Every outside read the snapshot makes, so tests can stand in for the chain. */
+export interface TableParams {
+  code: string; scope: string; table: string; limit?: number;
+  lower_bound?: string; upper_bound?: string; index_position?: number; key_type?: string;
+}
+
+/** Every outside read the snapshot makes, so tests and the logger can supply their own. */
 export interface ReservesIO {
   prices: () => Promise<ReservePrices>;
   ramPrice: () => Promise<number>;
   account: (account: string) => Promise<RawAccount['info']>;
-  tableRows: typeof fetchTableRows;
+  tableRows: <T>(params: TableParams) => Promise<{ rows: T[]; more?: boolean | string }>;
   balance: (code: string, account: string, symbol: string) => Promise<number>;
+  /** The indexer's token list: used to discover contracts, never for counted amounts. */
   tokens: (account: string) => Promise<{ list: RawToken[]; stale: boolean }>;
+  /** Every balance the account holds in one token contract, as chain assets ("1.0000 CHEESE"). */
+  contractBalances: (code: string, account: string) => Promise<string[]>;
   /** Ids of the Alcor pools the account has open positions in. */
   alcorPoolIds: (account: string) => Promise<number[]>;
   ammPools: (venue: 'taco' | 'defibox') => Promise<AnyAmmPool[]>;
 }
 
-const ALCOR_API = 'https://wax.alcor.exchange/api/v2';
-
-async function alcorJson<T>(path: string): Promise<T> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12_000);
-  try {
-    const res = await fetch(`${ALCOR_API}${path}`, { signal: ctrl.signal });
-    if (!res.ok) throw new Error(`Alcor ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export const LIVE_IO: ReservesIO = {
-  prices: async () => {
-    const rows = await alcorJson<AlcorTokenRow[]>('/tokens');
-    if (!Array.isArray(rows) || rows.length === 0) throw new Error('Alcor token list unavailable');
-    return pricesFromAlcor(rows);
-  },
-  ramPrice: fetchRamPricePerByte,
-  account: (account) => waxRpcCall<RawAccount['info']>('/v1/chain/get_account', { account_name: account }),
-  tableRows: fetchTableRows,
-  balance: async (code, account, symbol) => {
-    const rows = await waxRpcCall<string[]>('/v1/chain/get_currency_balance', { code, account, symbol });
-    if (!Array.isArray(rows)) throw new Error('Unexpected balance answer');
-    return amount(rows[0]);
-  },
-  tokens: async (account) => {
-    const res = await fetchAllTokenBalances(account);
-    return {
-      list: res.tokens.map((t) => ({ contract: t.contract, symbol: t.symbol, amount: Number(t.amount) || 0 })),
-      stale: res.isStale,
-    };
-  },
-  alcorPoolIds: async (account) => {
-    const data = await alcorJson<{ pool?: number; closed?: boolean }[]>(`/account/${encodeURIComponent(account)}/positions`);
-    if (!Array.isArray(data)) throw new Error('Unexpected Alcor positions');
-    return [...new Set(data.filter((p) => !p.closed && Number.isFinite(Number(p.pool))).map((p) => Number(p.pool)))];
-  },
-  ammPools: fetchAllAmmPools,
-};
-
 async function readAlcor(account: string, io: ReservesIO, poolCache: Map<number, Promise<ChainPool>>, delayMs: number): Promise<RawAlcorPosition[]> {
-  const ids = await withRetry(() => io.alcorPoolIds(account), undefined, delayMs);
+  const ids = await withRetry(() => io.alcorPoolIds(account), delayMs);
   const readPool = (id: number) => {
     let hit = poolCache.get(id);
     if (!hit) {
@@ -422,52 +493,126 @@ async function readAlcor(account: string, io: ReservesIO, poolCache: Map<number,
       });
     }
     return out;
-  }, undefined, delayMs));
+  }, delayMs));
   return perPool.flat();
 }
 
 const orNull = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
-async function readAccount(account: string, io: ReservesIO, poolCache: Map<number, Promise<ChainPool>>, delayMs: number): Promise<RawAccount> {
-  const [info, delband, cheese, tokens, alcor] = await Promise.all([
+/**
+ * Token contracts read from the chain for every account, whatever the indexer
+ * says: CHEESE, HOLE, both pool-share contracts and the main paired tokens.
+ */
+export const ALWAYS_READ: readonly string[] = [
+  'cheeseburger', 'hole.cheese', TACO_SHARE_CONTRACT, DEFIBOX_SHARE_CONTRACT,
+  'eth.token', 'token.fusion', 'lsw.alcor', 'wrap.alcor',
+];
+const CONTRACT_CONCURRENCY = 4;
+
+async function readTokens(
+  account: string, io: ReservesIO, prices: ReservePrices, delayMs: number,
+): Promise<{ cheese: number | null; tokens: RawAccount['tokens'] }> {
+  const indexed = await orNull(io.tokens(account));
+  // Also read any other contract the indexer lists a trusted-price token for.
+  const contracts = new Set<string>(ALWAYS_READ);
+  for (const t of indexed?.list ?? []) {
+    if (t.amount > 0 && prices.waxPer.has(tokenKey(t.contract, t.symbol))) contracts.add(t.contract);
+  }
+  contracts.delete('eosio.token'); // liquid WAX comes from get_account
+  const reads = await mapLimit([...contracts], CONTRACT_CONCURRENCY, async (code) => {
+    const rows = await orNull(withRetry(async () => {
+      const out = await io.contractBalances(code, account);
+      if (!Array.isArray(out)) throw new Error('Unexpected balance answer');
+      return out;
+    }, delayMs));
+    return [code, rows] as const;
+  });
+
+  const list: RawToken[] = [];
+  let incomplete = !indexed;
+  let cheese: number | null = null;
+  const onChain = new Set<string>();
+  for (const [code, rows] of reads) {
+    if (!rows) { incomplete = true; continue; }
+    onChain.add(code);
+    for (const row of rows) {
+      const meta = assetMeta(row);
+      if (meta.symbol) list.push({ contract: code, symbol: meta.symbol, amount: amount(row) });
+    }
+    if (code === 'cheeseburger') cheese = list.find((t) => t.contract === code && t.symbol === 'CHEESE')?.amount ?? 0;
+  }
+  // Contracts not read from the chain (no trusted price, or the read failed) keep the indexer's amount.
+  for (const t of indexed?.list ?? []) if (!onChain.has(t.contract)) list.push(t);
+  return { cheese, tokens: { list, stale: !!indexed?.stale, incomplete } };
+}
+
+async function readAccount(
+  account: string, io: ReservesIO, prices: ReservePrices, poolCache: Map<number, Promise<ChainPool>>, delayMs: number,
+): Promise<RawAccount> {
+  const [info, delband, held, alcor] = await Promise.all([
     orNull(io.account(account)),
     orNull(io.tableRows<NonNullable<RawAccount['delband']>[number]>({ code: 'eosio', scope: account, table: 'delband', limit: 200 })
       .then((res) => {
         if (res.more) throw new Error('more stake rows than one read returns');
         return res.rows;
       })),
-    orNull(io.balance('cheeseburger', account, 'CHEESE')),
-    orNull(io.tokens(account)),
+    readTokens(account, io, prices, delayMs),
     orNull(readAlcor(account, io, poolCache, delayMs)),
   ]);
-  return { account, info: info && typeof info === 'object' && 'ram_quota' in info ? info : null, delband, cheese, tokens, alcor };
+  return {
+    account, info: info && typeof info === 'object' && 'ram_quota' in info ? info : null, delband,
+    cheese: held.cheese, tokens: held.tokens, alcor,
+  };
 }
 
 /**
- * Reads every protocol account and values it. Throws only when prices cannot
- * be read at all (nothing could be valued); every other failure is flagged.
+ * Reads every protocol account into plain amounts plus current prices. Throws
+ * only when prices cannot be read at all; every other failure is flagged.
  */
-export async function fetchProtocolReserves(
-  io: ReservesIO = LIVE_IO,
+export async function readReserves(
+  io: ReservesIO,
   accounts: readonly string[] = PROTOCOL_ACCOUNTS,
   retryDelayMs = 600,
-): Promise<ReservesSnapshot> {
+): Promise<StoredSnapshot> {
   const [prices, ramPrice, nulled] = await Promise.all([
     io.prices(),
     orNull(io.ramPrice()),
     orNull(io.balance('cheeseburger', NULL_ACCOUNT, 'CHEESE')),
   ]);
   const poolCache = new Map<number, Promise<ChainPool>>();
-  const raws = await mapLimit([...accounts], ACCOUNT_CONCURRENCY, (a) => readAccount(a, io, poolCache, retryDelayMs));
+  const raws = await mapLimit([...accounts], ACCOUNT_CONCURRENCY, (a) => readAccount(a, io, prices, poolCache, retryDelayMs));
 
   const holds = (contract: string) => raws.some((r) => r.tokens?.list.some((t) => t.contract === contract && t.amount > 0));
   const [taco, defibox] = await Promise.all([
     holds(TACO_SHARE_CONTRACT) ? orNull(io.ammPools('taco')) : Promise.resolve([] as AnyAmmPool[]),
     holds(DEFIBOX_SHARE_CONTRACT) ? orNull(io.ammPools('defibox')) : Promise.resolve([] as AnyAmmPool[]),
   ]);
-  const ram = ramPrice != null && ramPrice > 0 ? ramPrice : null;
-  const built = raws.map((r) => buildAccount(r, prices, ram, { taco, defibox }));
-  return summarize(built, prices, ram, nulled, Date.now());
+  const stored = raws.map((r) => resolveAccount(r, { taco, defibox }));
+
+  // Keep only the prices of tokens actually held (plus CHEESE for the nulled line).
+  const held = new Set<string>([CHEESE_KEY]);
+  for (const a of stored) {
+    for (const t of a.liquid) held.add(tokenKey(t.contract, t.symbol));
+    for (const p of a.positions) { held.add(tokenKey(p.a.contract, p.a.symbol)); held.add(tokenKey(p.b.contract, p.b.symbol)); }
+  }
+  const kept: Record<string, number> = {};
+  for (const key of [...held].sort()) {
+    const price = prices.waxPer.get(key);
+    if (price != null && key !== WAX_KEY) kept[key] = price;
+  }
+  return {
+    v: 1, at: Date.now(), accounts: stored, prices: kept, waxUsd: prices.waxUsd,
+    ramPricePerByte: ramPrice != null && ramPrice > 0 ? ramPrice : null, nulledCheese: nulled,
+  };
+}
+
+/** Reads every protocol account and values it. */
+export async function fetchProtocolReserves(
+  io: ReservesIO,
+  accounts: readonly string[] = PROTOCOL_ACCOUNTS,
+  retryDelayMs = 600,
+): Promise<ReservesSnapshot> {
+  return valueStored(await readReserves(io, accounts, retryDelayMs));
 }
 
 /** The protocol's own tokens: their value depends on the protocol itself. */
@@ -477,4 +622,50 @@ export const OWN_TOKEN_KEYS: readonly string[] = [CHEESE_KEY, 'hole.cheese:HOLE'
 export function totalExcludingOwnTokens(snapshot: Pick<ReservesSnapshot, 'totals' | 'byAsset'>): number {
   const own = snapshot.byAsset.filter((a) => OWN_TOKEN_KEYS.includes(a.key)).reduce((s, a) => s + a.wax, 0);
   return snapshot.totals.total - own;
+}
+
+/* ---------------------------------------------------------- logged history */
+
+/** The list of days the daily logger has recorded. */
+export interface ReservesHistoryIndex { updatedAt: number; days: string[] }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Adds a day to the index: unique, valid, oldest first. Pure. */
+export function mergeHistoryIndex(index: ReservesHistoryIndex, date: string, at: number): ReservesHistoryIndex {
+  const days = new Set((Array.isArray(index?.days) ? index.days : []).filter((d) => typeof d === 'string' && DAY.test(d)));
+  if (DAY.test(date)) days.add(date);
+  return { updatedAt: at, days: [...days].sort() };
+}
+
+/** One recorded day valued for the trend chart. */
+export interface ReservesHistoryPoint {
+  date: string;
+  total: number;
+  exOwn: number;
+  liquid: number;
+  staked: number;
+  pooled: number;
+  ram: number;
+  waxUsd: number | null;
+  /** Total per account on that day. */
+  accounts: Record<string, number>;
+}
+
+/** Values one logged day. Returns null for a file that is not a usable snapshot. Pure. */
+export function historyPoint(date: string, stored: unknown): ReservesHistoryPoint | null {
+  const s = stored as StoredSnapshot | null;
+  if (!s || s.v !== 1 || !Array.isArray(s.accounts) || typeof s.prices !== 'object' || s.prices == null) return null;
+  const snap = valueStored(s);
+  return {
+    date,
+    total: snap.totals.total,
+    exOwn: totalExcludingOwnTokens(snap),
+    liquid: snap.totals.liquid,
+    staked: snap.totals.staked,
+    pooled: snap.totals.pooled,
+    ram: snap.totals.ram,
+    waxUsd: snap.waxUsd,
+    accounts: Object.fromEntries(snap.accounts.map((a) => [a.account, a.totals.total])),
+  };
 }

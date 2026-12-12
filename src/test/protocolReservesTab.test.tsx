@@ -10,6 +10,10 @@ vi.mock('@/lib/protocolReserves', async (orig) => ({
   fetchProtocolReserves: () => read(),
 }));
 
+let history: () => Promise<unknown> = async () => ({ points: [], missing: 0 });
+vi.mock('@/lib/protocolReservesHistory', () => ({ fetchReservesHistory: () => history() }));
+
+import { MemoryRouter } from 'react-router-dom';
 import { ProtocolReservesTab } from '@/components/admin/reserves/ProtocolReservesTab';
 
 const prices = pricesFromAlcor([
@@ -26,9 +30,12 @@ const raw = (account: string, over: Partial<RawAccount> = {}): RawAccount => ({
   ...over,
 });
 
+// recharts measures its container; jsdom has no ResizeObserver.
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><ProtocolReservesTab autoRefresh={false} /></QueryClientProvider>);
+  return render(<MemoryRouter><QueryClientProvider client={client}><ProtocolReservesTab autoRefresh={false} /></QueryClientProvider></MemoryRouter>);
 }
 
 describe('admin Reserves tab', () => {
@@ -64,6 +71,25 @@ describe('admin Reserves tab', () => {
     expect(screen.getByText(/eosio\.null/).parentElement).toHaveTextContent('could not be read');
     fireEvent.click(screen.getByRole('button', { name: 'Show details for alpha' }));
     expect(screen.getByText(/Could not read: Alcor positions/)).toBeInTheDocument();
+  });
+
+  it('explains an empty history and summarises recorded days, per account on request', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    history = async () => ({ points: [], missing: 0 });
+    const first = show();
+    expect(await screen.findByText(/No history has been recorded yet/)).toBeInTheDocument();
+    first.unmount();
+
+    const point = (date: string, total: number, liquidcheese: number) => ({
+      date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: 0, ram: 0, waxUsd: 0.01, accounts: { liquidcheese },
+    });
+    history = async () => ({ points: [point('2026-12-12', 1000, 100), point('2026-12-13', 1100, 150)], missing: 0 });
+    show();
+    expect(await screen.findByText('2 days recorded · +10.0% over the range shown')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'liquidcheese' } });
+    expect(await screen.findByText('2 days recorded · +50.0% over the range shown')).toBeInTheDocument();
+    history = async () => ({ points: [], missing: 0 });
   });
 
   it('says so when nothing can be valued', async () => {

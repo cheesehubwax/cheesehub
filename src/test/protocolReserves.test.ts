@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildAccount, summarize, pricesFromAlcor, fetchProtocolReserves, totalExcludingOwnTokens,
+  readReserves, valueStored, isCompleteSnapshot, mergeHistoryIndex, historyPoint,
   type RawAccount, type ReservesIO, type ReservePrices,
 } from '@/lib/protocolReserves';
 
@@ -25,6 +26,8 @@ const raw = (over: Partial<RawAccount> = {}): RawAccount => ({
   ...over,
 });
 const noPools = { taco: [], defibox: [] };
+/** What the fake chain says each account holds in the HOLE contract. */
+let HOLE: string[] = [];
 
 describe('protocol reserves', () => {
   it('uses only trusted prices and bridges USD through WAXUSDC', () => {
@@ -113,6 +116,7 @@ describe('protocol reserves', () => {
       ramPrice: async () => 0.5,
       account: async () => ({ core_liquid_balance: '10.00000000 WAX', ram_quota: 1000, ram_usage: 400 }),
       balance: async (_c, account) => (account === 'eosio.null' ? 1000 : 50),
+      contractBalances: async (code) => (code === 'cheeseburger' ? ['50.0000 CHEESE'] : code === 'hole.cheese' ? HOLE : []),
       tokens: async (account) => { if (account === 'beta') throw new Error('indexer down'); return { list: [], stale: false }; },
       alcorPoolIds: async (account) => (account === 'alpha' ? [7] : []),
       ammPools: async () => [],
@@ -123,6 +127,7 @@ describe('protocol reserves', () => {
         return { rows: [{ owner: 'alpha', liquidity: '1000000000', tickLower: 100, tickUpper: 200 }, { owner: 'someone', liquidity: '5', tickLower: 0, tickUpper: 10 }], more: false };
       }) as unknown as ReservesIO['tableRows'],
     };
+    HOLE = [];
     const snap = await fetchProtocolReserves(io, ['alpha', 'beta'], 0);
     const [alpha, beta] = snap.accounts;
     expect(alpha.failed).toEqual([]);
@@ -136,6 +141,53 @@ describe('protocol reserves', () => {
     expect(snap.partial).toBe(true);
     expect(snap.nulled.cheese).toBe(1000);
     expect(snap.positionCount).toBe(1);
+  });
+
+  it('logs amounts and prices only, and the admin tab can rebuild the same totals from them', async () => {
+    const io: ReservesIO = {
+      prices: async () => prices,
+      ramPrice: async () => 0.5,
+      account: async () => ({ core_liquid_balance: '10.00000000 WAX', ram_quota: 1000, ram_usage: 400 }),
+      balance: async (_c, account) => (account === 'eosio.null' ? 1000 : 50),
+      contractBalances: async (code) => (code === 'cheeseburger' ? ['50.0000 CHEESE'] : code === 'hole.cheese' ? HOLE : []),
+      // The indexer omits HOLE and misreports CHEESE; the chain is what counts.
+      tokens: async () => ({ list: [{ contract: 'cheeseburger', symbol: 'CHEESE', amount: 1 }, { contract: 'junktoken', symbol: 'JUNK', amount: 9 }], stale: false }),
+      alcorPoolIds: async () => [],
+      ammPools: async () => [],
+      tableRows: (async (p: { scope: string }) => ({ rows: [{ from: p.scope, to: p.scope, cpu_weight: '100.00000000 WAX', net_weight: '0.00000000 WAX' }], more: false })) as unknown as ReservesIO['tableRows'],
+    };
+    HOLE = ['3.00000000 HOLE'];
+    const stored = await readReserves(io, ['alpha', 'beta'], 0);
+    const text = JSON.stringify(stored);
+    // No value, total or sum fields anywhere in what gets written.
+    expect(text).not.toMatch(/"(wax|total|totals|byAsset|usd|value|exOwn)"/);
+    expect(stored.prices).toEqual({ 'cheeseburger:CHEESE': 2, 'hole.cheese:HOLE': 4 });
+    expect(isCompleteSnapshot(stored)).toBe(true);
+
+    const direct = await fetchProtocolReserves(io, ['alpha', 'beta'], 0);
+    const rebuilt = valueStored(JSON.parse(text));
+    // each: 10 WAX + 100 CHEESE-value + 12 HOLE-value + 100 staked + 500 RAM
+    expect(rebuilt.totals).toEqual({ liquid: 244, staked: 200, ram: 1000, pooled: 0, total: 1444 });
+    expect(rebuilt.totals).toEqual(direct.totals);
+    expect(rebuilt.nulled).toEqual({ cheese: 1000, wax: 2000 });
+    expect(rebuilt.accounts[0].unpriced).toBe(1);
+
+    // A snapshot with any failed reading must not be logged.
+    const broken = await readReserves({ ...io, tokens: async () => { throw new Error('down'); } }, ['alpha'], 0);
+    expect(isCompleteSnapshot(broken)).toBe(false);
+
+    // The chart point for a logged day carries the same sums, per account too.
+    const point = historyPoint('2026-12-12', JSON.parse(text))!;
+    expect(point).toMatchObject({ date: '2026-12-12', total: 1444, exOwn: 1444 - 200 - 24, accounts: { alpha: 722, beta: 722 } });
+    expect(historyPoint('2026-12-12', { nonsense: true })).toBeNull();
+    expect(mergeHistoryIndex({ updatedAt: 1, days: ['2026-12-11', 'bad', '2026-12-11'] }, '2026-12-10', 5))
+      .toEqual({ updatedAt: 5, days: ['2026-12-10', '2026-12-11'] });
+    expect(isCompleteSnapshot({ ...stored, ramPricePerByte: null })).toBe(false);
+    // So must one where a chain balance read failed, even though the indexer answered.
+    const half = await readReserves({ ...io, contractBalances: async (code) => { if (code === 'swap.taco') throw new Error('node down'); return []; } }, ['alpha'], 0);
+    expect(half.accounts[0].failed).toContain('tokens');
+    expect(isCompleteSnapshot(half)).toBe(false);
+    HOLE = [];
   });
 
   it('fails outright only when prices cannot be read', async () => {
