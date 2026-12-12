@@ -154,6 +154,24 @@ export function TermsContent() {
           <li><strong className="text-foreground">No monitoring is not approval:</strong> CHEESEHub cannot read, filter or screen private messages and holds no keys, so it has no message content to review or to hand to anyone. That technical limit is not consent to, approval of or participation in anything users send. CHEESEHub is not a party to any communication between users.</li>
           <li><strong className="text-foreground">Free messages:</strong> where a message is sent without a fee from a limited shared allowance, that is a convenience only. It can change or end at any time and does not mean CHEESEHub has seen, selected, approved or sponsored the content of any message.</li>
         </ul>
+        <h3 className="text-base font-semibold text-foreground">No file sharing and third-party media</h3>
+        <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
+          <li><strong className="text-foreground">No file sharing:</strong> CHEESECrypt has no file sharing and no file uploads. You cannot attach or send files, documents, photos, pictures, screenshots or video files from your device, and CHEESEHub operates no file storage, media hosting or content delivery service for user content.</li>
+          <li><strong className="text-foreground">Pictures and NFT media:</strong> the only pictures and NFT media a message can show are existing WAX NFTs, referenced by their on-chain asset. Their artwork and media are created, minted and hosted by independent third parties and are loaded from third-party services such as AtomicHub and public IPFS gateways. CHEESEHub does not host, store, select, review or control that media.</li>
+          <li><strong className="text-foreground">Video:</strong> the only video a message can show is a link to a video hosted on YouTube. It is played from YouTube, or through an independent third-party viewer for YouTube that you choose, and is subject to that service's own terms and content rules. CHEESEHub does not host, store, review or control any video.</li>
+          <li><strong className="text-foreground">Links:</strong> any web link in a message leads to a third-party website that CHEESEHub does not operate, review or endorse. You open links at your own risk.</li>
+          <li><strong className="text-foreground">Voice notes and profile pictures:</strong> a voice note is recorded by its sender, encrypted on their device and written to the WAX blockchain by their own transaction; CHEESEHub does not host or store it and cannot listen to it. A profile picture is only a small pixel drawing saved as colour values, never an uploaded image file.</li>
+          <li><strong className="text-foreground">Who is responsible:</strong> responsibility and liability for any media, video, link or other content — including its legality, ownership, copyright, licensing and suitability — rest entirely with the person who created, minted, recorded, linked or sent it and with the third-party service that hosts it, and not with CHEESEHub. Complaints about hosted media must be directed to the service that hosts it.</li>
+          <li><strong className="text-foreground">No workarounds:</strong> you must not use NFTs, video links, web links, voice notes or any other feature to share or point to illegal, abusive or infringing material, or to get around the absence of file sharing.</li>
+        </ul>
+        <h3 className="text-base font-semibold text-foreground">Tips</h3>
+        <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
+          <li><strong className="text-foreground">Direct transfers:</strong> a tip is a voluntary transfer that you authorise from your own wallet directly to another user's wallet on the WAX blockchain. CHEESEHub never receives, holds, escrows or controls a tipped amount and takes no share of it. The ordinary message fee applies to the message that carries the tip.</li>
+          <li><strong className="text-foreground">Final and public:</strong> tips are permanent, public and cannot be reversed, refunded or recovered by anyone. Check the recipient and amount before you approve.</li>
+          <li><strong className="text-foreground">Not a payment service:</strong> CHEESEHub is not a payment processor, money transmitter, employer, agent or withholding agent for any tip, and is not a party to it. A tip is a matter solely between the sender and the recipient.</li>
+          <li><strong className="text-foreground">Tax:</strong> tips may be taxable. Reporting and paying any tax on tips you send or receive is your responsibility alone, as set out in Section 15.</li>
+          <li><strong className="text-foreground">Lawful tips only:</strong> tips must not be used to pay for anything illegal, to disguise the source or purpose of funds, or to evade sanctions or any other legal obligation.</li>
+        </ul>
         <h3 className="text-base font-semibold text-foreground">Public rooms and takedown policy</h3>
         <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
           <li><strong className="text-foreground">Purpose:</strong> CHEESECrypt exists for private on-chain messaging. Public room listings are an optional directory convenience, not the core service.</li>
@@ -201,7 +219,10 @@ export function TermsContent() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-cheese">15. Tax & Regulatory Compliance</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          You are solely responsible for determining and fulfilling any tax obligations arising from your use of CHEESEHub and your interactions with digital assets, including but not limited to capital gains tax, income tax, and goods and services tax. CHEESEHub does not provide tax advice, tax reporting, or any form of tax documentation.
+          You are solely responsible for determining and fulfilling any tax obligations arising from your use of CHEESEHub and your interactions with digital assets, including but not limited to capital gains tax, income tax, gift tax, and goods and services tax. CHEESEHub does not provide tax advice, tax calculation, tax reporting, tax withholding, or any form of tax documentation.
+        </p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          This includes tips, gifts and any other transfer you send to or receive from another user, such as tips sent in CHEESECrypt. Depending on where you live, receiving a tip may be taxable income and sending one may be a taxable disposal or gift. You alone are responsible for finding out how the laws of your jurisdiction treat them, for keeping your own records, and for reporting and paying whatever is due to your tax authority.
         </p>
         <p className="text-sm text-muted-foreground leading-relaxed">
           You are responsible for compliance with all applicable anti-money laundering (AML) and counter-terrorism financing (CTF) laws in your jurisdiction. CHEESEHub does not perform know-your-customer (KYC) or AML checks, as it is a non-custodial, non-intermediary frontend that does not hold, transfer, or control user funds.
