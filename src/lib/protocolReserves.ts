@@ -125,7 +125,8 @@ export interface StakeInfo {
   total: number;
 }
 
-export interface RamInfo { quota: number; usage: number; wax: number | null }
+/** `usage` is null for days rebuilt from chain history, which does not record it. */
+export interface RamInfo { quota: number; usage: number | null; wax: number | null }
 
 export type ReservePart = 'account' | 'cheese' | 'tokens' | 'alcor' | 'taco' | 'defibox';
 
@@ -232,7 +233,7 @@ export interface StoredAccount {
   staleTokens: boolean;
   liquid: StoredToken[];
   stake: Omit<StakeInfo, 'total'> | null;
-  ram: { quota: number; usage: number } | null;
+  ram: { quota: number; usage: number | null } | null;
   positions: StoredPosition[];
 }
 
@@ -249,6 +250,10 @@ export interface StoredSnapshot {
   waxUsd: number | null;
   ramPricePerByte: number | null;
   nulledCheese: number | null;
+  /** Set on days rebuilt afterwards from chain history (see protocolReservesBackfill). */
+  src?: 'backfill';
+  /** Rebuilt days only: holdings known to exist but not reconstructable, so left out. */
+  omitted?: string[];
 }
 
 /** Turns one account's raw readings into plain amounts. Pure. */
@@ -650,6 +655,12 @@ export interface ReservesHistoryPoint {
   waxUsd: number | null;
   /** Total per account on that day. */
   accounts: Record<string, number>;
+  /** True for a day rebuilt afterwards from chain history rather than recorded live. */
+  rebuilt: boolean;
+  /** Accounts with a part that could not be established that day; their sums are lower bounds. */
+  gaps: Record<string, ReservePart[]>;
+  /** Rebuilt days only: holdings left out because they cannot be reconstructed. */
+  omitted: string[];
 }
 
 /** Values one logged day. Returns null for a file that is not a usable snapshot. Pure. */
@@ -667,5 +678,8 @@ export function historyPoint(date: string, stored: unknown): ReservesHistoryPoin
     ram: snap.totals.ram,
     waxUsd: snap.waxUsd,
     accounts: Object.fromEntries(snap.accounts.map((a) => [a.account, a.totals.total])),
+    rebuilt: s.src === 'backfill',
+    gaps: Object.fromEntries(snap.accounts.filter((a) => a.failed.length > 0).map((a) => [a.account, a.failed])),
+    omitted: Array.isArray(s.omitted) ? s.omitted.filter((o) => typeof o === 'string') : [],
   };
 }

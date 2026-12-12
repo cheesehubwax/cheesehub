@@ -26,4 +26,31 @@ the run fails without writing, and the next scheduled run tries again.
 `FORCE=1` re-records the current day. Counted token amounts are read from each
 token's contract on chain; the indexers (all hosts merged) only suggest which
 extra contracts to look at.
-History starts on the first recorded day; earlier days cannot be rebuilt.
+
+## Rebuilding earlier days
+
+`backfill.ts` (workflow **Protocol Reserves History Rebuild**, manual) fills in
+days before the logger started, back to the first day CHEESEAnal recorded
+liquidity snapshots (12 Sep 2026). Logic: `src/lib/protocolReservesBackfill.ts`.
+
+- **Positions** come from CHEESEAnal's snapshot for that day
+  (`lp-history-data`), and that snapshot's moment is the "as of" time.
+- **Balances, stake, unstaking WAX and RAM size** come from history-node table
+  changes. Nodes miss changes, so every node's answer is merged; a series is
+  used only when a node holding the account's whole history answered in full,
+  otherwise the run stops without writing.
+- **Prices** come from the saved daily files (`token-price-data`,
+  `ram-price-data`), only for tokens Alcor vouches for today.
+- Before writing, it rebuilds "now" the same way and compares it with a live
+  chain reading. A part that differs is flagged in `failed` on every rebuilt
+  day, and the admin chart leaves such days off the combined line.
+- Rebuilt days carry `src: "backfill"` and `omitted` (what could not be
+  rebuilt: Alcor positions in pools CHEESEAnal does not track, and any share
+  pool without a snapshot row). RAM in use is not recorded (`usage: null`).
+- Existing days are never overwritten; it is safe to run again.
+
+```sh
+VERIFY_ONLY=1 bun run backfill.ts                       # only the check, writes nothing
+PROTOCOL_HISTORY_DIR=/tmp/protocol-data FROM=2026-09-12 bun run backfill.ts
+```
+

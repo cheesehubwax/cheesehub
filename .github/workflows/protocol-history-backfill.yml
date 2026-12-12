@@ -1,0 +1,69 @@
+name: Protocol Reserves History Rebuild
+
+# Manual only. Rebuilds past days of protocol reserves from chain history and
+# CHEESEAnal's liquidity snapshots. Days that already exist are never changed,
+# so it is safe to run again.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "First day to rebuild (YYYY-MM-DD). Empty = first day CHEESEAnal recorded."
+        required: false
+        default: ""
+      to:
+        description: "Last day to rebuild (YYYY-MM-DD). Empty = yesterday."
+        required: false
+        default: ""
+
+# Same group as the daily recorder so the two never write at once.
+concurrency:
+  group: protocol-history
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Check out data branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! git clone --depth 1 --branch protocol-history-data "$REPO_URL" /tmp/protocol-data 2>/dev/null; then
+            echo "The protocol-history-data branch does not exist yet. Run 'Protocol Reserves History' once first."
+            exit 1
+          fi
+          mkdir -p /tmp/protocol-data/data/days
+
+      - name: Rebuild past days
+        working-directory: scripts/protocol-history
+        env:
+          PROTOCOL_HISTORY_DIR: /tmp/protocol-data/data
+          FROM: ${{ github.event.inputs.from }}
+          TO: ${{ github.event.inputs.to }}
+        run: bun run backfill.ts
+
+      - name: Commit rebuilt days
+        run: |
+          set -euo pipefail
+          cd /tmp/protocol-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git commit -m "chore: rebuild protocol reserves history $(date -u +'%Y-%m-%dT%H:%MZ')"
+          git push origin protocol-history-data

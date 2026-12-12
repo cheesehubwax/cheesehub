@@ -104,7 +104,7 @@ export function ReserveAccountRow({ account, grandTotal, waxUsd }: Props) {
                 ) : <p className="text-muted-foreground">Unknown.</p>}
                 {account.ram && (
                   <div className="flex justify-between gap-2 pt-1">
-                    <span>RAM {fmtBytes(account.ram.quota)} ({fmtBytes(account.ram.usage)} in use)</span>
+                    <span>RAM {fmtBytes(account.ram.quota)}{account.ram.usage != null && ` (${fmtBytes(account.ram.usage)} in use)`}</span>
                     <span className="tabular-nums text-muted-foreground">{fmtWax(account.ram.wax)}</span>
                   </div>
                 )}

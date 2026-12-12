@@ -92,6 +92,34 @@ describe('admin Reserves tab', () => {
     history = async () => ({ points: [], missing: 0 });
   });
 
+  it('marks rebuilt days and leaves a day with an unestablished part off the line', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    const point = (date: string, total: number, over: object = {}) => ({
+      date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: 0, ram: 0, waxUsd: 0.01,
+      accounts: { liquidcheese: total / 10 }, rebuilt: true, gaps: {}, omitted: [], ...over,
+    });
+    history = async () => ({
+      points: [
+        point('2026-09-12', 1000),
+        // Understated: must not count as the end of the range.
+        point('2026-09-13', 10, { gaps: { 'ram.chz': ['tokens'] } }),
+        point('2026-09-14', 1200),
+        point('2026-12-12', 1500, { rebuilt: false }),
+      ],
+      missing: 0,
+    });
+    show();
+    expect(await screen.findByText('4 days recorded (3 rebuilt) · +50.0% over the range shown')).toBeInTheDocument();
+    expect(screen.getByTestId('reserves-rebuilt-note')).toHaveTextContent('rebuilt from chain history');
+    expect(screen.getByText(/1 day in this range has a part that could not be established/)).toBeInTheDocument();
+    // The gap is in another account, so liquidcheese's own line keeps that day.
+    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'liquidcheese' } });
+    expect(await screen.findByText('4 days recorded (3 rebuilt) · +50.0% over the range shown')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be established/)).toBeNull();
+    history = async () => ({ points: [], missing: 0 });
+  });
+
   it('says so when nothing can be valued', async () => {
     read = async () => { throw new Error('no prices'); };
     show();
