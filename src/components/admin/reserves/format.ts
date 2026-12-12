@@ -27,3 +27,14 @@ export function fmtPct(part: number, whole: number): string {
   const pct = (part / whole) * 100;
   return pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
 }
+
+export function compact(value: number): string {
+  return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
+}
+
+/** Signed percentage change, or "—" when there is no basis. */
+export function changeText(from: number | null | undefined, to: number | null | undefined, digits = 1): string {
+  if (from == null || to == null || !(from > 0) || !Number.isFinite(to)) return '—';
+  const pct = ((to - from) / from) * 100;
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(digits)}%`;
+}

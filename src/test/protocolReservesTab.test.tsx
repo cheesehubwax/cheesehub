@@ -54,11 +54,38 @@ describe('admin Reserves tab', () => {
     expect(screen.getByText(/Permanently out of circulation/).parentElement).toHaveTextContent('1,000 CHEESE, worth 2,000 WAX');
     expect(screen.queryByRole('status')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show details for alpha' }));
-    expect(screen.getByText('50 CHEESE')).toBeInTheDocument();
-    expect(screen.getByText(/Not counted \(no trusted price\): 7 JUNK/)).toBeInTheDocument();
+    // The largest account's details are open below the list to start with.
+    const detail = screen.getByTestId('reserve-detail');
+    expect(screen.getByRole('button', { name: 'Show details for alpha' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(detail).getByText('50 CHEESE')).toBeInTheDocument();
+    expect(within(detail).getByText(/Not counted \(no trusted price\): 7 JUNK/)).toBeInTheDocument();
     const row = screen.getByTestId('reserve-row-alpha');
     expect(within(row).getByText('710 WAX')).toBeInTheDocument();
+
+    // Choosing another account swaps the panel.
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for beta' }));
+    expect(screen.getByRole('button', { name: 'Show details for beta' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByTestId('reserve-detail')).queryByText('50 CHEESE')).toBeNull();
+    expect(screen.getByLabelText('Account')).toHaveValue('beta');
+  });
+
+  it('switches the main chart to the figure that is clicked', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    const point = (date: string, total: number, staked: number) => ({
+      date, total, exOwn: total, liquid: 0, staked, pooled: 0, ram: 0, waxUsd: 0.01, accounts: {}, parts: {}, rebuilt: false, gaps: {}, omitted: [],
+    });
+    history = async () => ({ points: [point('2026-12-12', 1000, 100), point('2026-12-13', 1100, 125)], missing: 0 });
+    show();
+    expect(await screen.findByText('2 days recorded · +10.0% over the range shown')).toBeInTheDocument();
+    const total = screen.getByRole('button', { name: /Total reserves/ });
+    const staked = screen.getByRole('button', { name: /Staked WAX/ });
+    expect(total).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(staked);
+    expect(staked).toHaveAttribute('aria-pressed', 'true');
+    expect(total).toHaveAttribute('aria-pressed', 'false');
+    expect(await screen.findByText('2 days recorded · +25.0% over the range shown')).toBeInTheDocument();
+    history = async () => ({ points: [], missing: 0 });
   });
 
   it('warns when a reading failed instead of showing it as nothing', async () => {
@@ -69,26 +96,26 @@ describe('admin Reserves tab', () => {
     show();
     expect(await screen.findByRole('status')).toHaveTextContent('totals below are incomplete');
     expect(screen.getByText(/eosio\.null/).parentElement).toHaveTextContent('could not be read');
-    fireEvent.click(screen.getByRole('button', { name: 'Show details for alpha' }));
     expect(screen.getByText(/Could not read: Alcor positions/)).toBeInTheDocument();
   });
 
-  it('explains an empty history and summarises recorded days, per account on request', async () => {
+  it('explains an empty history and summarises recorded days, per account in the panel', async () => {
     const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
     read = async () => snap;
     history = async () => ({ points: [], missing: 0 });
     const first = show();
     expect(await screen.findByText(/No history has been recorded yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No history is recorded for this account yet/)).toBeInTheDocument();
     first.unmount();
 
-    const point = (date: string, total: number, liquidcheese: number) => ({
-      date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: 0, ram: 0, waxUsd: 0.01, accounts: { liquidcheese },
+    const point = (date: string, total: number, alpha: number) => ({
+      date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: 0, ram: 0, waxUsd: 0.01, accounts: { alpha },
+      parts: { alpha: { liquid: alpha, staked: 0, pooled: 0, ram: 0, total: alpha } },
     });
     history = async () => ({ points: [point('2026-12-12', 1000, 100), point('2026-12-13', 1100, 150)], missing: 0 });
     show();
     expect(await screen.findByText('2 days recorded · +10.0% over the range shown')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'liquidcheese' } });
-    expect(await screen.findByText('2 days recorded · +50.0% over the range shown')).toBeInTheDocument();
+    expect(within(screen.getByTestId('reserve-detail')).getByText(/\+50\.0% over the range shown/)).toBeInTheDocument();
     history = async () => ({ points: [], missing: 0 });
   });
 
@@ -97,7 +124,7 @@ describe('admin Reserves tab', () => {
     read = async () => snap;
     const point = (date: string, total: number, over: object = {}) => ({
       date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: 0, ram: 0, waxUsd: 0.01,
-      accounts: { liquidcheese: total / 10 }, rebuilt: true, gaps: {}, omitted: [], ...over,
+      accounts: { alpha: total / 10 }, rebuilt: true, gaps: {}, omitted: [], ...over,
     });
     history = async () => ({
       points: [
@@ -113,10 +140,10 @@ describe('admin Reserves tab', () => {
     expect(await screen.findByText('4 days recorded (3 rebuilt) · +50.0% over the range shown')).toBeInTheDocument();
     expect(screen.getByTestId('reserves-rebuilt-note')).toHaveTextContent('rebuilt from chain history');
     expect(screen.getByText(/1 day in this range has a part that could not be established/)).toBeInTheDocument();
-    // The gap is in another account, so liquidcheese's own line keeps that day.
-    fireEvent.change(screen.getByLabelText('Account'), { target: { value: 'liquidcheese' } });
-    expect(await screen.findByText('4 days recorded (3 rebuilt) · +50.0% over the range shown')).toBeInTheDocument();
-    expect(screen.queryByText(/could not be established/)).toBeNull();
+    // The gap is in another account, so alpha's own charts keep that day.
+    const detail = within(screen.getByTestId('reserve-detail'));
+    expect(detail.getByText(/\+50\.0% over the range shown/)).toBeInTheDocument();
+    expect(detail.queryByText(/could not be established/)).toBeNull();
     history = async () => ({ points: [], missing: 0 });
   });
 

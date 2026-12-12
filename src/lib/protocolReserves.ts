@@ -655,6 +655,8 @@ export interface ReservesHistoryPoint {
   waxUsd: number | null;
   /** Total per account on that day. */
   accounts: Record<string, number>;
+  /** Liquid, staked, pooled, RAM and total per account on that day. */
+  parts: Record<string, CategoryTotals>;
   /** True for a day rebuilt afterwards from chain history rather than recorded live. */
   rebuilt: boolean;
   /** Accounts with a part that could not be established that day; their sums are lower bounds. */
@@ -678,6 +680,7 @@ export function historyPoint(date: string, stored: unknown): ReservesHistoryPoin
     ram: snap.totals.ram,
     waxUsd: snap.waxUsd,
     accounts: Object.fromEntries(snap.accounts.map((a) => [a.account, a.totals.total])),
+    parts: Object.fromEntries(snap.accounts.map((a) => [a.account, { ...a.totals }])),
     rebuilt: s.src === 'backfill',
     gaps: Object.fromEntries(snap.accounts.filter((a) => a.failed.length > 0).map((a) => [a.account, a.failed])),
     omitted: Array.isArray(s.omitted) ? s.omitted.filter((o) => typeof o === 'string') : [],

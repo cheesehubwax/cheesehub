@@ -1,26 +1,43 @@
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowsClockwise, Warning } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useProtocolReserves } from '@/hooks/useProtocolReserves';
+import { useReservesHistory } from '@/hooks/useReservesHistory';
 import { totalExcludingOwnTokens } from '@/lib/protocolReserves';
+import { ReserveAccountDetail } from './ReserveAccountDetail';
 import { ReserveAccountRow } from './ReserveAccountRow';
-import { ReservesHistory } from './ReservesHistory';
+import { ReservesOverview } from './ReservesOverview';
 import { ShareBars } from './ShareBars';
+import { DEFAULT_RANGE, METRICS, RANGES, accountSeries, overviewSeries, trimRange, type MetricKey, type RangeKey } from './series';
 import { fmtBytes, fmtQty, fmtUsd, fmtWax } from './format';
-
-function Kpi({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
-  return (
-    <div className={`rounded-lg border p-3 ${strong ? 'border-cheese/40 bg-cheese/5' : 'border-border/50'}`}>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`font-bold tabular-nums ${strong ? 'text-xl text-cheese' : 'text-lg text-foreground'}`}>{value}</p>
-      {sub && <p className="text-[11px] text-muted-foreground tabular-nums">{sub}</p>}
-    </div>
-  );
-}
 
 /** Admin-only: what the protocol accounts hold right now, valued in WAX. */
 export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
   const { data, isLoading, isError, isFetching, refetch } = useProtocolReserves(true, autoRefresh);
+  const history = useReservesHistory(true);
+  const [params, setParams] = useSearchParams();
+
+  const range: RangeKey = RANGES.find((r) => r.key === params.get('range'))?.key ?? DEFAULT_RANGE;
+  const metric: MetricKey = METRICS.find((m) => m.key === params.get('metric'))?.key ?? 'total';
+  const wanted = params.get('account') ?? '';
+  const set = (key: string, value: string, fallback: string) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (value === fallback) next.delete(key); else next.set(key, value);
+    return next;
+  }, { replace: true });
+
+  const allPoints = history.data?.points;
+  const points = useMemo(() => trimRange(allPoints ?? [], range), [allPoints, range]);
+  const combined = useMemo(() => overviewSeries(points), [points]);
+  const largest = useMemo(
+    () => [...(data?.accounts ?? [])].sort((a, b) => b.totals.total - a.totals.total),
+    [data],
+  );
+  const selected = largest.find((a) => a.account === wanted) ?? largest[0] ?? null;
+  const selectedName = selected?.account ?? '';
+  const selectedRows = useMemo(() => accountSeries(points, selectedName), [points, selectedName]);
 
   if (isLoading) {
     return (
@@ -43,7 +60,8 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
   }
 
   const { totals, waxUsd } = data;
-  const accounts = [...data.accounts].sort((a, b) => b.totals.total - a.totals.total);
+  const accounts = largest;
+  const selectAccount = (name: string) => set('account', name, accounts[0]?.account ?? '');
   const exOwn = totalExcludingOwnTokens(data);
 
   return (
@@ -68,22 +86,58 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <Kpi strong label="Total reserves" value={fmtWax(totals.total)} sub={fmtUsd(totals.total, waxUsd)} />
-        <Kpi label="Without CHEESE and HOLE" value={fmtWax(exOwn)} sub={fmtUsd(exOwn, waxUsd)} />
-        <Kpi label="Liquid tokens" value={fmtWax(totals.liquid)} sub={fmtUsd(totals.liquid, waxUsd)} />
-        <Kpi label="Staked WAX (CPU / NET)" value={fmtWax(totals.staked)} sub={fmtUsd(totals.staked, waxUsd)} />
-        <Kpi label={`Pooled liquidity (${data.positionCount} positions)`} value={fmtWax(totals.pooled)} sub={fmtUsd(totals.pooled, waxUsd)} />
-        <Kpi label={`RAM owned (${fmtBytes(data.ramBytes)})`} value={fmtWax(totals.ram)} sub={fmtUsd(totals.ram, waxUsd)} />
+      <ReservesOverview
+        cards={{
+          total: { value: totals.total },
+          exOwn: { value: exOwn },
+          pooled: { value: totals.pooled, note: `${data.positionCount} positions` },
+          staked: { value: totals.staked, note: 'CPU / NET' },
+          liquid: { value: totals.liquid },
+          ram: { value: totals.ram, note: fmtBytes(data.ramBytes) },
+        }}
+        waxUsd={waxUsd}
+        rows={combined}
+        recordedDays={allPoints?.length ?? 0}
+        rebuiltDays={(allPoints ?? []).filter((p) => p.rebuilt).length}
+        missing={history.data?.missing ?? 0}
+        loading={history.isLoading}
+        failed={history.isError}
+        metric={metric}
+        onMetric={(m) => set('metric', m, 'total')}
+        range={range}
+        onRange={(r) => set('range', r, DEFAULT_RANGE)}
+      />
+
+      <div className="rounded-xl bg-card border border-border/50 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-muted-foreground">
+              <th className="py-2 pl-3 pr-2 text-left font-medium">Account</th>
+              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Liquid</th>
+              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Staked</th>
+              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Pooled</th>
+              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">RAM</th>
+              <th className="py-2 px-2 text-right font-medium">Total</th>
+              <th className="py-2 pl-2 pr-3 text-right font-medium">Share</th>
+            </tr>
+          </thead>
+          <tbody>
+            {accounts.map((a) => (
+              <ReserveAccountRow
+                key={a.account} account={a} grandTotal={totals.total} waxUsd={waxUsd}
+                selected={a.account === selectedName} onSelect={selectAccount}
+              />
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      <div className="rounded-lg border border-border/50 p-3 text-xs text-muted-foreground">
-        <span className="text-foreground font-medium">Nulled CHEESE (eosio.null): </span>
-        {data.nulled.cheese == null
-          ? 'could not be read'
-          : `${fmtQty(data.nulled.cheese)} CHEESE, worth ${fmtWax(data.nulled.wax)} (${fmtUsd(data.nulled.wax, waxUsd)}) at today's price`}
-        . Permanently out of circulation and not part of the reserves above.
-      </div>
+      {selected && (
+        <ReserveAccountDetail
+          account={selected} accounts={accounts} onSelect={selectAccount}
+          grandTotal={totals.total} waxUsd={waxUsd} rows={selectedRows} historyLoading={history.isLoading}
+        />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <ShareBars
@@ -111,27 +165,12 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
         />
       </div>
 
-      <ReservesHistory />
-
-      <div className="rounded-lg border border-border/50 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-xs text-muted-foreground">
-              <th className="py-2 pl-3 pr-2 text-left font-medium">Account</th>
-              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Liquid</th>
-              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Staked</th>
-              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">Pooled</th>
-              <th className="py-2 px-2 text-right font-medium hidden md:table-cell">RAM</th>
-              <th className="py-2 px-2 text-right font-medium">Total</th>
-              <th className="py-2 pl-2 pr-3 text-right font-medium">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {accounts.map((a) => (
-              <ReserveAccountRow key={a.account} account={a} grandTotal={totals.total} waxUsd={waxUsd} />
-            ))}
-          </tbody>
-        </table>
+      <div className="rounded-lg border border-border/50 p-3 text-xs text-muted-foreground">
+        <span className="text-foreground font-medium">Nulled CHEESE (eosio.null): </span>
+        {data.nulled.cheese == null
+          ? 'could not be read'
+          : `${fmtQty(data.nulled.cheese)} CHEESE, worth ${fmtWax(data.nulled.wax)} (${fmtUsd(data.nulled.wax, waxUsd)}) at today's price`}
+        . Permanently out of circulation and not part of the reserves above.
       </div>
 
       <ul className="text-[11px] text-muted-foreground space-y-1 list-disc pl-4">
