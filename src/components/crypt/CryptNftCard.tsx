@@ -34,7 +34,7 @@ function TrackControl({ trackKey, url, label, hiddenUntilHover }: { trackKey: st
 /**
  * Video player for NFTs whose `video` field is real video media. Cycles through the
  * direct URL and every IPFS gateway on error (same candidates as chat audio), and
- * pauses chat sounds, voice notes and CHEESEAmp when it starts playing.
+ * pauses chat sounds and CHEESEAmp when it starts playing.
  */
 function CryptVideo({ url, poster, label }: { url: string; poster?: string; label: string }) {
   const candidates = useMemo(() => mediaCandidates(url), [url]);

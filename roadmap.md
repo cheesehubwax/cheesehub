@@ -50,7 +50,7 @@ Open tasks only. Completed work lives in git history.
 
 - [ ] CHEESEAir: verify one signed airdrop and chain readback — requires the user's Anchor signatures. Phases 1–3 safety/render checks pass, and live 500-row snapshot/edit/selection checks pass without sending funds; remaining audit findings are recorded in `.lovable/cheeseair-audit.md` for later stages.
 
-- [ ] CHEESECrypt: verify routed voice and join/rejoin requests on WAX — requires the user's Anchor signatures; check crypt.cheese payment/sendmsg, 80/20 split and decrypted sender/recipient readback.
+- [ ] CHEESECrypt: verify routed join/rejoin requests on WAX — requires the user's Anchor signatures; check crypt.cheese payment/sendmsg, 80/20 split and decrypted sender/recipient readback.
 
 - [ ] CHEESECrypt: verify successful public-mirror video streaming; private switching/external links/consent tests pass and browser observed no video-service requests before play or Google requests during the private attempt, but the default mirror returned “No compatible source.” Requires a functioning public proxy; no automatic Google fallback.
 
@@ -83,4 +83,4 @@ Open tasks only. Completed work lives in git history.
 - [ ] Protocol Reserves (admin Reserves tab): once the code reaches GitHub, run GitHub Actions → Protocol Reserves History once to create the `protocol-history-data` branch, then confirm the tab and its history chart with an admin wallet. Live figures, the logger (one real run) and the chart (with recorded files served locally) are checked here; the GitHub job and admin sign-in are not.
 - [ ] Protocol Reserves past history: after the daily job has run once on GitHub, run Actions → Protocol Reserves History Rebuild (leave both dates empty) to fill 12 Sep 2026 onward; waits on the owner, since it runs in their GitHub repo.
 
-- [ ] CHEESECrypt stealth delivery and size padding (security Stage 7): verify one real exchange between two wallets on WAX (stealth text both ways, a padded long message, a stealth voice note) and that an explorer shows only eosio.null as recipient. Resolver, padding, router/free-path shapes and the chat screen pass 25 automated tests; no real wallet signature was possible here.
+- [ ] CHEESECrypt stealth delivery and size padding (security Stage 7): verify one real exchange between two wallets on WAX (stealth text both ways, a padded long message) and that an explorer shows only eosio.null as recipient. Resolver, padding, router/free-path shapes and the chat screen pass 25 automated tests; no real wallet signature was possible here.

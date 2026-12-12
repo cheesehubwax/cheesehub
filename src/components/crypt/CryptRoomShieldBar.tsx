@@ -35,11 +35,3 @@ export function CryptRoomShieldBar({ view, busy, onUpgrade, onAct }: { view: Roo
     {action && <Button size="sm" disabled={busy} className="h-7 bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={action.run}>{action.label}</Button>}
   </div>;
 }
-
-/** Shown above the message box in a Quantum Shield room: what the shield does not cover. */
-export function QuantumVoiceNotice({ onNever }: { onNever: () => void }) {
-  return <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-1.5 text-[11px] text-muted-foreground">
-    <span className="min-w-0 flex-1">⚛️ Text and reactions here use the shielded room key. <span className="font-semibold">Voice notes are not covered by Quantum Shield</span> and travel with ordinary encryption.</span>
-    <CryptDontShowAgain checked={false} onChange={on => { if (on) onNever(); }} />
-  </div>;
-}

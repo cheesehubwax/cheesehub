@@ -8,18 +8,18 @@ stay direct. Fee-less profile batches and mixed admissions stay direct. History 
 (`resolveRouterRows`), requiring the sender's authorization. Update this checklist with every CHEESECrypt change, but
 do not reintroduce plaintext roles to enforce client policy.
 
-Join/rejoin requests and each voice batch already meet this shape and use the shared live adapter.
+Join/rejoin requests already meet this shape and use the shared live adapter.
 Their encrypted memos (including the request-carried key) are preserved verbatim. Integration tests
-cover fees and sender/recipient decoding; live voice/join wallet checks remain pending. No recompile
+cover fees and sender/recipient decoding; live join wallet checks remain pending. No recompile
 or redeployment is required for these paths.
 
 | App rule / source | Router responsibility / integration status |
 |---|---|
-| Free messages (`cryptSponsor.ts`, `sponsorCryptActions`) | `sendfree` + `budget` singleton (200.0000 CHEESE/24h default, chain-time windows, funder-only `sponsor_balance`, no per-sender limit). App uses it only for exact [payment, sendmsg] routes when the live budget covers parts × 0.0100; voice batches and join requests pass `paid`; tips/payfee never match. History reads `crypt.cheese:sendfree` actions (sender must authorize; one row per copy, quantity 0.0000). Budget-reached errors map to a resend-as-paid message |
+| Free messages (`cryptSponsor.ts`, `sponsorCryptActions`) | `sendfree` + `budget` singleton (200.0000 CHEESE/24h default, chain-time windows, funder-only `sponsor_balance`, no per-sender limit). App uses it only for exact [payment, sendmsg] routes when the live budget covers parts × 0.0100; join requests and ephemeral chats pass `paid`; tips/payfee never match. History reads `crypt.cheese:sendfree` actions (sender must authorize; one row per copy, quantity 0.0000). Budget-reached errors map to a resend-as-paid message |
 | Instant Messaging (`cryptInstant.ts`) | No contract change. Users add a `cheesecrypt` permission linkauth'd to `sendfree`; `sendfree` must keep using `require_auth(sender)` (any sender permission) and must never move the sender's tokens, or the browser key's scope changes |
 | Router account `crypt.cheese` (`CRYPT_ROUTER_ACCOUNT`, `cheeseCrypt.ts`) | Deploy target; contract uses `get_self()`, no hardcoded name |
 | Uniform 0.0100/part for text, NFT, links and controls (`cheeseCrypt.ts`) | `config.part_fee`, `platform_fee`; no kind parameter, bounded arithmetic |
-| Voice 0.0100 per encrypted part, shared across recipients, up to 30 parts/batch (`cryptVoice.ts`) | Routed by the shared adapter, including metadata/edit-target parts; each batch gets its own atomic payment + sendmsg. Automated history/fee checks; live wallet/resource checks pending |
+| Voice notes: removed from the app (text-only) | Nothing to route. The old 0x03-headed byte format is dropped by every app decoder; the contract never had a content type, so no change is needed |
 | Recipient 0.0001 per part | `recipient_fee` per copy; exact `parts` copies per distinct recipient |
 | Shared 80% eosio.null / 20% xcheeseliqst | `pay_platform` integer split; `setconfig` requires 80 |
 | Key creation 500 CHEESE, publishing fee 0.0100 | `payfee` with the original memo (gated by `CRYPT_PAYFEE_LIVE`); key lookup reads payer-authorized `payfee` actions plus legacy direct legs |
@@ -57,7 +57,7 @@ payments. ABI breaks from old drafts.
   in one transaction must not cross-attribute copies. Never trust memo-only sender fields.
 - Verify legacy/new encrypted text, NFT, complete membership/admissions, edits, reports and
   send-time moderation with that adapter; preserve transaction IDs and notification deduplication.
-- Keep key creation/publishing and listings on direct paths; voice and join/rejoin use the shared router, with live checks still pending.
+- Keep key creation/publishing and listings on direct paths; join/rejoin use the shared router, with live checks still pending.
 - Measure maximum usable fanout under WAX transaction size/CPU/NET and Fuel limitations.
 
 Native shared-rule tests cover pricing/splits/hard bounds; they are not an audit or chain tests.
@@ -69,7 +69,7 @@ Privacy is reduced explicit metadata, not hidden senders/recipients or guarantee
 - Voluntary leavers must request owner approval (ordinary join-request fee); readmission delivers a fresh retained-key-compatible bootstrap, profiles and policy/departure snapshot. Owner-authenticated CG2 `readmit` controls authorize subsequent `joined` notices to existing members; self-joined/messages cannot undo a leave. Shared platform/delivery fees remain unchanged; no router/ABI change.
 - Live owner join/rejoin counters, toast/chime and in-chat controls share the authenticated pending list; individual confirmed handling clears all matching alerts immediately. Client-only presentation/receipts; fees, envelopes and router ABI unchanged.
 
-- Voice and join fee flattening requires no contract source/ABI update: its existing uniform `part_fee` already matches. Voice metadata/edit-target parts are charged; each signed batch pays only its own parts. Join request key suffixes, memo sizes and transaction fanout remain visible; uniform fees do not guarantee indistinguishability.
+- Join fee flattening requires no contract source/ABI update: its existing uniform `part_fee` already matches. Join request key suffixes, memo sizes and transaction fanout remain visible; uniform fees do not guarantee indistinguishability.
 - Fixed-length padding: new memos are `CRYPT2:` with ISO/IEC 7816-4 padded plaintext (every single part is the same size; join requests pad to the size that still fits the carried key). `CRYPT1:`/`GPKM1:` stay readable. Router stays blind to memo content and charges per part: no contract source/ABI change. Delivery ticks (get_info irreversible time) and safety numbers are client-only.
 - Network privacy: live polling reads the shared `account=crypt.cheese` sendfree/sendmsg stream and filters on the device (same authorization rules as account reads); optional user-chosen Hyperion server and Maximum mode are browser-only. Relies on sendfree/sendmsg keeping copies in action data: any contract change that moves message copies out of those actions must update the stream reader. No contract source/ABI change.
 - Stealth private chats and size padding (`cryptStealth.ts`): a private chat may address its copies to `eosio.null` (the shape shared-key rooms already use) and may add filler parts, which are ordinary encrypted copies charged per part. Readers find stealth copies in the account-blind `sendfree`/`sendmsg` stream. Relies on the router accepting `eosio.null` as a recipient and keeping copies in action data. No contract source/ABI change.

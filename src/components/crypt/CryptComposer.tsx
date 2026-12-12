@@ -2,9 +2,7 @@ import { startTransition, useEffect, useLayoutEffect, useRef, useState, type Rea
 import { Button } from '@/components/ui/button';
 import { YoutubeTitleHelper } from '@/components/crypt/YoutubeTitleHelper';
 import { Textarea } from '@/components/ui/textarea';
-import { VoiceRecorder } from '@/components/crypt/VoiceRecorder';
 import type { ReplyRef } from '@/lib/cryptReply';
-import type { VoiceClip } from '@/lib/cryptVoice';
 import type { CryptGroup } from '@/lib/cryptGroups';
 import type { InviteGroupView } from '@/lib/cryptInviteGroups';
 import { isJitterOnForChat, loadSendJitter, pickJitterSeconds } from '@/lib/cryptNetworkPrivacy';
@@ -12,20 +10,20 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { applyMention, mentionQuery, rankMentionCandidates } from '@/lib/cryptMentions';
 import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/cryptSchedule';
 
-/** Message composer: reply bar, text box and footer (counter, NFT, voice, price, Instant, Send). State lives in Messenger. */
+/** Message composer: reply bar, text box and footer (counter, NFT, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
-  account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText, voice, setVoice,
-  tooLong, bytes, maxBytes, parts, copies, voiceParts, voiceTxs, fillerParts = 0, setAttachingNft, busy, listHidden, agreed, setAgreed,
-  totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable, walletOnly = false,
+  account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText,
+  tooLong, bytes, maxBytes, parts, copies, fillerParts = 0, setAttachingNft, busy, listHidden, agreed, setAgreed,
+  totalCost, send, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable, walletOnly = false,
 }: {
   account: string; active: string; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined; nameFor: (id: string) => string;
   replyingTo: ReplyRef | null; setReplyingTo: (r: ReplyRef | null) => void; composerRef: RefObject<HTMLTextAreaElement>;
-  text: string; setText: (t: string) => void; voice: VoiceClip | null; setVoice: (v: VoiceClip | null) => void;
-  tooLong: boolean; bytes: number; maxBytes: number; parts: number; copies: number; voiceParts: number; voiceTxs: number;
+  text: string; setText: (t: string) => void;
+  tooLong: boolean; bytes: number; maxBytes: number; parts: number; copies: number;
   /** Filler parts added by size padding (charged like any other part). */
   fillerParts?: number;
   setAttachingNft: (v: boolean) => void; busy: boolean; listHidden: boolean; agreed: boolean; setAgreed: (v: boolean) => void;
-  totalCost: string; send: () => void; sendVoice: () => void;
+  totalCost: string; send: () => void;
   editing?: boolean; cancelEdit?: () => void; editExpired?: boolean; instantSlot?: ReactNode;
   instantReady?: boolean; openInstant?: () => void;
   /** This chat's sends are always paid and approved in the wallet (ephemeral chats), so nothing can be scheduled or signed unattended. */
@@ -51,13 +49,11 @@ export function CryptComposer({
   const sendNow = () => { if (draft === text) doSend(); else { push(draft); setText(draft); setSendQueued(true); } };
   // Optional random send delay (Privacy settings) or a per-message scheduled time: count down locally against the
   // wall clock (so a throttled background tab still fires on time once it wakes), then run the same send. Leaving the chat cancels it.
-  const [delay, setDelay] = useState<{ until: number; left: number; run: 'text' | 'voice'; scheduled: boolean } | null>(null);
-  const sendRef = useRef({ send, sendVoice }); sendRef.current = { send, sendVoice };
-  const fire = (run: 'text' | 'voice') => { if (run === 'voice') sendRef.current.sendVoice(); else sendRef.current.send(); };
-  const startDelay = (ms: number, run: 'text' | 'voice', scheduled: boolean) => { const until = Date.now() + ms; setDelay({ until, left: secondsLeft(until), run, scheduled }); };
+  const [delay, setDelay] = useState<{ until: number; left: number; scheduled: boolean } | null>(null);
+  const sendRef = useRef(send); sendRef.current = send;
+  const startDelay = (ms: number, scheduled: boolean) => { const until = Date.now() + ms; setDelay({ until, left: secondsLeft(until), scheduled }); };
   const jitterHere = () => { const j = loadSendJitter(); return isJitterOnForChat(j, account, active) ? j : null; };
-  const doSend = () => { const j = jitterHere(); if (j) startDelay(pickJitterSeconds(j) * 1000, 'text', false); else send(); };
-  const doSendVoice = () => { const j = jitterHere(); if (j) startDelay(pickJitterSeconds(j) * 1000, 'voice', false); else sendVoice(); };
+  const doSend = () => { const j = jitterHere(); if (j) startDelay(pickJitterSeconds(j) * 1000, false); else send(); };
   // Scheduling commits the newest draft first (same as Send), then starts the countdown.
   const [schedOpen, setSchedOpen] = useState(false);
   const [customTime, setCustomTime] = useState('');
@@ -67,14 +63,13 @@ export function CryptComposer({
   const schedule = (until: number) => {
     setSchedOpen(false); setPick(null);
     if (!instantReady || until <= Date.now()) return;
-    const run = voice ? 'voice' : 'text';
-    if (run === 'text' && draft !== text) { push(draft); setText(draft); setQueuedSchedule(until); return; }
-    setDelay({ until, left: secondsLeft(until), run, scheduled: true });
+    if (draft !== text) { push(draft); setText(draft); setQueuedSchedule(until); return; }
+    setDelay({ until, left: secondsLeft(until), scheduled: true });
   };
-  useEffect(() => { if (queuedSchedule !== null && text === draft) { const until = queuedSchedule; setQueuedSchedule(null); setDelay({ until, left: secondsLeft(until), run: 'text', scheduled: true }); } }, [queuedSchedule, text, draft]);
+  useEffect(() => { if (queuedSchedule !== null && text === draft) { const until = queuedSchedule; setQueuedSchedule(null); setDelay({ until, left: secondsLeft(until), scheduled: true }); } }, [queuedSchedule, text, draft]);
   useEffect(() => {
     if (!delay) return;
-    if (delay.left <= 0) { setDelay(null); fire(delay.run); return; }
+    if (delay.left <= 0) { setDelay(null); sendRef.current(); return; }
     const t = setTimeout(() => setDelay(d => d && { ...d, left: secondsLeft(d.until) }), 1000);
     return () => clearTimeout(t);
   }, [delay]);
@@ -130,15 +125,14 @@ export function CryptComposer({
         </li>)}
       </ul>}
       <Textarea ref={composerRef} value={draft} onChange={(e) => { readCaret(e.target); onType(e.target.value); }} onSelect={e => readCaret(e.currentTarget)} onBlur={() => setCaret(null)} onKeyDown={onKey}
-        aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={!!voice || busy || !!delay || queuedSchedule !== null} placeholder={voice ? 'Sending a voice note — discard it to type a message' : activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
+        aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={busy || !!delay || queuedSchedule !== null} placeholder={activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
       </div>
-      {!voice && <YoutubeTitleHelper text={draft} setText={setText} disabled={busy} />}
+      <YoutubeTitleHelper text={draft} setText={setText} disabled={busy} />
       <div className="flex flex-wrap items-center gap-2 gap-y-1 text-xs">
-        <span className={!voice && tooLong ? 'text-destructive' : 'text-muted-foreground'}>
-          {voice ? `${voiceParts} parts · ${voiceTxs} transaction${voiceTxs > 1 ? 's' : ''}` : `${bytes}/${maxBytes} · ${parts || 1} part${parts > 1 ? 's' : ''}`}{fillerParts > 0 && ` + ${fillerParts} filler`}{(activeGroup || activeInvite) && ` × ${copies} recipients`}
+        <span className={tooLong ? 'text-destructive' : 'text-muted-foreground'}>
+          {`${bytes}/${maxBytes} · ${parts || 1} part${parts > 1 ? 's' : ''}`}{fillerParts > 0 && ` + ${fillerParts} filler`}{(activeGroup || activeInvite) && ` × ${copies} recipients`}
         </span>
-        {!voice && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAttachingNft(true); }}>🖼️ Attach NFT</Button>}
-        {!draft.trim() && <VoiceRecorder clip={voice} onChange={setVoice} disabled={busy || !!delay} />}
+        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAttachingNft(true); }}>🖼️ Attach NFT</Button>
       </div>
       {delay && <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-cheese/50 bg-muted px-2 py-1 text-xs">
         <span className="flex-1">{delay.scheduled
@@ -153,7 +147,7 @@ export function CryptComposer({
         {instantSlot}
         <Popover open={schedOpen} onOpenChange={o => { setSchedOpen(o); if (!o) setPick(null); }}>
           <PopoverTrigger asChild>
-            <Button size="sm" variant="outline" className="h-8 px-2" aria-label="Schedule send" title={editing ? 'Edits send straight away' : 'Schedule send'} disabled={!(!busy && !sendQueued && queuedSchedule === null && !delay && agreed && !editing && (voice ? true : !!draft.trim() && !(!pending && tooLong)))}>⏰</Button>
+            <Button size="sm" variant="outline" className="h-8 px-2" aria-label="Schedule send" title={editing ? 'Edits send straight away' : 'Schedule send'} disabled={!(!busy && !sendQueued && queuedSchedule === null && !delay && agreed && !editing && !!draft.trim() && !(!pending && tooLong))}>⏰</Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-64 space-y-2 text-xs">
             <p className="font-semibold">⏰ Schedule this message</p>
@@ -182,10 +176,8 @@ export function CryptComposer({
             </>}
           </PopoverContent>
         </Popover>
-        {voice
-          ? <Button size="sm" disabled={busy || !!delay || !agreed || editExpired} onClick={doSendVoice} className="bg-cheese text-primary-foreground hover:bg-cheese/90">{editing ? 'Save edit' : 'Send voice'}{voiceTxs > 1 ? ` (${voiceTxs} signatures)` : ''}</Button>
-          : <Button size="sm" disabled={busy || sendQueued || !!delay || !agreed || !draft.trim() || (!pending && tooLong) || editExpired} onClick={sendNow}
-            className="bg-cheese text-primary-foreground hover:bg-cheese/90">{editing ? 'Save edit' : 'Send'}</Button>}
+        <Button size="sm" disabled={busy || sendQueued || !!delay || !agreed || !draft.trim() || (!pending && tooLong) || editExpired} onClick={sendNow}
+          className="bg-cheese text-primary-foreground hover:bg-cheese/90">{editing ? 'Save edit' : 'Send'}</Button>
       </div>
     </div>
   );

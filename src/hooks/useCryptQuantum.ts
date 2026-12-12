@@ -16,7 +16,7 @@ type Entry = PqcEntry & { igroup?: string; group?: unknown; usedKey?: string };
  * Quantum Shield state for the Messenger: the free upgrade with two verified Anchor signatures,
  * per-friend handshake state re-derived from history, and session sync
  * into the locked file. Rooms that require Quantum Shield reuse the same handshake between each member and
- * the owner (`roomPairs`); private groups and voice stay classical.
+ * the owner (`roomPairs`); private groups stay classical.
  */
 export function useCryptQuantum(o: {
   account: string; key: MessagingKey | null; lockedFile: LockedKeyFile | null;

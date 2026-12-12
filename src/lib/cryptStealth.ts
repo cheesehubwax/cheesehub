@@ -74,15 +74,10 @@ export function padTarget(parts: number): number {
 }
 /** Filler parts that round `parts` up to its size class. */
 export const padCount = (parts: number): number => Math.max(0, padTarget(parts) - parts);
-/** Filler parts that fill a voice note's last transaction (each carries up to `perTx` parts). */
-export function voicePadCount(parts: number, perTx: number): number {
-  if (!Number.isInteger(parts) || parts < 1 || !Number.isInteger(perTx) || perTx < 1) return 0;
-  return (perTx - (parts % perTx)) % perTx;
-}
 /**
  * Filler plaintext: CG2-prefixed with a kind no decoder knows and no room id, so parseCg2 rejects it and the
- * conversation, room-stream and voice decoders all drop it silently. The prefix is spelled out here (it equals
- * CG2_PREFIX in cryptInviteGroups, pinned by a test) so the voice and message builders can use it without
+ * conversation and room-stream decoders drop it silently. The prefix is spelled out here (it equals
+ * CG2_PREFIX in cryptInviteGroups, pinned by a test) so the message builders can use it without
  * depending on room code.
  */
 export const PAD_TEXT = '\u0002CG2:pad:{}';

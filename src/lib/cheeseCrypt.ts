@@ -415,6 +415,14 @@ export function decryptMemoBytes(memo: string, theirPublic: string, mySecret: Ma
 }
 
 /** UTF-8 text from decrypted bytes, or null when they are not valid text. */
+/**
+ * First byte of the retired voice-note format. CHEESECrypt carries text and reactions only: a memo that opens
+ * to bytes starting with this marker is dropped by every decoder and is never assembled, shown or played.
+ * The value stays reserved so no future format reuses it.
+ */
+export const RETIRED_AUDIO_MARK = 0x03;
+export const isRetiredAudio = (bytes: Uint8Array): boolean => bytes[0] === RETIRED_AUDIO_MARK;
+
 export function bytesToText(bytes: Uint8Array): string | null {
   try { return encodeUTF8(bytes); } catch { return null; }
 }
@@ -532,7 +540,7 @@ export function buildCryptFeeActions(from: string, quantity: string, auth: unkno
 export function buildCreateKeyActions(from: string, auth: unknown[]) {
   return buildCryptFeeActions(from, KEY_CREATION_QUANTITY, auth, KEY_CREATION_MEMO);
 }
-/** Group copies and voice parts explicitly omit per-part platform fees. */
+/** Group copies explicitly omit per-part platform fees (the caller adds one shared fee per part). */
 export function buildSendMessageActions(from: string, to: string, memo: string | string[], auth: unknown[], hasNft = false, includeFee = true) {
   const memos = Array.isArray(memo) ? memo : [memo];
   return memos.flatMap((m, i) => [
@@ -560,7 +568,7 @@ export const CRYPT_PAYFEE_LIVE = true;
 /**
  * Converts a direct CHEESECrypt transaction into one exact payment to `crypt.cheese` followed by
  * `payfee` (one per standalone fee memo, in order) and/or `sendmsg` (message copies, including
- * join/rejoin requests and each voice batch). Encrypted bytes, join-key suffixes and fee memos stay
+ * join/rejoin requests). Encrypted bytes, join-key suffixes and fee memos stay
  * untouched; the router never gets a content-type parameter.
  * Only exact shapes convert: every action a CHEESE transfer from one sender; messaging fees (FEE_MEMO)
  * exactly 0.0100 per part, 80/20, only with copies; every recipient the same `parts` copies of 0.0001;
@@ -810,7 +818,7 @@ export const MAX_HISTORY_PAGES = 4;
 
 /**
  * Encrypted messages sent or received by the account (newest first, deduped).
- * `pages` > 1 reads further back by timestamp, so multi-transaction voice notes are not cut in half.
+ * `pages` > 1 reads further back by timestamp.
  */
 export async function fetchMessages(account: string, pages = 1, requireComplete = false, pageSize = HISTORY_PAGE): Promise<ChainMemo[]> {
   const limit = Math.min(HISTORY_PAGE, Math.max(1, Math.floor(pageSize)));

@@ -8,7 +8,6 @@ export const CRYPT_GUIDANCE = {
   'direct-connection': '⚠️ Direct connection notice',
   'key-age': '🔄 Reminder to rotate an old key',
   'quantum-upgrade': '⚛️ Quantum Shield upgrade tip',
-  'quantum-room-voice': '⚛️ Voice note warning in Quantum Shield rooms',
   'burner-start': '🔥 Explanation before proposing an ephemeral chat to a friend',
 } as const;
 export type CryptGuidanceId = keyof typeof CRYPT_GUIDANCE;

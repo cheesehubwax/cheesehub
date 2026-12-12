@@ -12,8 +12,7 @@ export interface ReplyRef { author: string; time: number; quote: string }
 export interface ParsedReply extends ReplyRef { body: string }
 
 /** One-line snippet of a message for quoting: nested quotes dropped, NFTs shown as a label, capped length. */
-export function quoteOf(text: string | null, voice = false): string {
-  if (voice) return '🎙️ Voice note';
+export function quoteOf(text: string | null): string {
   if (text == null) return '';
   const body = parseReply(text)?.body ?? text;
   const tip = parseTip(body);

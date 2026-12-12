@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { DiscoverRoomsDialog, JoinRequests, RoomSettingsDialog } from '@/components/crypt/PublicRooms';
-import { CryptRoomShieldBar, QuantumVoiceNotice } from '@/components/crypt/CryptRoomShieldBar';
+import { CryptRoomShieldBar } from '@/components/crypt/CryptRoomShieldBar';
 import { CryptTrustContext } from '@/components/crypt/CryptTrustBadge';
 import { generateKey } from '@/lib/cheeseCrypt';
 import type { JoinRequest, RoomListing } from '@/lib/cryptRooms';
@@ -120,12 +120,3 @@ describe('Quantum Shield room status bar', () => {
   });
 });
 
-describe('voice note warning', () => {
-  it('says voice is not covered and can be hidden for good', () => {
-    const onNever = vi.fn();
-    render(<QuantumVoiceNotice onNever={onNever} />);
-    expect(screen.getByText(/Voice notes are not covered by Quantum Shield/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: "Don't show this again" }));
-    expect(onNever).toHaveBeenCalledTimes(1);
-  });
-});

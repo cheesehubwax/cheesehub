@@ -11,7 +11,7 @@ before the transaction ends. If anything fails, the whole transaction — includ
 payment — rolls back, so the router never holds funds between transactions. A `pending` row's
 `payer` is a fee payer, not a room role.
 
-Deployed at `crypt.cheese`. Messages, join/rejoin requests and voice batches already route through
+Deployed at `crypt.cheese`. Messages and join/rejoin requests already route through
 `sendmsg`. This version adds `payfee` for the standalone fees (key creation, key publishing, room
 listing/update/unlist). The app keeps those fees on the direct path until this version is deployed
 and the app switch `CRYPT_PAYFEE_LIVE` in `src/lib/cheeseCrypt.ts` is turned on. Adding `payfee` is an
@@ -71,8 +71,8 @@ stranded old tables. Public data already recorded cannot be made private retroac
   exact memo. User in-flight payments (`pending`) can never be spent by `sendfree`.
 - No per-sender rate limit (operator choice): one account can use the whole day's budget; then everyone
   falls back to the paid `sendmsg` path until the next window.
-- The app switches to `sendfree` automatically only after it reads an enabled, funded `budget` row; voice
-  batches, join requests, tips, key and listing fees stay paid.
+- The app switches to `sendfree` automatically only after it reads an enabled, funded `budget` row;
+  join requests, tips, key and listing fees stay paid.
 
 ### Windows CMD: build, deploy, fund and switch on
 1. Open **Command Prompt** and go to this folder, e.g. `cd C:\cheesehub\contracts\cheesecrypt`
@@ -100,15 +100,13 @@ proof of an 8/50-member room. Chain CPU/NET/transaction limits can be substantia
 max-size delivery is not verified.
 
 Default fees (four decimal CHEESE):
-- Every message (text, NFT, voice parts, join requests, links, controls, edits, reports): 0.0100 per part, shared across
+- Every message (text, NFT, join requests, links, controls, edits, reports): 0.0100 per part, shared across
   recipients. There is no message type parameter or content-specific fee; sizes and traffic patterns can still distinguish activity.
 - Every delivered copy adds 0.0001, paid to its recipient, not split.
 - Split uses integer floor for the 80% share; the remainder goes to liquidity.
 
-The app charges text, NFTs and voice the same 0.0100 per encrypted part. Each voice batch
-(up to 30 parts) pays its own shared per-part platform fees plus recipient carriers: 30 parts
-cost 0.3000 platform fees, or 0.3030 total for one recipient. No cross-action flat-fee continuation
-is needed. Join/rejoin requests cost the ordinary 0.0101 total, without an owner surcharge.
+The app charges text and NFTs the same 0.0100 per encrypted part (the app has no voice, audio or
+file messages). No cross-action flat-fee continuation is needed. Join/rejoin requests cost the ordinary 0.0101 total, without an owner surcharge.
 Both paths remain direct until authenticated router history and practical resource limits are verified;
 request-carried keys and ciphertext sizes still distinguish some requests. No source/ABI change is required.
 Standalone fees use `payfee`: key creation (500.0000, memo `CHEESECrypt key creation fee`), key

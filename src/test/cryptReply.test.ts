@@ -12,7 +12,7 @@ describe('CHEESECrypt replies', () => {
     const nested = encodeReply({ author: 'bob', time: 1, quote: 'old' }, 'look [nft:123]\nnow');
     expect(quoteOf(nested)).toBe('look 🖼️ NFT now');
     expect(Array.from(quoteOf('x'.repeat(200))).length).toBe(QUOTE_MAX_CHARS);
-    expect(quoteOf(null, true)).toBe('🎙️ Voice note');
+    expect(quoteOf(null)).toBe('');
   });
   it('counts only unread incoming replies to my own messages for the reply colour', () => {
     const me = 'alice';

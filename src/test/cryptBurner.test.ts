@@ -139,7 +139,7 @@ describe('ephemeral threads', () => {
     expect(isDirectMessage(chat[0], 'bob', 'alice')).toBe(true);
   });
 
-  it('reads session text only from eosio.null copies, matches my own copy to its peer and drops voice, filler and room-shaped text', () => {
+  it('reads session text only from eosio.null copies, matches my own copy to its peer and drops filler and room-shaped text', () => {
     const { mine, theirs } = handshake();
     const other = generateKey('carol');
     const direct = memoRow(sealBurnerMemo('addressed to bob', mine.ratchet), 'alice', 'bob');

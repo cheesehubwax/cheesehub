@@ -1,5 +1,5 @@
 // One shared player for music/sound NFTs inside CHEESECrypt chats.
-// Only one sound plays at a time across chat NFTs, voice notes and CHEESEAmp.
+// Only one sound plays at a time across chat NFTs, sound effects and CHEESEAmp.
 import { getAudioPlayer } from '@/lib/musicPlayer';
 import { IPFS_GATEWAYS, extractIpfsHash } from '@/lib/ipfsGateways';
 import { currentMediaRoute, routedMediaCandidates } from '@/lib/cryptMediaProxy';
@@ -31,7 +31,7 @@ let attempt = 0;
 
 const set = (patch: Partial<CryptAudioState>) => { state = { ...state, ...patch }; listeners.forEach(l => l()); };
 
-/** Tell voice notes (and other listeners) that something else started playing. */
+/** Tell other listeners that something else started playing. */
 export function announcePlaying(source: string) {
   window.dispatchEvent(new CustomEvent(CRYPT_NOW_PLAYING, { detail: source }));
 }

@@ -13,7 +13,7 @@ export function BlockedDialog({ blocked, onBlock, onUnblock, onClose }: {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>🚫 Blocked accounts</DialogTitle>
-          <DialogDescription>Messages, group messages and voice notes from blocked accounts are skipped before decryption on this device. Nothing changes on-chain.</DialogDescription>
+          <DialogDescription>Messages and group messages from blocked accounts are skipped before decryption on this device. Nothing changes on-chain.</DialogDescription>
         </DialogHeader>
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); onBlock(acct); setAcct(''); }}>
           <Input value={acct} maxLength={12} onChange={e => setAcct(e.target.value)} placeholder="account.wam" aria-label="Account to block" />

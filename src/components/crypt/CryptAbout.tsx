@@ -44,7 +44,7 @@ function CryptographyDetails() {
           <section className="space-y-2">
             <h3 className="font-semibold text-foreground">Private content versus public activity</h3>
             <dl className="space-y-3">
-              <div><dt className="font-medium text-foreground">Encrypted</dt><dd>Message text and chunk contents, including voice recordings and shared NFT references; group membership metadata inside the encrypted group envelope.</dd></div>
+              <div><dt className="font-medium text-foreground">Encrypted</dt><dd>Message text and chunk contents, including shared NFT references; group membership metadata inside the encrypted group envelope.</dd></div>
               <div><dt className="font-medium text-foreground">Public on WAX</dt><dd>Sender and recipient accounts, transaction timestamps and IDs, any CHEESE amounts paid, the encrypted message data (in a transfer memo for paid messages, or inside the crypt.cheese action for free messages) and chunk counts. A group’s recipient fanout can reveal likely participants even though the membership envelope is encrypted.</dd></div>
               <div><dt className="font-medium text-foreground">Avatars and key files</dt><dd>Avatars are not included in encrypted message memos. They are shared through public-key JSON files and saved locally by contacts. Public keys may also be published on-chain; private keys must never be shared.</dd></div>
             </dl>
@@ -147,7 +147,7 @@ function AboutBody() {
         <Bullets items={[
           <><B>Replies & edits:</B> quote any message; edit your own for 24 hours. The blue @ jumps to unseen replies.</>,
           <><B>Reactions:</B> 👍 ❤️ 🔥 😂 🧀 🚀 💩, encrypted so only the chat sees them.</>,
-          <><B>Voice notes:</B> up to 10 seconds, encrypted in your browser; plays only once fully received.</>,
+          <><B>Text only:</B> no voice notes, audio recordings, file uploads, photos, screenshots or video files. Pictures are existing WAX NFTs and video is a YouTube link, both hosted by third parties.</>,
           <><B>NFTs:</B> share pictures, music and sound effects from your own WAX wallet.</>,
           <><B>YouTube:</B> links stay encrypted; videos load only when you press ▶️ Play, through private mirrors first.</>,
           <><B>Direct wallet-to-wallet tips:</B> use /tip 100 cheese in a reply — CHEESE goes straight to the author.</>,
@@ -160,7 +160,7 @@ function AboutBody() {
       <Section title="🛡️ Privacy & security">
         <p className={P}>Message content is protected with <CryptographyDetails />.</p>
         <Bullets items={[
-          <><B>Private:</B> message text, voice, shared NFT IDs and group details.</>,
+          <><B>Private:</B> message text, shared NFT IDs and group details.</>,
           <><B>Public forever on WAX:</B> who sent to whom, when, fees paid and number of parts.</>,
           <><B>Tor helper:</B> hides your IP for supported history, account, NFT and transaction requests. Separate circuits reduce linking; if it stops, protected requests stop rather than connect directly.</>,
           <>Every part is padded to the same size, so a short "ok" looks like a long message.</>,
@@ -170,10 +170,10 @@ function AboutBody() {
           <><B>Panic lock:</B> Lock now, Esc twice or Ctrl/Cmd+Shift+L clears chats and session keys, overwrites your unlocked keys in this tab's memory straight away, signs your wallet out of CHEESEHub and jumps to the home page.</>,
           <><B>Auto-lock:</B> after your chosen idle time, CHEESECrypt alone locks the same way — your wallet stays connected to the rest of CHEESEHub. Unlock with one free Anchor signature.</>,
           <><B>Shared room key:</B> public room owners can send each text message once, to eosio.null, in the normal message format — the chain no longer shows who is in the room or how many. One normal part fee; the key changes when someone is removed.</>,
-          <><B>Quantum Shield rooms (experimental):</B> new public rooms require it unless the owner unticks the box. The owner admits only keys that have Quantum Shield and sends each member the room key under a combined ML-KEM-768 + Curve25519 link, so text and reactions recorded today are much harder to open with a future quantum computer. Voice notes, member lists and moderation notices are not covered. Not independently reviewed.</>,
+          <><B>Quantum Shield rooms (experimental):</B> new public rooms require it unless the owner unticks the box. The owner admits only keys that have Quantum Shield and sends each member the room key under a combined ML-KEM-768 + Curve25519 link, so text and reactions recorded today are much harder to open with a future quantum computer. Member lists and moderation notices are not covered. Not independently reviewed.</>,
           <><B>Stealth delivery:</B> per private chat, your messages go to eosio.null instead of your friend, so the chain stops naming who you write to. Your own account, the time and the size still show, and earlier direct messages stay public.</>,
           <><B>Ephemeral chats (experimental):</B> a temporary thread, kept apart from your ordinary chats, with a friend or any account that has a CHEESECrypt key. One of you proposes it (🔥 Ephemeral chats → New, or a friend's ⋯ menu) and the other must accept within 15 minutes; by default only friends can propose to you, and Privacy settings can also allow other accounts. Both of you keep its keys only in memory, and every message is locked with its own one-use key that is overwritten as soon as the message is sent or read, so the keys held at any moment do not open earlier messages (the text you can already see stays in memory until the chat ends). Its text and reactions can be opened only until either of you ends it, locks, reloads or closes the tab (24 hours at most); after that not even your key backup opens them. It always uses stealth delivery, so the chain does not name who you are writing to, except for the one proposal message to someone who isn't your friend. The scrambled copies stay on chain, your own account, the time and the size still show, and the other person can still copy or screenshot what they read. Everything sent in one (proposal, accept, messages, reactions, ending it) is paid from the sender's own wallet at the ordinary message fee and approved there; the daily free budget and Instant Messaging are never used, which also means a paid stealth message may be guessed to be ephemeral traffic. No voice notes or tips. Not independently reviewed; don't use it for anything you must keep a record of.</>,
-          <><B>Size padding:</B> optional filler parts round a text up to 1, 2, 4, 8, 16 or 20 parts and fill a voice note's last transaction, hiding the exact length. Filler parts cost the same as real ones.</>,
+          <><B>Size padding:</B> optional filler parts round a text up to 1, 2, 4, 8, 16 or 20 parts, hiding the exact length. Filler parts cost the same as real ones.</>,
           <><B>Random send delay (jitter):</B> adds a cancellable pause within your chosen range to obscure reply timing — per chat or all chats.</>,
           <>Scheduled sends hold a message until a time you pick, once you confirm the delay.</>,
           <>Key rotation privately refreshes your messaging key and manages the old keys you keep.</>,
@@ -224,7 +224,6 @@ function AboutBody() {
           rows={[
             ['Text, replies, reactions, NFTs, links', 'Free while the shared daily budget lasts'],
             ['Paid message part', '0.0100 CHEESE fee + 0.0001 per recipient'],
-            ['Voice note', 'Same as a paid part, per part'],
             ['Ephemeral chat (proposal, accept, messages, reactions, ending)', 'Always a paid part, from your own wallet'],
             ['Join or rejoin request', '0.0101 CHEESE'],
             ['Messaging key', '500 CHEESE once'],

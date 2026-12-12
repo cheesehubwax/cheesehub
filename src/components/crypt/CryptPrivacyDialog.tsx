@@ -146,16 +146,16 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
                 <Input type="number" min={JITTER_LIMITS.min} max={JITTER_LIMITS.max} className="h-8 w-20 text-[hsl(var(--input-value-foreground))]" aria-label="Maximum delay seconds" value={maxDraft} onChange={e => setMaxDraft(e.target.value)} onBlur={() => setJitter({ ...jitter, maxSeconds: Number(maxDraft) })} />
                 <span>seconds ({JITTER_LIMITS.min}–{JITTER_LIMITS.max})</span>
               </div>
-              <p className="text-xs">Applies to messages, voice notes and edits. While waiting you can press Send now or Cancel.</p>
+              <p className="text-xs">Applies to messages and edits. While waiting you can press Send now or Cancel.</p>
             </div>}
           </PrivacySection>
           <PrivacySection value="footprint" title="👻 Chain footprint" description={`Stealth delivery in ${stealthChats} private chat${stealthChats === 1 ? '' : 's'} · Size padding ${footprint.pad ? 'on' : 'off'}`}>
-            <p><span className="text-foreground">Stealth delivery</span> is switched on per private chat, from the chat's ⋯ menu → 🛡️ Privacy. Messages, reactions, edits and voice notes in that chat are then addressed to eosio.null instead of your friend, the same way shared-key rooms send, so the chain no longer names who you are writing to. Your friend's CHEESECrypt finds them in the shared activity every user reads.</p>
+            <p><span className="text-foreground">Stealth delivery</span> is switched on per private chat, from the chat's ⋯ menu → 🛡️ Privacy. Messages, reactions and edits in that chat are then addressed to eosio.null instead of your friend, the same way shared-key rooms send, so the chain no longer names who you are writing to. Your friend's CHEESECrypt finds them in the shared activity every user reads.</p>
             <p className="text-xs">What still shows: your own account sends something, when, and how many parts. Earlier direct messages, tips, group and room traffic you share with that friend, and adding them as a friend remain public, so it works best from the first message. Tips are switched off in a stealth chat, and profile updates and bulk key-change notices skip those friends. A friend who writes to you this way switches your side on too. On a new device, stealth messages you received reach back only as far as the recent shared activity.</p>
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={footprint.pad} onChange={e => setFootprintState(saveFootprint({ ...loadFootprint(), pad: e.target.checked }))} />
               <span><span className="text-foreground">Pad message sizes</span>
-                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts and a voice note always fills its last transaction, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged. Voice notes can still be told apart from text, because voice is always paid and spans full transactions.</span></span>
+                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged.</span></span>
             </label>
           </PrivacySection>
           {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}

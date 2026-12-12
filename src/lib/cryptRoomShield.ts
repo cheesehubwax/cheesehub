@@ -6,7 +6,7 @@
  * the member and the owner agreed in the existing one-time handshake (cryptPqcHandshake.ts, unchanged wire
  * format). A join request carries the applicant's offer; the owner's admission carries the accept.
  *
- * Only room text and reactions are covered. Rosters, moderation notices, names and voice notes keep the
+ * Only room text and reactions are covered. Rosters, moderation notices and names keep the
  * ordinary pairwise encryption. Pure functions except the small per-account device store at the end.
  */
 import {
@@ -27,7 +27,7 @@ export const SHIELD_MIN_PARTS = 5;
 
 /**
  * Complete Quantum Shield handshake notices exchanged with one account, read with one of its keys.
- * Nothing else comes out: ordinary text, room controls and voice parts opened along the way are dropped,
+ * Nothing else comes out: ordinary text and room controls opened along the way are dropped,
  * so a self-introduced join key can never surface a message.
  */
 export function decodePqNotices(memos: readonly ChainMemo[], key: MessagingKey, peer: string, theirPub: string): PqcEntry[] {

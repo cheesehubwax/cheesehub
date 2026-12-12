@@ -59,7 +59,7 @@ export const protocolRoutes: MapRoute[] = [
     { source: 'cheesebannad', label: '34% of bought CHEESE' },
     { source: 'cheeseburner', label: '15% of bought CHEESE' },
   ] },
-  { from: 'user', to: 'crypt.cheese', label: 'Paid fees · voice, joins, keys, listings or paid fallback', kind: 'source' },
+  { from: 'user', to: 'crypt.cheese', label: 'Paid fees · joins, keys, listings or paid fallback', kind: 'source' },
   { from: 'crypt.cheese', to: 'eosio.null', label: '80% of fee · sponsor pays free messages, sender pays paid fees', kind: 'nulled' },
   { from: 'crypt.cheese', to: 'xcheeseliqst', label: '20% of fee · sponsor pays free messages, sender pays paid fees', kind: 'liquidity' },
   { from: 'user', to: 'cheesefeefee', label: 'Creation fee · CHEESE path or 265 WAX path', kind: 'source' },

@@ -22,7 +22,7 @@ const memos = (text: string, from: MessagingKey, to: MessagingKey, time: number)
   return splitMessage(text).map(p => ({ txId, time, from: from.account, to: to.account, quantity: '0.0001 CHEESE', memo: encryptMemo(p, to.publicKey, from.secretKey) }));
 };
 const events = (entries: ReturnType<typeof decodeConversations>): Cg2Event[] =>
-  entries.flatMap(c => c.control && c.usedKey && !c.voice ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []);
+  entries.flatMap(c => c.control && c.usedKey ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []);
 
 describe('invite format', () => {
   it('round-trips and keeps member keys', () => {

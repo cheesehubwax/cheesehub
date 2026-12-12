@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import nacl from 'tweetnacl';
 import {
   buildSendMessageActions, encryptDirectMemo, expandRouterActions, expandSponsoredActions, fetchContractStream, generateKey, routeCryptActions, splitMessage,
   type ChainMemo,
@@ -10,15 +9,12 @@ import { decodeRoomStream, newRoomKeyBytes, sealRoomPart, sealRoomText, type Roo
 import { sponsorCryptActions } from '@/lib/cryptSponsor';
 import {
   adoptStealth, DEFAULT_FOOTPRINT, isStealthChat, loadFootprint, normalizeFootprint, PAD_BUCKETS, PAD_TEXT, padCount, padMemos, padTarget,
-  resolveStealthRows, saveFootprint, setChatStealth, STEALTH_TO, stealthFriends, voicePadCount,
+  resolveStealthRows, saveFootprint, setChatStealth, STEALTH_TO, stealthFriends,
 } from '@/lib/cryptStealth';
-import { buildVoiceBatches, VOICE_PARTS_PER_TX, type VoiceClip } from '@/lib/cryptVoice';
 
 const a = generateKey('alice.wam'), b = generateKey('bob.wam'), c = generateKey('carol.wam');
 const auth = [{ actor: 'alice.wam', permission: 'active' }];
 const row = (from: string, memo: string, txId = 't1', time = 1000): ChainMemo => ({ txId, time, from, to: STEALTH_TO, memo, quantity: '0.0001 CHEESE' });
-const webm = (n: number) => { const x = nacl.randomBytes(n); x.set([0x1a, 0x45, 0xdf, 0xa3]); return x; };
-const clip = (n: number): VoiceClip => ({ bytes: webm(n), mime: 'audio/webm;codecs=opus', durationMs: 5000 });
 /** Chain rows of built transactions (every message copy, whoever it is addressed to). */
 const copies = (batches: unknown[][]) => batches.flatMap((actions, t) => (actions as { data: { from: string; to: string; memo: string; quantity: string } }[])
   .filter(x => x.data.memo.startsWith('CRYPT2:')).map((x, i) => ({ txId: `tx${t}`, time: 1000 + t * 1000 + i, from: x.data.from, to: x.data.to, memo: x.data.memo, quantity: x.data.quantity })));
@@ -56,12 +52,6 @@ describe('size padding', () => {
     expect([1, 3, 5, 9, 17, 20].map(padCount)).toEqual([0, 1, 3, 7, 3, 0]);
     expect(padTarget(25)).toBe(25);
     expect(padTarget(0)).toBe(0);
-  });
-  it('fills a voice note\'s last transaction', () => {
-    expect(voicePadCount(12, 30)).toBe(18);
-    expect(voicePadCount(30, 30)).toBe(0);
-    expect(voicePadCount(31, 30)).toBe(29);
-    expect(voicePadCount(0, 30)).toBe(0);
   });
   it('a filler part is an unknown CG2 control that every decoder drops', () => {
     expect(PAD_TEXT.startsWith(CG2_PREFIX)).toBe(true);
@@ -171,44 +161,3 @@ describe('stealth private chats', () => {
   });
 });
 
-describe('stealth and padded voice notes', () => {
-  it('addresses every copy to eosio.null and the friend still plays the note', () => {
-    const note = clip(2000);
-    const batches = buildVoiceBatches(a, ['bob.wam'], null, note, { 'bob.wam': b.publicKey }, auth, undefined, undefined, { deliverTo: STEALTH_TO });
-    const rows = copies(batches);
-    expect(rows.length).toBeGreaterThan(1);
-    expect(new Set(rows.map(r => r.to))).toEqual(new Set([STEALTH_TO]));
-    expect(JSON.stringify(batches)).not.toContain('bob.wam');
-    const found = resolveStealthRows(rows, b, { 'alice.wam': a.publicKey });
-    const seen = decodeConversations(found.rows, b, { 'alice.wam': a.publicKey }, 10_000);
-    expect(seen).toHaveLength(1);
-    expect(seen[0].voice?.status).toBe('ready');
-    expect(seen[0].voice?.audio).toEqual(note.bytes);
-  });
-  it('padding fills the last transaction, charges each filler part and leaves the note intact', () => {
-    const note = clip(2000);
-    const plain = copies(buildVoiceBatches(a, ['bob.wam'], null, note, { 'bob.wam': b.publicKey }, auth)).length;
-    expect(plain).toBeLessThan(VOICE_PARTS_PER_TX);
-    const batches = buildVoiceBatches(a, ['bob.wam'], null, note, { 'bob.wam': b.publicKey }, auth, undefined, undefined, { pad: true });
-    expect(batches).toHaveLength(1);
-    const rows = copies(batches);
-    expect(rows).toHaveLength(VOICE_PARTS_PER_TX);
-    const routed = routeCryptActions(batches[0], { payfee: true }) as { name: string; data: Record<string, unknown> }[];
-    expect(routed.map(x => x.name)).toEqual(['transfer', 'sendmsg']);
-    expect(routed[0].data.quantity).toBe('0.3030 CHEESE');
-    const seen = decodeConversations(rows, b, { 'alice.wam': a.publicKey }, 10_000);
-    expect(seen).toHaveLength(1);
-    expect(seen[0].voice?.audio).toEqual(note.bytes);
-  });
-  it('a note that already fills its transactions gets no filler', () => {
-    const batches = buildVoiceBatches(a, ['bob.wam'], null, clip(2000), { 'bob.wam': b.publicKey }, auth);
-    const parts = copies(batches).length;
-    const exact = buildVoiceBatches(a, ['bob.wam'], null, clip(2000), { 'bob.wam': b.publicKey }, auth, undefined, undefined, { pad: false });
-    expect(copies(exact)).toHaveLength(parts);
-  });
-  it('refuses stealth delivery for group voice notes', () => {
-    const keys = { 'bob.wam': b.publicKey, 'carol.wam': c.publicKey };
-    expect(() => buildVoiceBatches(a, ['bob.wam', 'carol.wam'], { id: 'g1', members: ['alice.wam', 'bob.wam', 'carol.wam'] }, clip(500), keys, auth, undefined, undefined, { deliverTo: STEALTH_TO }))
-      .toThrow('Stealth delivery is only for a private chat.');
-  });
-});

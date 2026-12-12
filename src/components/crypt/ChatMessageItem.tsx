@@ -16,8 +16,6 @@ import { parseNftMessage } from '@/lib/cryptNft';
 import type { CryptAvatar } from '@/lib/cryptAvatar';
 import { PixelAvatar } from '@/components/crypt/PixelAvatar';
 import { CryptTrustBadge } from '@/components/crypt/CryptTrustBadge';
-import { VoiceNoteBubble } from '@/components/crypt/VoiceNoteBubble';
-import { voiceNoteCost } from '@/lib/cryptVoice';
 import { parseTip } from '@/lib/cryptTips';
 import { CryptTipCard } from '@/components/crypt/CryptTipCard';
 import { groupMessageCost, type ConversationEntry, type CryptGroup } from '@/lib/cryptGroups';
@@ -79,7 +77,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
     enabled: !!soloAssetId, staleTime: 3600_000,
   });
   const bare = !!soloAssetId && !!data?.isSfx;
-  const canReply = (!!m.voice || m.text != null) && !hidden;
+  const canReply = m.text != null && !hidden;
   // Reaction control lines are never chat bubbles, even if one slips past upstream filtering.
   if (isReaction(m.text)) return null;
   return (
@@ -112,7 +110,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
         <span className="block truncate opacity-80">{reply.quote || '…'}</span>
       </button>}
       <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-        {m.voice ? <VoiceNoteBubble note={m.voice} /> : tip ? <CryptTipCard tip={tip} sender={m.from} txId={m.txId} nameFor={nameFor} /> : body != null ? parseNftMessage(body).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} autoplayKey={`${account}|${m.key}:${i}`} txId={m.txId} /> : <span key={i} className="block">{splitYoutube(seg.text).map((y, j) => y.type === 'youtube' ? <CryptYoutubeEmbed key={j} link={y.link} /> : <CryptMentionText key={j} text={y.text} account={account} />)}</span>) : <em className="opacity-70">{contacts[active] ? "Can't read this one: it was sent with a different key." : `Can't read yet: load ${active}'s public key first.`}</em>}
+        {tip ? <CryptTipCard tip={tip} sender={m.from} txId={m.txId} nameFor={nameFor} /> : body != null ? parseNftMessage(body).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} autoplayKey={`${account}|${m.key}:${i}`} txId={m.txId} /> : <span key={i} className="block">{splitYoutube(seg.text).map((y, j) => y.type === 'youtube' ? <CryptYoutubeEmbed key={j} link={y.link} /> : <CryptMentionText key={j} text={y.text} account={account} />)}</span>) : <em className="opacity-70">{contacts[active] ? "Can't read this one: it was sent with a different key." : `Can't read yet: load ${active}'s public key first.`}</em>}
       </div>
       </>}
       {!hidden && reactions && reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">
@@ -132,9 +130,9 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
         {delivery && <span className={cn('mr-1 font-semibold', delivery === 'permanent' && 'text-cheese')} role="img"
           aria-label={delivery === 'permanent' ? 'Permanent on chain' : 'Sent, in a block'}
           title={delivery === 'permanent' ? 'Permanent: this block can no longer be undone' : 'Sent: in a block, becoming permanent in a few minutes'}>{delivery === 'permanent' ? '✔✔' : '✔'}</span>}
-        {new Date(m.time).toLocaleString()}{m.editedAt && <span title={new Date(m.editedAt).toLocaleString()}> · (edited)</span>}{m.igroup ? null : ' · '}{m.igroup ? null : m.voice ? `${voiceNoteCost(m.parts, m.group ? m.group.members.length - 1 : 1)} at current rate` : m.group ? `${groupMessageCost(m.parts, m.group.members.length - 1, !!m.text && parseNftMessage(m.text).some(x => x.type === 'nft'))} at current rate` : messageCost(m.parts, !!m.text && parseNftMessage(m.text).some(x => x.type === 'nft'))}
+        {new Date(m.time).toLocaleString()}{m.editedAt && <span title={new Date(m.editedAt).toLocaleString()}> · (edited)</span>}{m.igroup ? null : ' · '}{m.igroup ? null : m.group ? `${groupMessageCost(m.parts, m.group.members.length - 1, !!m.text && parseNftMessage(m.text).some(x => x.type === 'nft'))} at current rate` : messageCost(m.parts, !!m.text && parseNftMessage(m.text).some(x => x.type === 'nft'))}
         {m.parts > 1 && ` · ${m.parts} parts`}
-        {m.missing > 0 && !m.voice && <span className="text-destructive"> · {m.missing} part{m.missing > 1 ? 's' : ''} not loaded</span>}
+        {m.missing > 0 && <span className="text-destructive"> · {m.missing} part{m.missing > 1 ? 's' : ''} not loaded</span>}
         {m.txId && <> · <a href={explorerTx(m.txId)} target="_blank" rel="noreferrer"
           className="font-semibold text-cheese underline underline-offset-2 hover:text-cheese/80">Tx</a></>}
       </p>

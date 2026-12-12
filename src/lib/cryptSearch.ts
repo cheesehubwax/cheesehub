@@ -4,7 +4,7 @@ import { parseTip, tipLabel } from '@/lib/cryptTips';
 
 type Searchable = { key: string; text: string | null; collapsed?: unknown };
 
-/** Human text a message shows: reply body only (not the quote), NFT tokens removed. Voice/no-text → ''. */
+/** Human text a message shows: reply body only (not the quote), NFT tokens removed. No text → ''. */
 export function searchableText(text: string | null): string {
   if (!text) return '';
   const body = parseReply(text)?.body ?? text;

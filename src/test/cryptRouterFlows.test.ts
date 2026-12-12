@@ -1,22 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { expandRouterActions, generateKey, routeCryptActions } from '@/lib/cheeseCrypt';
+import { buildCryptFeeActions, buildSendMessageActions, encryptBytesMemo, expandRouterActions, generateKey, MESSAGE_FEE_QUANTITY, RETIRED_AUDIO_MARK, routeCryptActions } from '@/lib/cheeseCrypt';
 import { decodeConversations } from '@/lib/cryptGroups';
 import { buildJoinRequestActions, collectJoinRequests, decodeRoomEvents, joinMemoKey } from '@/lib/cryptRooms';
-import { buildVoiceBatches, voiceNoteCost, voicePartCount, type VoiceClip } from '@/lib/cryptVoice';
 
-const alice = generateKey('alice'), bob = generateKey('bob'), carol = generateKey('carol');
+const alice = generateKey('alice'), bob = generateKey('bob');
 const auth = [{ actor: alice.account, permission: 'active' }];
 const roomId = '00112233445566ff';
 type RoutedAction = { account: string; name: string; authorization: unknown; data: { quantity?: string; sender?: string; parts?: number; copies?: { to: string; memo: string }[] } };
 const routed = (actions: unknown[]) => routeCryptActions(actions) as RoutedAction[];
 const history = (actions: RoutedAction[], index = 0) => expandRouterActions(`tx${index}`, 1000 + index, actions.map(act => ({ act })));
-const clip = (): VoiceClip => {
-  const bytes = new Uint8Array(5000);
-  bytes.set([0x1a, 0x45, 0xdf, 0xa3]);
-  return { bytes, mime: 'audio/webm;codecs=opus', durationMs: 5000 };
-};
 
-describe('live router-compatible join and voice flows', () => {
+describe('live router-compatible join flow and the retired voice format', () => {
   it('routes a 0.0101 CHEESE join/rejoin and retains its scoped key without publishing', () => {
     const direct = buildJoinRequestActions(alice, bob.account, bob.publicKey, roomId, auth, 'Please admit me');
     const out = routed(direct);
@@ -32,49 +26,16 @@ describe('live router-compatible join and voice flows', () => {
     expect(decodeRoomEvents(rows, alice, { bob: bob.publicKey })[0]?.control).toEqual(events[0]?.control);
   });
 
-  it('routes each voice batch separately at 0.0100 per part plus 0.0001 per recipient', () => {
-    const recording = clip();
-    const batches = buildVoiceBatches(alice, ['bob'], null, recording, { bob: bob.publicKey }, auth).map(routed);
-    expect(batches).toHaveLength(2);
-    expect(batches[0][0].data.quantity).toBe('0.3030 CHEESE');
-    expect(batches[0][1].data.parts).toBe(30);
-    for (const batch of batches) {
-      expect(batch).toHaveLength(2);
-      expect(batch[1]).toMatchObject({ account: 'crypt.cheese', name: 'sendmsg', authorization: auth });
-      expect(batch[0].data.quantity).toBe(voiceNoteCost(batch[1].data.parts ?? 0));
-    }
-    expect(batches.reduce((sum, batch) => sum + (batch[1].data.parts ?? 0), 0)).toBe(voicePartCount(recording));
-    const rows = batches.flatMap(history);
-    for (const [key, peers] of [[bob, { alice: alice.publicKey }], [alice, { bob: bob.publicKey }]] as const) {
-      const conversation = decodeConversations(rows, key, peers, 2000);
-      expect(conversation).toHaveLength(1);
-      expect(conversation[0].from).toBe('alice');
-      expect(conversation[0].voice?.status).toBe('ready');
-      expect(conversation[0].voice?.audio).toEqual(recording.bytes);
-    }
-    const incomplete = decodeConversations(history(batches[0]), bob, { alice: alice.publicKey }, 10 ** 9);
-    expect(incomplete[0].voice?.status).toBe('incomplete');
-    expect(incomplete[0].voice?.audio).toBeNull();
-  });
-
-  it('shares group voice fees and preserves edit-target parts through router history', () => {
-    const recording = clip();
-    const target = 'a'.repeat(64);
-    const batches = buildVoiceBatches(alice, ['bob', 'carol'], { id: roomId, members: ['alice', 'bob', 'carol'] }, recording,
-      { bob: bob.publicKey, carol: carol.publicKey }, auth, 'abcdef', target).map(routed);
-    expect(batches[0][0].data.quantity).toBe('0.3060 CHEESE');
-    for (const batch of batches) {
-      const parts = batch[1].data.parts ?? 0;
-      expect(batch[0].data.quantity).toBe(voiceNoteCost(parts, 2));
-      expect(batch[1].data.copies).toHaveLength(parts * 2);
-    }
-    expect(batches.reduce((sum, batch) => sum + (batch[1].data.parts ?? 0), 0)).toBe(voicePartCount(recording) + 1);
-    const rows = batches.flatMap(history);
-    for (const key of [bob, carol]) {
-      const messages = decodeConversations(rows.filter(row => row.to === key.account), key, { alice: alice.publicKey }, 2000);
-      expect(messages[0].group?.id).toBe(roomId);
-      expect(messages[0].voice?.editTarget).toBe(target);
-      expect(messages[0].voice?.audio).toEqual(recording.bytes);
-    }
+  it('never shows or assembles a memo in the retired voice-note format, even when it arrives through the router', () => {
+    expect(RETIRED_AUDIO_MARK).toBe(0x03);
+    // A well-formed part of the old format: marker, 6-char id, index 0 of 2, no flags, then payload bytes.
+    const old = (index: number) => Uint8Array.from([0x03, ...'abcdef'.split('').map(ch => ch.charCodeAt(0)), 0, index, 0, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const memos = [0, 1].map(i => encryptBytesMemo(old(i), bob.publicKey, alice.secretKey));
+    const direct = [...buildSendMessageActions(alice.account, bob.account, memos, auth, false, false),
+      ...memos.flatMap(() => buildCryptFeeActions(alice.account, MESSAGE_FEE_QUANTITY, auth))];
+    const rows = history(routed(direct));
+    expect(rows).toHaveLength(2);
+    for (const [key, peers] of [[bob, { alice: alice.publicKey }], [alice, { bob: bob.publicKey }]] as const)
+      expect(decodeConversations(rows, key, peers, 2000)).toEqual([]);
   });
 });

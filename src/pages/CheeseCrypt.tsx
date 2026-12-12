@@ -51,9 +51,8 @@ import { PixelAvatar } from '@/components/crypt/PixelAvatar';
 import { VaultPrompt } from '@/components/crypt/VaultPrompt';
 import { CreateGroupDialog } from '@/components/crypt/CreateGroupDialog';
 import { PaidActionDialog } from '@/components/crypt/PaidActionDialog';
-import { buildCg2Actions, JOIN_NOTE_MAX, encodeAdmission, encodeMemberAdd, encodeRoomProfiles, MAX_PUBLIC_ROOM_MEMBERS, collectInvites, countFriendRequests, friendRequestResendable, deriveInviteGroups, encodeGroupText, encodeInvite, encodeRoomKeyControl, encodeMeta, encodeNotice, inviteTextSize, invitesSignature, loadDecisions, MAX_INVITE_MEMBERS, loadFriendDecisions, loadInvites, newInviteGroupId, saveDecision, saveInvites, scopedKeys, eventFromMember, ownerLeaveNotices, VOICE_REF_PREFIX, type Cg2Event, type InviteGroup, type InviteGroupView } from '@/lib/cryptInviteGroups';
+import { buildCg2Actions, JOIN_NOTE_MAX, encodeAdmission, encodeMemberAdd, encodeRoomProfiles, MAX_PUBLIC_ROOM_MEMBERS, collectInvites, countFriendRequests, friendRequestResendable, deriveInviteGroups, encodeGroupText, encodeInvite, encodeRoomKeyControl, encodeMeta, encodeNotice, inviteTextSize, invitesSignature, loadDecisions, MAX_INVITE_MEMBERS, loadFriendDecisions, loadInvites, newInviteGroupId, saveDecision, saveInvites, scopedKeys, eventFromMember, ownerLeaveNotices, type Cg2Event, type InviteGroup, type InviteGroupView } from '@/lib/cryptInviteGroups';
 import { ShareKeyDialog } from '@/components/crypt/ShareKeyDialog';
-import { VoiceNoteBubble } from '@/components/crypt/VoiceNoteBubble';
 import { useCryptInstant } from '@/hooks/useCryptInstant';
 import { isInstantAuthFailure, isResourceShortage, isTransientNodeError, RESOURCE_SHORTAGE_MESSAGE, TRANSIENT_NODE_MESSAGE } from '@/lib/cryptInstant';
 import { CryptInstantDialog } from '@/components/crypt/CryptInstantDialog';
@@ -65,7 +64,6 @@ import { DeviceTransferSendDialog } from '@/components/crypt/DeviceTransferSendD
 import { DeviceTransferReceiveDialog } from '@/components/crypt/DeviceTransferReceiveDialog';
 import { loadPrivacyMode, savePrivacyMode, type PrivacyMode } from '@/lib/cryptNetworkPrivacy';
 import { fetchSponsorBudget, invalidateSponsorBudget, isSponsorRejection, sponsorCryptActions, sponsorRemaining, SPONSOR_PART_UNITS } from '@/lib/cryptSponsor';
-import { buildVoiceBatches, VOICE_PARTS_PER_TX, voiceNoteCost, voicePartCount, voiceTransactions, type VoiceClip } from '@/lib/cryptVoice';
 import { baselineMarks, defaultMark, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
 import { readKeyFileJson } from '@/lib/cryptKeyFileText';
 import { wipeUnlockedSecrets, isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
@@ -96,10 +94,10 @@ import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collec
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
 import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
-import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, voicePadCount, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
+import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
 import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
 import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
-import { CryptRoomShieldBar, QuantumVoiceNotice, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
+import { CryptRoomShieldBar, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
 import type { MaskedKey } from '@/lib/cryptMaskedKey';
 import { CryptHero } from '@/components/crypt/CryptHero';
 import { CryptKeySetup } from '@/components/crypt/CryptKeySetup';
@@ -224,7 +222,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const { executeTransaction: executeDirect } = useWaxTransaction(session);
   // Every CHEESECrypt transaction that fits the crypt.cheese router shape is sent through it; others stay direct.
   // Exact routed messages become a free crypt.cheese::sendfree while the live sponsor budget covers them;
-  // voice batches, join requests and everything in an ephemeral chat pass `paid` and always use the paid path.
+  // join requests and everything in an ephemeral chat pass `paid` and always use the paid path.
   const [sponsorUnits, setSponsorUnits] = useState(0);
   const executeTransaction = useCallback(async (actions: unknown[], options?: Parameters<typeof executeDirect>[1], opts?: { paid?: boolean }) => {
     let out = CRYPT_ROUTER_ENABLED ? routeCryptActions(actions) : actions;
@@ -429,15 +427,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const [replyingTo, setReplyingTo] = useState<ReplyRef | null>(null);
   const [openQuote, setOpenQuote] = useState<ReplyRef | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const [voice, setVoice] = useState<VoiceClip | null>(null);
-  /** History pages to read; grows only when a voice note touches the edge of the loaded window. */
+  /** History pages to read; grows only when edits, invites or room logs need older rows. */
   const [depth, setDepth] = useState(1);
-  /** Ticks so a stalled voice note moves from "loading" to "incomplete" without new history. */
   /** Only messages newer than this page visit may autoplay sound effects; older history stays silent. */
   const openedAt = useRef(Date.now());
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 30_000); return () => clearInterval(id); }, []);
-  useEffect(() => { setVoice(null); }, [active]);
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -738,7 +733,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); };
   }, [key, poll]);
 
-  // Blocked accounts are dropped before any decryption, so their DMs, group copies and voice parts never surface.
+  // Blocked accounts are dropped before any decryption, so their DMs and group copies never surface.
   const [pinHistory, setPinHistory] = useState(() => loadPinHistory(account, privacyMode));
   useEffect(() => { setPinHistory(loadPinHistory(account, privacyMode)); }, [account, privacyMode]);
   const visibleAll = useMemo(() => withoutBlocked(mergeModerationMemos(privacyMode === 'maximum' ? savedControls : mergeModerationMemos(savedControls, pinHistory), memos), account, blocked), [memos, savedControls, pinHistory, privacyMode, account, blocked]);
@@ -859,7 +854,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const burnerEntries = useMemo(() => burnerThreadEntries(burner.parts), [burner.parts]);
   // Everything below never sees a handshake notice as a chat message.
   const decoded = useMemo(() => decodedAll.some(e => !e.igroup && !e.group && isBurnerNotice(e.text)) ? decodedAll.filter(e => e.igroup || e.group || !isBurnerNotice(e.text)) : decodedAll, [decodedAll]);
-  const cg2Events = useMemo<Cg2Event[]>(() => decoded.flatMap(c => c.control && c.usedKey && !c.voice
+  const cg2Events = useMemo<Cg2Event[]>(() => decoded.flatMap(c => c.control && c.usedKey
     ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []), [decoded]);
   // Creators of public rooms I asked to join: their listing key reads only their invite to that room.
   const { data: roomMemos, isFetching: roomsLoading, refetch: refetchRooms } = useQuery({
@@ -1017,7 +1012,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return s;
   }, [invites, account, contacts]);
   // Profile notes and group notices update state and never appear as chat messages or unread badges.
-  // Invite-group messages/voice show only when they come from a member with that member's invite key.
+  // Invite-group messages show only when they come from a member with that member's invite key.
   const editableConversations = useMemo(() => (roomEntries.length || burnerEntries.length ? [...decoded, ...roomEntries, ...burnerEntries] : decoded).filter(c => {
     if (isProfileNote(c.text) || isRotateNotice(c.text) || isPqcNotice(c.text)) return false;
     if (c.burner) return true; // an ephemeral thread: the other account need not be a friend
@@ -1038,7 +1033,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   useEffect(() => {
     if (!memos.length || depth >= MAX_HISTORY_PAGES) return;
     const oldest = Math.min(...memos.map(m => m.time));
-    if ((listedIds.size > 0 && clock - oldest < 72 * 60 * 60 * 1000) || editableConversations.some(m => !m.burner && (m.text?.startsWith('\u0005E1:') || m.voice?.editTarget) && !edited.log.some(e => e.replacement.editTxId === m.txId))) setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1));
+    if ((listedIds.size > 0 && clock - oldest < 72 * 60 * 60 * 1000) || editableConversations.some(m => !m.burner && m.text?.startsWith('\u0005E1:') && !edited.log.some(e => e.replacement.editTxId === m.txId))) setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1));
   }, [memos, depth, listedIds, clock, editableConversations, edited]);
   // Reactions are control rows: kept out of chat, unread counts, search and replies.
   const reactionRows = useMemo(() => edited.messages.filter(m => isReaction(m.text)), [edited.messages]);
@@ -1049,12 +1044,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     // Restore retained policies on another device by reading the bounded history window in full.
     if (Object.keys(invites).length && loaded && depth < MAX_HISTORY_PAGES) setDepth(d => Math.max(d + 1, loadedDepth.current));
   }, [invites, loaded, depth]);
-  const cancelEdit = () => { setEditingMessage(null); setText(''); setVoice(null); setReplyingTo(null); };
+  const cancelEdit = () => { setEditingMessage(null); setText(''); setReplyingTo(null); };
   useEffect(() => { setEditingMessage(null); setText(''); }, [active]);
   const beginEdit = (m: ConversationEntry) => {
     const original = editableConversations.find(x => x.key === m.key);
     if (!original || !canEdit(original, account) || busy) return;
-    setEditingMessage(original); setReplyingTo(parseReply(m.text)); setText(parseReply(m.text)?.body ?? m.text ?? ''); setVoice(null);
+    setEditingMessage(original); setReplyingTo(parseReply(m.text)); setText(parseReply(m.text)?.body ?? m.text ?? '');
     setTimeout(() => composerRef.current?.focus({ preventScroll: true }), 0);
   };
   const partners = useMemo(() => {
@@ -1109,7 +1104,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     }
     if (changed) setContacts(loadContacts(account));
   }, [inviteViews, contacts, removedContacts, blocked, account]);
-  const profileNotes = useMemo(() => latestProfiles(decoded.filter(c => !c.group && !c.voice && !c.missing), account), [decoded, account]);
+  const profileNotes = useMemo(() => latestProfiles(decoded.filter(c => !c.group && !c.missing), account), [decoded, account]);
   useEffect(() => {
     let changed = false;
     for (const [from, note] of Object.entries(profileNotes)) {
@@ -1260,7 +1255,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     try { text = kind === 'offer' ? pq.offerText(active) : pq.acceptText(active); }
     catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return; }
     const parts = splitMessage(text);
-    if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Private groups and voice keep their current encryption.`)) return;
+    if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Private groups keep their current encryption.`)) return;
     setBusy(true);
     try {
       const actions = buildSendMessageActions(account, isStealthChat(footprint, account, active) ? ROOM_STREAM_TO : active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
@@ -1292,13 +1287,6 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     catch (e) { toast({ title: 'Could not send', description: (e as Error).message, variant: 'destructive' }); }
     finally { setBusy(false); }
   };
-  // A voice note spans several transactions; if one is unfinished right at the oldest loaded memo,
-  // its earlier parts are probably on the next history page, so read one page further (bounded).
-  useEffect(() => {
-    if (depth >= MAX_HISTORY_PAGES || !memos.length) return;
-    const oldest = memos.reduce((t, m) => Math.min(t, m.time), Infinity);
-    if (conversations.some(c => c.voice && c.voice.missing > 0 && c.time - oldest < 60_000)) setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1));
-  }, [conversations, memos, depth]);
   useEffect(() => {
     setGroups(current => {
       const merged = mergeGroups(current, conversations.flatMap(m => m.group ? [m.group] : []));
@@ -1448,8 +1436,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     const originals = editableConversations.filter(m => m.igroup && targets.has(`${m.igroup}:${m.from}:${editTarget(m)}`));
     const edits = edited.log.filter(e => e.original.igroup && targets.has(`${e.original.igroup}:${e.original.from}:${editTarget(e.original)}`));
     const txs = new Set([...originals.map(m => m.txId), ...edits.map(e => e.replacement.editTxId)]);
-    const voices = [...originals, ...edits.map(e => e.replacement)].flatMap(m => m.voice ? [m.voice] : []);
-    const incoming = mergeModerationMemos(visibleAll, mergeMemos(roomStreamCache ?? [], roomStream ?? [])).filter(m => (txs.has(m.txId) || voices.some(v => m.from === v.from && m.to === v.to && m.time >= v.time && m.time <= (v.completedAt ?? v.time))) && m.time < clock - 5 * 60_000);
+    const incoming = mergeModerationMemos(visibleAll, mergeMemos(roomStreamCache ?? [], roomStream ?? [])).filter(m => txs.has(m.txId) && m.time < clock - 5 * 60_000);
     const next = mergePinHistory(account, pinHistory, incoming);
     if (next === pinHistory) return;
     savePinHistory(account, privacyMode, next);
@@ -1857,7 +1844,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     request.messages.forEach(m => acceptedRequestMessages.current.add(m.key));
     saveContact(account, from, request.publicKey);
     setContacts(loadContacts(account)); setRemovedContacts(loadRemovedContacts(account));
-    setActive(from); setText(''); setVoice(null);
+    setActive(from); setText('');
     toast({ title: `${from} added as a friend` });
   };
   const dismissRequest = (from: string) => {
@@ -2016,37 +2003,6 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       else setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
     } catch (e) { setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
-  };
-
-  /** Signs each batch of up to 30 parts in turn; parts already sent stay on chain if a later one fails. */
-  const sendVoice = async () => {
-    if (!key || !active || !voice || missingKeys.length || !agreed) return;
-    if (burnPeer) { toast({ title: 'Voice notes are off in an ephemeral chat', description: 'An ephemeral chat carries text and reactions only.', variant: 'destructive' }); return; }
-    if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
-    if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
-    setBusy(true);
-    let sent = 0, total = 0;
-    try {
-      const batches = buildVoiceBatches(key, recipients, activeInvite ? { id: `${VOICE_REF_PREFIX}${activeInvite.invite.id}`, members: ['-'] } : activeGroup ?? null, voice, activeInvite ? inviteKeys : contacts, [permission], undefined, editingMessage ? editTarget(editingMessage) : undefined,
-        privateChat ? { deliverTo: stealthHere ? ROOM_STREAM_TO : undefined, pad: footprint.pad } : {});
-      total = batches.length;
-      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
-      if (batches.length) batches[0] = [...notices.actions, ...batches[0]];
-      for (let i = 0; i < batches.length; i++) {
-        if (activeInvite && restrictedAt(activeModeration, account, Date.now())) throw new Error('You are muted or removed from this room.');
-        if (editingMessage && !canEdit(editingMessage, account)) throw new Error('The 24-hour editing window has ended.');
-        const r = await executeTransaction(batches[i], { showSuccessToast: false, showErrorToast: false }, { paid: true });
-        if (!r.success || !r.txId) { if (!sent) setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.'); break; }
-        if (i === 0) noteAnnounced(notices.list);
-        sent++;
-      }
-    } catch (e) { setSendDeclined((e as Error).message); }
-    finally {
-      setBusy(false);
-      if (sent && sent === total) { setVoice(null); setText(''); setReplyingTo(null); if (!editingMessage) nearBottom.current = true; setEditingMessage(null); }
-      else if (sent) toast({ title: 'Voice note partly sent', description: `${sent} of ${total} transactions went through. The receiver will see it as incomplete and it will not play. You can send the recording again.`, variant: 'destructive' });
-      if (sent) [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms));
-    }
   };
 
   // ---- invite groups (CG2): every notice is an ordinary paid encrypted message ----
@@ -2505,18 +2461,13 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const { bytes, parts, maxBytes } = size;
   const tooLong = bytes > maxBytes || parts > MAX_PARTS;
   const copies = activeGroup || activeInvite ? recipients.length : 1;
-  // A shared-key room sends text as one copy to eosio.null (voice stays per member).
+  // A shared-key room sends text as one copy to eosio.null.
   const textCopies = activeInvite && roomKeysNow[activeInvite.invite.id] ? 1 : copies;
-  const voiceParts = voice ? voicePartCount(voice) + (editingMessage ? 1 : 0) : 0;
-  const voiceTxs = voiceTransactions(voiceParts);
   // Filler parts (size padding) are charged like any other part: private chats and shared-key rooms only.
   const fillerParts = !footprint.pad ? 0
-    : voice ? (privateChat ? voicePadCount(voiceParts, VOICE_PARTS_PER_TX) : 0)
     : !tooLong && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
-  const billedParts = (parts || 1) + (voice ? 0 : fillerParts);
-  const totalCost = voice
-    ? voiceNoteCost(voiceParts + fillerParts, copies)
-    : !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
+  const billedParts = (parts || 1) + fillerParts;
+  const totalCost = !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
     : activeGroup || activeInvite ? groupMessageCost(billedParts, textCopies, hasNft) : messageCost(billedParts, hasNft);
   const fileInput = (
     <input ref={fileRef} type="file" className="hidden"
@@ -2750,7 +2701,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                     burnerSlot={<BurnerStrangersSetting enabled={burnerStrangers} onChange={v => { saveBurnerStrangers(account, v); setBurnerStrangers(v); }} />}
                     quantumSlot={lockedFile ? <div className="space-y-2 text-sm">
                       <p>Post-quantum key: <span className={pq.upgraded ? 'text-cheese' : 'text-muted-foreground'}>{pq.upgraded ? 'Sealed' : 'Not sealed'}</span></p>
-                      <p className="text-xs text-muted-foreground">Experimental: direct chats after a handshake, and public rooms that require it. Not independently reviewed; use non-sensitive messages. Private groups and voice are unchanged.</p>
+                      <p className="text-xs text-muted-foreground">Experimental: direct chats after a handshake, and public rooms that require it. Not independently reviewed; use non-sensitive messages. Private groups are unchanged.</p>
                       {!pq.upgraded && <Button size="sm" className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => setPqUpgradeOpen(true)}>Upgrade key</Button>}
                     </div> : undefined}
                     nightcrawlerSlot={privacyOpen ? <CryptNightcrawler key={account} account={account} canSetup={canLock && String(session.permission) === 'active'} execute={executeDirect} vault={vault} /> : undefined}
@@ -2866,7 +2817,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
           <>
             {activeInvite && activeInvite.status === 'joined' && <CryptPinnedMessages key={activeInvite.invite.id} pins={pinViews} nameFor={nameFor} canManage={canManagePins} busy={busy} onToggle={setPendingPin} onJump={jumpToPin}
               loading={loading} onLoadOlder={depth < MAX_HISTORY_PAGES ? () => setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1)) : undefined}
-              renderMessage={m => <ChatMessageItem m={m} account={account} keyAvatar={key.avatar} avatars={shownAvatars} contacts={contacts} active={active} activeGroup={null} nameFor={nameFor} openedAt={openedAt} highlighted={false} revealed={myRoomRole !== 'member'} canReveal={myRoomRole !== 'member'} onReply={x => { setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text, !!x.voice) }); }} onOpenQuote={setOpenQuote} />} />}
+              renderMessage={m => <ChatMessageItem m={m} account={account} keyAvatar={key.avatar} avatars={shownAvatars} contacts={contacts} active={active} activeGroup={null} nameFor={nameFor} openedAt={openedAt} highlighted={false} revealed={myRoomRole !== 'member'} canReveal={myRoomRole !== 'member'} onReply={x => { setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text) }); }} onOpenQuote={setOpenQuote} />} />}
             <Dialog open={!!openQuote} onOpenChange={(o) => { if (!o) setOpenQuote(null); }}>
               <DialogContent className="max-w-lg">
                 {openQuote && (() => {
@@ -2880,7 +2831,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                     </DialogHeader>
                     <CryptMessageBoundary key={`${active}:${openQuote.author}:${openQuote.time}`} inline>
                     <div className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words text-sm">
-                      {quoteHidden ? null : original?.voice ? <VoiceNoteBubble note={original.voice} />
+                      {quoteHidden ? null
                         : full != null ? parseNftMessage(full).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} txId={original?.txId} /> : <span key={i} className="block">{seg.text}</span>)
                         : <><span className="block">{openQuote.quote || '…'}</span><span className="mt-2 block text-xs text-muted-foreground">The original message isn't loaded here, so this is the quoted snippet.</span></>}
                     </div>
@@ -2929,7 +2880,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                     onReact={reactionOpen(threadReactions, account, targetRef(m.from, m.time), clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined') && !m.missing ? (emoji) => void sendReaction(m, emoji) : undefined}
                     searchHit={searchMatchSet.has(m.key) ? (currentMatch === m.key ? 'current' : 'match') : undefined} reportHighlighted={reportFocus === m.key} report={reportAction(m)}
                     editable={canEdit(m, account, clock) && !busy && !roomRestricted && (!activeInvite || activeInvite.status === 'joined')} onEdit={beginEdit}
-                    onReply={(x) => { setEditingMessage(null); setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text, !!x.voice) }); setVoice(null); setTimeout(() => composerRef.current?.focus(), 0); }}
+                    onReply={(x) => { setEditingMessage(null); setReplyingTo({ author: x.from, time: x.time, quote: quoteOf(x.text) }); setTimeout(() => composerRef.current?.focus(), 0); }}
                     canReveal={myRoomRole !== 'member'} revealed={revealed.has(m.key)} onReveal={() => setRevealed(s => new Set(s).add(m.key))}
                     onCollapse={collapseTarget(m) && activeInvite ? () => setPendingModeration({ id: activeInvite.invite.id, member: m.from, action: 'collapse', target: collapseTarget(m)! }) : undefined}
                     badges={activeInvite ? { owner: m.from === activeInvite.invite.creator, admin: m.from !== activeInvite.invite.creator && !!moderation[activeInvite.invite.id]?.admins.includes(m.from), founder: founderBadges(moderation[activeInvite.invite.id], activeInvite.invite, listedIds.has(activeInvite.invite.id)).includes(m.from) } : undefined}
@@ -2989,12 +2940,11 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
             ) : missingKeys.length ? (
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Public keys needed: {missingKeys.join(', ')}. Add them by name or load their public files.</p>
             ) : (<>
-              {activeQuantum && !hiddenGuidance.includes('quantum-room-voice') && <QuantumVoiceNotice onNever={() => hideGuidance('quantum-room-voice')} />}
               <CryptComposer account={account} active={burnPeer ?? active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
-                replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText} voice={voice} setVoice={setVoice}
-                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs} fillerParts={fillerParts}
+                replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText}
+                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} fillerParts={fillerParts}
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}
-                totalCost={totalCost} send={() => void send()} sendVoice={sendVoice}
+                totalCost={totalCost} send={() => void send()}
                 editing={!!editingMessage} cancelEdit={cancelEdit} editExpired={!!editingMessage && !canEdit(editingMessage, account, clock)}
                 walletOnly={!!burnPeer}
                 instantReady={!burnPeer && instant.ready} openInstant={!burnPeer && (sponsorUnits > 0 || instant.ready || !!instant.status?.exists) ? () => setInstantOpen(true) : undefined}

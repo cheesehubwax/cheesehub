@@ -42,7 +42,7 @@ export function recoverFriends(memos: ChainMemo[], key: MessagingKey, published:
   for (const [account, publicKey] of Object.entries(published)) {
     const messages = decodeConversations(memos.filter(m => m.from === key.account && m.to === account), key, { [account]: publicKey });
     if (messages.some(m => isDirectMessage(m, key.account, account) && !m.missing &&
-      ((m.text?.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(m.text)) || (m.voice && !m.voice.isGroup && !m.voice.missing))))
+      m.text?.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(m.text)))
       recovered[account] = publicKey;
   }
   return recovered;

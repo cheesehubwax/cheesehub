@@ -30,7 +30,7 @@ export function PublicInboxDialog({ enabled, onChange, open: openProp, onOpenCha
         <label htmlFor="crypt-public-inbox" className="text-sm font-semibold">Accept message requests</label>
         <Switch id="crypt-public-inbox" checked={enabled} onCheckedChange={onChange} />
       </div>
-      <p className="text-sm text-muted-foreground">Off by default. When on, text and NFT messages from accounts with published keys appear as requests, not friend chats. Voice and group invites aren’t accepted from strangers.</p>
+      <p className="text-sm text-muted-foreground">Off by default. When on, text and NFT messages from accounts with published keys appear as requests, not friend chats. Group invites aren’t accepted from strangers.</p>
       <p className="text-sm text-muted-foreground">Publish your own public key so people can find you. This setting stays on this device; accepting, declining and blocking a request are free and send nothing on-chain.</p>
     </DialogContent>
     </Dialog>

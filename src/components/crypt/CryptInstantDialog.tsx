@@ -55,7 +55,7 @@ export function CryptInstantDialog({ open, onOpenChange, account, ready, status,
         <DialogHeader><DialogTitle>⚡ Instant Messaging</DialogTitle></DialogHeader>
         {ready ? (
           <div className="space-y-3 text-sm">
-            <p className="text-muted-foreground">Instant Messaging is on in this browser. Free text messages, replies, reactions and NFT shares send without an Anchor popup. Voice notes, tips, keys, room listings and paid messages still ask Anchor.</p>
+            <p className="text-muted-foreground">Instant Messaging is on in this browser. Free text messages, replies, reactions and NFT shares send without an Anchor popup. Tips, keys, room listings and paid messages still ask Anchor.</p>
             <p className="text-muted-foreground">Switching off removes the <code>{INSTANT_PERMISSION}</code> permission from {account} (one Anchor approval) and deletes the key from this browser.</p>
             {idleSelect}
             <div className="rounded border border-cheese/30 p-2 text-xs space-y-1">

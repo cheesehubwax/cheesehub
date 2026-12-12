@@ -8,9 +8,9 @@ function Harness({ onSend, external, mentionable, initial = 'hello world' }: { o
   const [ref] = useState(() => createRef<HTMLTextAreaElement>());
   external?.(setText);
   return <CryptComposer account="a" active="b" activeGroup={undefined} activeInvite={undefined} nameFor={x => x}
-    replyingTo={null} setReplyingTo={() => {}} composerRef={ref} mentionable={mentionable} text={text} setText={setText} voice={null} setVoice={() => {}}
-    tooLong={false} bytes={0} maxBytes={100} parts={1} copies={1} voiceParts={0} voiceTxs={0} setAttachingNft={() => {}}
-    busy={false} listHidden={false} agreed setAgreed={() => {}} totalCost="" send={() => onSend(text)} sendVoice={() => {}} />;
+    replyingTo={null} setReplyingTo={() => {}} composerRef={ref} mentionable={mentionable} text={text} setText={setText}
+    tooLong={false} bytes={0} maxBytes={100} parts={1} copies={1} setAttachingNft={() => {}}
+    busy={false} listHidden={false} agreed setAgreed={() => {}} totalCost="" send={() => onSend(text)} />;
 }
 
 describe('CryptComposer draft', () => {

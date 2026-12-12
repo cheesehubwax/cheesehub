@@ -54,5 +54,5 @@ export function resolvePin(pin: RoomPin, messages: EditedMessage[], targets: Rea
   const original = matches.length === 1 ? matches[0] : undefined;
   const hidden = restrictedAt(state, pin.author, pin.messageTime) || !!state?.collapses[`${pin.author}:${pin.target}`] && !moderator;
   const message = hidden ? undefined : original;
-  return { pin, message, hidden, snippet: hidden ? 'Message hidden by moderation' : message ? quoteOf(message.text, !!message.voice) : 'Message not loaded' };
+  return { pin, message, hidden, snippet: hidden ? 'Message hidden by moderation' : message ? quoteOf(message.text) : 'Message not loaded' };
 }

@@ -31,7 +31,7 @@ export function loadBlocked(account: string): string[] {
 export const saveBlocked = (account: string, list: readonly string[]) =>
   cryptStorage.setItem(storeKey(account), JSON.stringify(clean(list)));
 
-/** Drops every memo exchanged with a blocked account before anything is decrypted (DMs, group copies, voice parts). */
+/** Drops every memo exchanged with a blocked account before anything is decrypted (DMs and group copies). */
 export function withoutBlocked<T extends { from: string; to: string }>(memos: readonly T[], account: string, blocked: readonly string[]): T[] {
   if (!blocked.length) return [...memos];
   const set = new Set(blocked);

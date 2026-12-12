@@ -11,10 +11,9 @@ export type EditedMessage = ConversationEntry & { editedAt?: number; editTxId?: 
 
 /** Ciphertext and fanout keys differ per recipient; authenticated content and transaction do not. */
 export function editTarget(m: ConversationEntry): string {
-  const content = m.voice ? Array.from(m.voice.audio ?? [], b => b.toString(16).padStart(2, '0')).join('') : m.text;
-  return Array.from(nacl.hash(new Uint8Array(new TextEncoder().encode(JSON.stringify([m.txId, m.from, content])))).slice(0, 32), b => b.toString(16).padStart(2, '0')).join('');
+  return Array.from(nacl.hash(new Uint8Array(new TextEncoder().encode(JSON.stringify([m.txId, m.from, m.text])))).slice(0, 32), b => b.toString(16).padStart(2, '0')).join('');
 }
-export const canEdit = (m: ConversationEntry, account: string, now = Date.now()) => m.from === account && !m.missing && (!m.control || m.control.kind === 'msg') && (m.voice ? m.voice.status === 'ready' : m.text != null) && now >= m.time && now - m.time <= EDIT_WINDOW_MS;
+export const canEdit = (m: ConversationEntry, account: string, now = Date.now()) => m.from === account && !m.missing && (!m.control || m.control.kind === 'msg') && m.text != null && now >= m.time && now - m.time <= EDIT_WINDOW_MS;
 export function encodeEdit(target: string, text: string): string {
   if (!TARGET.test(target) || !text.trim() || isProfileNote(text) || text.startsWith(EDIT_PREFIX)) throw new Error('Invalid message edit');
   return `${EDIT_PREFIX}${target}\n${text}`;
@@ -30,7 +29,7 @@ const scope = (m: ConversationEntry) => m.burner ? `b:${[m.from, m.to].sort().jo
 
 /** Invalid, partial, late and forged edits never become chat rows or overwrite originals. */
 export function applyEdits(entries: ConversationEntry[]): { messages: EditedMessage[]; log: EditLogEntry[] } {
-  const originals = entries.filter(m => !m.text?.startsWith(EDIT_PREFIX) && !m.voice?.editTarget);
+  const originals = entries.filter(m => !m.text?.startsWith(EDIT_PREFIX));
   const messages: EditedMessage[] = originals.map(m => ({ ...m }));
   const index = new Map<string, number>();
   const ambiguous = new Set<string>();
@@ -40,23 +39,23 @@ export function applyEdits(entries: ConversationEntry[]): { messages: EditedMess
     else index.set(ref, i);
   });
   const log: EditLogEntry[] = [];
-  const edits = entries.filter(m => m.text?.startsWith(EDIT_PREFIX) || m.voice?.editTarget).sort((a, b) => (a.voice?.completedAt ?? a.time) - (b.voice?.completedAt ?? b.time) || a.txId.localeCompare(b.txId));
+  const edits = entries.filter(m => m.text?.startsWith(EDIT_PREFIX)).sort((a, b) => a.time - b.time || a.txId.localeCompare(b.txId));
   const seen = new Set<string>();
   for (const edit of edits) {
     const parsed = parseEdit(edit.text);
-    const target = edit.voice?.editTarget ?? parsed?.target;
-    if (!target || edit.missing || (edit.voice && edit.voice.status !== 'ready')) continue;
+    const target = parsed?.target;
+    if (!parsed || !target || edit.missing) continue;
     const ref = `${scope(edit)}:${edit.from}:${target}`;
     if (ambiguous.has(ref)) continue;
     const i = index.get(ref);
     if (i === undefined) continue;
-    const original = originals[i], at = edit.voice?.completedAt ?? edit.time;
+    const original = originals[i], at = edit.time;
     if (!canEdit(original, edit.from, at)) continue;
     const unique = `${scope(edit)}:${edit.from}:${target}:${edit.txId}`;
     if (seen.has(unique)) continue;
     seen.add(unique);
     const previous = messages[i];
-    const replacement = { ...original, text: parsed?.text ?? null, voice: edit.voice, editedAt: at, editTxId: edit.txId };
+    const replacement = { ...original, text: parsed.text, editedAt: at, editTxId: edit.txId };
     messages[i] = replacement;
     log.push({ original, previous, replacement, at });
   }

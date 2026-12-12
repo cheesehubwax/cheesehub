@@ -19,8 +19,6 @@ export const MAX_PUBLIC_ROOM_MEMBERS = 50;
 export const MAX_MEMBERSHIP_PARTS = 35;
 const ID = /^[a-f0-9]{16}$/;
 const ACCOUNT = /^[a-z1-5.]{1,12}$/;
-/** Voice notes name an invite group as `i<id>`; that never parses as a legacy group id. */
-export const VOICE_REF_PREFIX = 'i';
 
 export interface InviteMember { account: string; publicKey: string }
 export interface InviteGroup { id: string; name: string; creator: string; created: number; members: InviteMember[]; avatar?: CryptAvatar; publicRoom?: boolean }

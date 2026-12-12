@@ -116,7 +116,7 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
         <li>Messages always use stealth delivery, so the chain does not name who you are writing to. Your own account, the time and the size still show, and the scrambled copies stay on chain for good.</li>
         <li>A proposal to someone who isn't your friend is one ordinary message addressed to them, so that first step does show the two accounts.</li>
         <li>The other person can still copy, photograph or screenshot what they read. Overwriting memory is best effort in a browser.</li>
-        <li>Text and reactions only. No voice notes or tips.</li>
+        <li>Text and reactions only. No tips.</li>
         <li>Experimental and not independently reviewed. Don't use it for anything you are required to keep a record of.</li>
         <li>You pay for it yourself: the proposal, every message and reaction, and ending the chat each cost the ordinary message fee ({cost} per part) from your own wallet and are approved there. The daily free budget and ⚡ Instant Messaging are never used in an ephemeral chat. Accepting costs {name || 'the other person'} one message fee too.</li>
         <li>Because these messages are always paid, someone studying the chain may guess that a paid stealth message is ephemeral traffic. It still doesn't show who it is for.</li>

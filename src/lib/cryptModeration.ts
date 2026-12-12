@@ -171,7 +171,7 @@ export function mutedUntil(state: RoomModeration | undefined, member: string, no
 }
 /** Filter before edits and again after them; stripped reply quotes cannot expose hidden originals. */
 export function moderateMessages<T extends ConversationEntry>(entries: T[], states: Record<string, RoomModeration>): T[] {
-  return entries.filter(m => !m.igroup || !restrictedSpan(states[m.igroup], m.from, m.time, m.voice?.completedAt ?? m.time)).map(m => {
+  return entries.filter(m => !m.igroup || !restrictedSpan(states[m.igroup], m.from, m.time, m.time)).map(m => {
     const reply = parseReply(m.text);
     if (!m.igroup || !reply || !restrictedAt(states[m.igroup], reply.author, reply.time)) return m;
     return { ...m, text: encodeReply({ ...reply, quote: '' }, reply.body) };

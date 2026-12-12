@@ -136,7 +136,7 @@ export function RoomSettingsDialog({ groupId, groupName, groupAvatar, members, p
             ⚛️ Require Quantum Shield (experimental)
           </label>
           <p className="text-[11px] text-muted-foreground">{quantum
-            ? 'Only people whose key has Quantum Shield can be admitted, and each member gets the room key under it, so messages recorded today are much harder to open with a future quantum computer. Joining costs requesters about 13 extra message parts, and accepting costs you about 12. Covers text and reactions; not voice notes, member lists or moderation notices. Not independently reviewed.'
+            ? 'Only people whose key has Quantum Shield can be admitted, and each member gets the room key under it, so messages recorded today are much harder to open with a future quantum computer. Joining costs requesters about 13 extra message parts, and accepting costs you about 12. Covers text and reactions; not member lists or moderation notices. Not independently reviewed.'
             : 'Off: anyone can ask to join and messages use ordinary encryption only.'}{listed && initialQuantum && !quantum ? ' Turning this off stops the requirement for new members; the current room key keeps working.' : ''}{listed && !initialQuantum && quantum ? ' Existing members must each send you their shield key before they can read or send again.' : ''}</p>
           {needsUpgrade && <p className="flex flex-wrap items-center gap-2 text-[11px] text-destructive">Your own key needs the free Quantum Shield upgrade first.
             {onUpgradeQuantum && <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onUpgradeQuantum}>Upgrade key</Button>}</p>}

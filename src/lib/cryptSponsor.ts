@@ -77,7 +77,7 @@ type Act = { account?: string; name?: string; authorization?: unknown; data?: Re
 /**
  * Turns an exact routed message ([payment to crypt.cheese, sendmsg] and nothing else) into one
  * `sendfree` with identical copies, when the remaining budget covers its platform fee. Every other
- * shape (voice is excluded by the caller, tips, payfee, direct legs) is returned unchanged.
+ * shape (tips, payfee, direct legs) is returned unchanged.
  */
 export function sponsorCryptActions<T>(actions: T[], remainingUnits: number): T[] | Record<string, unknown>[] {
   if (actions.length !== 2) return actions;

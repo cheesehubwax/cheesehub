@@ -1,5 +1,5 @@
 import { cryptStorage } from '@/lib/cryptStorage';
-import { assembleMessages, bytesToText, decryptMemoBytesAny, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { assembleMessages, bytesToText, decryptMemoBytesAny, isRetiredAudio, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
 
 export const MAX_INBOX_KEY_LOOKUPS = 10;
 const ACCOUNT = /^[a-z1-5.]{1,12}$/;
@@ -35,15 +35,15 @@ export interface InboxRequest {
   time: number;
   messages: ReturnType<typeof assembleMessages>;
 }
-/** Separate decoding path: no group definitions, profile updates, voice assembly or contact writes. */
+/** Separate decoding path: no group definitions, profile updates or contact writes. */
 export function decodeInboxRequests(memos: ChainMemo[], key: MessagingKey, published: Record<string, string>, declines: Record<string, number>): InboxRequest[] {
   const decoded = [];
   for (const m of memos) {
     const pub = published[m.from];
     if (!pub || m.to !== key.account || m.from === key.account) continue;
     const bytes = decryptMemoBytesAny(m.memo, pub, key);
-    // Voice is byte-headed 0x03 and is never assembled or played in requests.
-    if (!bytes || bytes[0] === 3) continue;
+    // The retired voice-note format is never assembled, shown or played.
+    if (!bytes || isRetiredAudio(bytes)) continue;
     const text = bytesToText(bytes);
     if (text !== null) decoded.push({ ...m, text });
   }

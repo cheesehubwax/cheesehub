@@ -384,11 +384,11 @@ const dapps: DApp[] = [
     name: 'CHEESECrypt',
     contracts: ['crypt.cheese'],
     owner: 'CHEESE team',
-    description: 'End-to-end encrypted messaging on WAX. Direct chats, invite groups, public rooms, NFT shares, voice notes, reactions, tips and moderation controls are encrypted in the browser with keys locked to the user\'s WAX account through Anchor; the chain only carries ciphertext. crypt.cheese is a blind, zero-custody fee router: it registers no rooms, members or roles, and room authority, moderation and edits are enforced by the app, not the contract. Everyday messages are now free to the sender, paid for from a sponsor budget; voice, join requests, tips and the one-off fees stay user-paid.',
+    description: 'End-to-end encrypted messaging on WAX. Direct chats, invite groups, public rooms, NFT shares, reactions, tips and moderation controls are encrypted in the browser with keys locked to the user\'s WAX account through Anchor; the chain only carries ciphertext. crypt.cheese is a blind, zero-custody fee router: it registers no rooms, members or roles, and room authority, moderation and edits are enforced by the app, not the contract. Everyday messages are now free to the sender, paid for from a sponsor budget; join requests, tips, ephemeral chats and the one-off fees stay user-paid. There are no voice notes, audio recordings or file uploads: messages are text and reactions only.',
     details: [
       'Free messages (sendfree): text, NFT, link, reaction and control messages cost the sender no CHEESE. The contract pays the usual 0.0100 CHEESE per-part platform fee from its sponsor balance with the same 80/20 split, and skips the 0.0001 recipient transfer. The app uses this path only after reading an enabled, funded budget that covers the message.',
     ],
-    pricingNote: 'Text, NFTs, links, reactions and controls: free while the sponsor budget lasts, otherwise 0.0100 CHEESE per message part plus 0.0001 CHEESE per recipient per part. Voice: 0.0100 per part, up to 30 parts per batch. Join request: 0.0101 total. Key creation 500 CHEESE; public room listing 100 CHEESE, non-refundable. Group fees are shared, never multiplied per member. Max 49 recipients and 35 parts per send.',
+    pricingNote: 'Text, NFTs, links, reactions and controls: free while the sponsor budget lasts, otherwise 0.0100 CHEESE per message part plus 0.0001 CHEESE per recipient per part. Join request: 0.0101 total. Key creation 500 CHEESE; public room listing 100 CHEESE, non-refundable. Group fees are shared, never multiplied per member. Max 49 recipients and 35 parts per send.',
     flows: [
       { title: 'Free Message Flow (sponsored)', steps: cryptFreeFlow },
       { title: 'Paid Fee Flow', steps: cryptFlow },

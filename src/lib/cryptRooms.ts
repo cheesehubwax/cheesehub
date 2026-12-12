@@ -175,7 +175,7 @@ export function listedRoomIds(account: string, listings: RoomListing[], myRoomId
 /**
  * Separate decoding path for accounts that are not contacts: room creators I asked to join (their listing key)
  * and requesters to my listed rooms (their published key). Only complete CG2 envelopes come out; plain text,
- * voice, legacy groups and profile notes are never read here.
+ * legacy groups and profile notes are never read here.
  */
 export function decodeRoomEvents(memos: ChainMemo[], key: MessagingKey, peers: Record<string, string>): Cg2Event[] {
   const decoded = [];
