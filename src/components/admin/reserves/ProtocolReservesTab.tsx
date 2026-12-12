@@ -52,7 +52,7 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
 
   if (isLoading) {
     return (
-      <div className="space-y-4" aria-label="Loading reserves">
+      <div className="space-y-4" aria-label="Loading treasuries">
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -80,7 +80,7 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">🏛️ Protocol Reserves</h2>
+          <h2 className="text-lg font-semibold text-foreground">🏛️ Protocol Treasuries</h2>
           <p className="text-xs text-muted-foreground">
             {data.accounts.length} protocol accounts · read {new Date(data.at).toISOString().replace('T', ' ').slice(0, 16)} UTC
           </p>
@@ -206,7 +206,7 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
         {data.nulled.cheese == null
           ? 'could not be read'
           : `${fmtQty(data.nulled.cheese)} CHEESE, worth ${money.primary(data.nulled.wax)} (${money.secondary(data.nulled.wax)}) at today's price`}
-        . Permanently out of circulation and not part of the reserves above.
+        . Permanently out of circulation and not part of the treasuries above.
       </div>
 
       <ul className="text-[11px] text-muted-foreground space-y-1 list-disc pl-4">

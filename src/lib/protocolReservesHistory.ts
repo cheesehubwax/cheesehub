@@ -25,7 +25,7 @@ async function fetchJson<T>(path: string, bust: boolean): Promise<T | null> {
   const suffix = bust ? `?t=${Math.floor(Date.now() / 600_000)}` : '';
   const res = await fetch(`${dataUrl(path)}${suffix}`, bust ? { cache: 'no-store' } : undefined);
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Reserves history unavailable (${res.status})`);
+  if (!res.ok) throw new Error(`Treasuries history unavailable (${res.status})`);
   return (await res.json()) as T;
 }
 

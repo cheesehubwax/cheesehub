@@ -82,7 +82,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
             {money.primary(t.total)} <span className="font-normal text-muted-foreground">· {money.secondary(t.total)}</span>
           </p>
           <p className="text-[11px] text-muted-foreground">
-            {fmtPct(t.total, grandTotal)} of reserves{hasHistory ? ` · ${changeText(total.first, total.last)} over the range shown` : ''}
+            {fmtPct(t.total, grandTotal)} of treasuries{hasHistory ? ` · ${changeText(total.first, total.last)} over the range shown` : ''}
           </p>
         </div>
       </div>

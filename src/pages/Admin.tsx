@@ -124,7 +124,7 @@ export default function Admin() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground">CHEESE Contract Monitor</h1>
+            <h1 className="text-2xl font-bold text-foreground">CHEESE Protocol Monitor</h1>
             <p className="text-sm text-muted-foreground">Admin-only dashboard • Live on-chain data</p>
           </div>
           <div className="flex items-center gap-4">
@@ -152,7 +152,7 @@ export default function Admin() {
           <div className="flex justify-center">
             <TabsList className="bg-card/80 border border-border/50 h-10">
               <TabsTrigger value="monitor" className="gap-1.5 text-sm px-4">🩺 Contracts</TabsTrigger>
-              <TabsTrigger value="reserves" className="gap-1.5 text-sm px-4">🏛️ Reserves</TabsTrigger>
+              <TabsTrigger value="reserves" className="gap-1.5 text-sm px-4">🏛️ Treasuries</TabsTrigger>
             </TabsList>
           </div>
 

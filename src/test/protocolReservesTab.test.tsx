@@ -83,7 +83,7 @@ describe('admin Reserves tab', () => {
     history = async () => ({ points: [point('2026-12-12', 1000, 100), point('2026-12-13', 1100, 125)], missing: 0 });
     show();
     expect(await screen.findByText('2 days recorded · +10.0% over the range shown')).toBeInTheDocument();
-    const total = screen.getByRole('button', { name: /Total reserves/ });
+    const total = screen.getByRole('button', { name: /Total treasuries/ });
     const staked = screen.getByRole('button', { name: /Staked WAX/ });
     expect(total).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(staked);
@@ -178,7 +178,7 @@ describe('admin Reserves tab', () => {
     livePrice = async () => 50_000; // USD per BTC
     show();
     // alpha: 10 liquid WAX + 100 CHEESE-worth + 100 staked + 500 RAM = 710 WAX; WAX is $0.01, CHEESE is 2 WAX.
-    const totalCard = () => screen.getByRole('button', { name: /Total reserves/ });
+    const totalCard = () => screen.getByRole('button', { name: /Total treasuries/ });
     await screen.findByTestId('reserve-row-alpha');
     expect(totalCard()).toHaveTextContent('710 WAX');
     const pick = within(screen.getByRole('group', { name: 'Show values in' }));
@@ -206,7 +206,7 @@ describe('admin Reserves tab', () => {
     await screen.findByTestId('reserve-row-alpha');
     fireEvent.click(within(screen.getByRole('group', { name: 'Show values in' })).getByRole('button', { name: 'ETH' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("The ETH price couldn't be loaded right now, so figures are shown in WAX.");
-    expect(screen.getByRole('button', { name: /Total reserves/ })).toHaveTextContent('710 WAX');
+    expect(screen.getByRole('button', { name: /Total treasuries/ })).toHaveTextContent('710 WAX');
   });
 
   it('says so when nothing can be valued', async () => {

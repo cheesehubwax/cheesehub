@@ -11,7 +11,7 @@ export type RangeKey = (typeof RANGES)[number]['key'];
 export const DEFAULT_RANGE: RangeKey = '30d';
 
 export const METRICS = [
-  { key: 'total', label: 'Total reserves', color: '#FACC15' },
+  { key: 'total', label: 'Total treasuries', color: '#FACC15' },
   { key: 'exOwn', label: 'Without CHEESE and HOLE', color: '#3B82F6' },
   { key: 'pooled', label: 'Pooled liquidity', color: '#22C55E' },
   { key: 'staked', label: 'Staked WAX', color: '#EC4899' },
