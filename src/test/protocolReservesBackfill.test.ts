@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { historyPoint, valueStored } from '@/lib/protocolReserves';
 import {
-  GIFTED_RAM_BYTES, LP_UNRECORDED, OMITTED_ALCOR, OMITTED_ALL_LP, compareWithLive, coversAccount, dayPrices, derivedPrices, holdingsFromRows,
-  isWritableRebuild, mergeDeltas, parseDelta, pickLpSlot, positionsFromLp, ramPriceAt, rebuildDay, rebuildMoment, rowsAsOf,
+  GIFTED_RAM_BYTES, LP_UNRECORDED, OMITTED_ALCOR, OMITTED_ALL_LP, candlePricesByDay, candlesAgree, compareWithLive, coversAccount, dayPrices, derivedPrices, holdingsFromRows,
+  isWritableRebuild, mergeDeltas, parseDelta, pickLpSlot, positionsFromLp, ramPriceAt, rebuildDay, rebuildMoment, rowsAsOf, waxPoolFor,
   type Delta, type LpSnapDay,
 } from '@/lib/protocolReservesBackfill';
 
@@ -114,6 +114,59 @@ describe('rebuilding past reserves from chain history', () => {
     const trusted = new Set(['cheeseburger:CHEESE', 'hole.cheese:HOLE', 'eth.token:WAXUSDC', 'eosio.token:WAX']);
     expect(dayPrices(trusted, { 'cheeseburger:CHEESE': 2, 'scamtoken:SCAM': 5 }, derived)).toEqual({ 'cheeseburger:CHEESE': 2, 'hole.cheese:HOLE': 4 });
     expect(dayPrices(trusted, { 'cheeseburger:CHEESE': 2, 'hole.cheese:HOLE': 3 }, derived)['hole.cheese:HOLE']).toBe(3);
+  });
+
+  it('follows the token\'s largest WAX pool, whichever side WAX is on', () => {
+    const tok = (contract: string, symbol: string) => ({ contract, symbol });
+    const wax = tok('eosio.token', 'WAX'), usdc = tok('eth.token', 'WAXUSDC');
+    const pools = [
+      { id: 4579, tokenA: wax, tokenB: usdc, tvlUSD: 300 },
+      { id: 314, tokenA: wax, tokenB: usdc, tvlUSD: 2130 },
+      { id: 7, tokenA: usdc, tokenB: tok('cheeseburger', 'CHEESE'), tvlUSD: 9000 },
+      { id: 0, tokenA: tok('alien.worlds', 'TLM'), tokenB: wax, tvlUSD: 5395 },
+      { id: 8, tokenA: wax, tokenB: tok('fake.token', 'WAXUSDC'), tvlUSD: 99999 },
+    ];
+    expect(waxPoolFor(pools, 'eth.token:WAXUSDC')).toEqual({ id: 314, waxIsA: true });
+    expect(waxPoolFor(pools, 'alien.worlds:TLM')).toEqual({ id: 0, waxIsA: false });
+    expect(waxPoolFor(pools, 'token.fusion:LSWAX')).toBeNull();
+  });
+
+  it('prices a day at the previous day\'s close and nothing before the pool\'s first trade', () => {
+    const day = (d: number) => Date.UTC(2026, 5, d);
+    // WAX is tokenA: the close is token per WAX, so 0.005 means 200 WAX per token.
+    const candles = [
+      { time: day(3), close: '0.004', volume: 12 },
+      { time: day(1), close: '0.1', volume: 0 },
+      { time: day(2), close: '0.005', volume: 3 },
+      { time: day(4), close: '0.004', volume: 0 },
+      { time: day(5), close: '0', volume: 5 },
+    ];
+    expect(candlePricesByDay(candles, true)).toEqual({ '2026-06-03': 200, '2026-06-04': 250, '2026-06-05': 250 });
+    // WAX is tokenB: the close already is WAX per token.
+    expect(candlePricesByDay([{ time: day(2), close: '1.5', volume: 1 }], false)).toEqual({ '2026-06-03': 1.5 });
+    expect(candlePricesByDay([{ time: day(2), close: '1.5', volume: 0 }], false)).toEqual({});
+  });
+
+  it('uses a pool\'s closes only when they reproduce the prices that were saved', () => {
+    const days = Array.from({ length: 12 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+    const saved = Object.fromEntries(days.map((d) => [d, 200]));
+    const close = Object.fromEntries(days.map((d, i) => [d, i === 0 ? 260 : 201]));
+    // One wild day does not matter; the typical difference is half a percent.
+    expect(candlesAgree(close, saved)).toMatchObject({ ok: true, days: 12 });
+    expect(candlesAgree(close, saved).median).toBeCloseTo(0.005, 6);
+    // Typically 5% off: not the market the saved prices follow.
+    expect(candlesAgree(Object.fromEntries(days.map((d) => [d, 210])), saved).ok).toBe(false);
+    // Too few shared days to judge, and none at all.
+    expect(candlesAgree(close, Object.fromEntries(days.slice(0, 9).map((d) => [d, 200])))).toMatchObject({ ok: false, days: 9 });
+    expect(candlesAgree(close, {})).toEqual({ ok: false, days: 0, median: null });
+  });
+
+  it('falls back to the market close only where no price was saved or implied', () => {
+    const trusted = new Set(['cheeseburger:CHEESE', 'hole.cheese:HOLE', 'eth.token:WAXUSDC']);
+    const candle = { 'eth.token:WAXUSDC': 165, 'hole.cheese:HOLE': 9, 'scamtoken:SCAM': 1 };
+    const derived = { ...candle, ...derivedPrices(cheeseDay, 2) };
+    expect(dayPrices(trusted, { 'cheeseburger:CHEESE': 2 }, derived)).toEqual({ 'cheeseburger:CHEESE': 2, 'eth.token:WAXUSDC': 165, 'hole.cheese:HOLE': 4 });
+    expect(dayPrices(trusted, { 'cheeseburger:CHEESE': 2, 'eth.token:WAXUSDC': 170 }, derived)['eth.token:WAXUSDC']).toBe(170);
   });
 
   it('picks the midnight snapshot, then the first of the day, then noon', () => {

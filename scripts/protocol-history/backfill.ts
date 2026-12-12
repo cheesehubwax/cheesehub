@@ -10,7 +10,11 @@
  *   - balances, stake, unstaking WAX and RAM size from history-node table
  *     changes, merged across every node, trusted only when a node holding the
  *     account's whole history answered in full;
- *   - prices from the saved daily price files, for tokens Alcor vouches for.
+ *   - prices from the saved daily price files, for tokens Alcor vouches for;
+ *     where a day's file has no price for a held token (the files hold only
+ *     CHEESE before mid-October 2026), the previous day's close of that token's
+ *     main Alcor WAX pool, used only when those closes reproduce the prices
+ *     that were saved later.
  * Before writing anything it rebuilds "now" the same way and compares it with a
  * live chain reading; a part that does not match is flagged on every day.
  *
@@ -27,6 +31,8 @@
 
 import {
   CHEESE_KEY,
+  WAX_KEY,
+  tokenKey,
   NULL_ACCOUNT,
   PROTOCOL_ACCOUNTS,
   isCompleteSnapshot,
@@ -38,6 +44,8 @@ import {
 } from "../../src/lib/protocolReserves";
 import {
   LP_UNRECORDED,
+  candlePricesByDay,
+  candlesAgree,
   compareWithLive,
   coversAccount,
   dayPrices,
@@ -51,6 +59,9 @@ import {
   rebuildDay,
   rebuildMoment,
   rowsAsOf,
+  waxPoolFor,
+  type AlcorPool,
+  type DayCandle,
   type Delta,
   type LpSlot,
   type LpSnapDay,
@@ -68,6 +79,9 @@ const CHECK_OFFSETS_MS = [-180_000, -120_000, -60_000, -30_000, 0, 30_000];
 /** An account's first resource record is written when it is created; allow this much slack. */
 const START_SLACK_MS = 48 * 3_600_000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ALCOR_API = "https://wax.alcor.exchange/api/v2";
+/** Recent days whose saved prices a pool's daily closes must reproduce before they are used. */
+const PRICE_CHECK_DAYS = 45;
 
 const repo = process.env.GITHUB_REPOSITORY || "cheesehubwax/cheesehub";
 const DATA_BASE = (process.env.DATA_BASE || `https://raw.githubusercontent.com/${repo}`).replace(/\/$/, "");
@@ -99,6 +113,20 @@ async function dataFile<T>(path: string): Promise<T | null> {
     await sleep(2_000 * (i + 1));
   }
   throw new Error(`Could not read ${path} (${last})`);
+}
+
+/** An Alcor answer; throws when it cannot be read, so a run never writes days unpriced by accident. */
+async function alcorJson<T>(path: string): Promise<T> {
+  let last = "";
+  for (let i = 0; i < 4; i++) {
+    try {
+      const { status, body } = await fetchJson<T>(`${ALCOR_API}${path}`);
+      if (body != null) return body;
+      last = `HTTP ${status}`;
+    } catch (error) { last = (error as Error).message; }
+    await sleep(3_000 * (i + 1));
+  }
+  throw new Error(`Could not read Alcor ${path.split("?")[0]} (${last})`);
 }
 
 /** One request at a time per history node, spaced out: they rate-limit bursts. */
@@ -309,6 +337,54 @@ async function main() {
   const from = process.env.FROM && process.env.FROM > earliest ? process.env.FROM : earliest;
   if (from < firstDay) console.log(`Liquidity snapshots start on ${firstDay}; earlier days are rebuilt without liquidity positions and marked as such.`);
 
+  const priceDays = new Map<string, PriceDay | null>();
+  const priceDayOf = async (day: string): Promise<PriceDay | null> => {
+    if (!priceDays.has(day)) priceDays.set(day, await dataFile<PriceDay>(`token-price-data/data/days/${day}.json`));
+    return priceDays.get(day) ?? null;
+  };
+
+  // Market prices for days whose saved file has none for a token the accounts held:
+  // the daily closes of the token's main Alcor WAX pool, checked against recent saved prices.
+  const heldKeys = new Set<string>();
+  for (const s of series.values()) {
+    for (const d of s.deltas ?? []) {
+      if (d.table === "accounts" && typeof d.data.symbol === "string" && Number(d.data.amount) > 0) heldKeys.add(tokenKey(d.code, d.data.symbol));
+    }
+  }
+  const candidates = [...heldKeys].filter((k) => trusted.has(k) && k !== WAX_KEY && k !== CHEESE_KEY).sort();
+  const candlePrices = new Map<string, Record<string, number>>();
+  if (candidates.length) {
+    console.log(`Reading Alcor's daily market history for ${candidates.length} held token(s)…`);
+    const pools = await alcorJson<AlcorPool[]>("/swap/pools");
+    if (!Array.isArray(pools) || pools.length === 0) throw new Error("Alcor's pool list is unavailable");
+    const checkDays: string[] = [];
+    for (let i = 1; i <= PRICE_CHECK_DAYS; i++) checkDays.push(addDay(utcDay(Date.now()), -i));
+    for (const day of checkDays) await priceDayOf(day);
+    for (const key of candidates) {
+      const pool = waxPoolFor(pools, key);
+      if (!pool) { console.warn(`  ${key}: no WAX pool on Alcor — left unpriced where no price was saved.`); continue; }
+      const candles = await alcorJson<DayCandle[]>(`/swap/pools/${pool.id}/candles?resolution=1D&from=0&to=${Date.now()}`);
+      if (!Array.isArray(candles)) throw new Error(`Alcor pool ${pool.id}: unexpected candle answer`);
+      const byDay = candlePricesByDay(candles, pool.waxIsA);
+      const saved: Record<string, number> = {};
+      for (const day of checkDays) {
+        const price = Number(priceDays.get(day)?.prices?.[key]);
+        if (price > 0) saved[day] = price;
+      }
+      const check = candlesAgree(byDay, saved);
+      const detail = check.median == null ? "no saved price to compare with" : `median difference ${(check.median * 100).toFixed(2)}% over ${check.days} day(s)`;
+      if (!check.ok) { console.warn(`  ${key}: pool ${pool.id} does not reproduce the saved prices (${detail}) — left unpriced where no price was saved.`); continue; }
+      candlePrices.set(key, byDay);
+      console.log(`  ${key}: pool ${pool.id}, ${Object.keys(byDay).length} day(s) from ${Object.keys(byDay).sort()[0]}; ${detail}`);
+      await sleep(400);
+    }
+  }
+  const candleDay = (day: string): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const [key, byDay] of candlePrices) if (byDay[day] > 0) out[key] = byDay[day];
+    return out;
+  };
+
   let written = 0, kept = 0, skipped = 0, flagged = 0, withoutLp = 0, extraPrices = 0;
   for (let day = from; day <= to; day = addDay(day, 1)) {
     const dayFile = `${dir}/days/${day}.json`;
@@ -319,13 +395,14 @@ async function main() {
     const cheeseDay = slot ? await dataFile<LpSnapDay>(`lp-history-data/data/days/${slot.date}.json`) : null;
     if (slot && !cheeseDay) { skipped++; console.warn(`${day}: liquidity snapshot ${slot.date} is missing — skipped.`); continue; }
     const holeDay = slot && holeSlots.some((s) => s.date === slot.date) ? await dataFile<LpSnapDay>(`lp-history-data/data/hole/days/${slot.date}.json`) : null;
-    const priceDay = await dataFile<PriceDay>(`token-price-data/data/days/${day}.json`);
+    const priceDay = await priceDayOf(day);
 
     const saved = priceDay?.prices ?? null;
     const cheeseWax = Number(saved?.[CHEESE_KEY]) > 0 ? Number(saved![CHEESE_KEY]) : null;
     const fromCheese = derivedPrices(cheeseDay, cheeseWax);
     const holeWax = Number(saved?.["hole.cheese:HOLE"]) > 0 ? Number(saved!["hole.cheese:HOLE"]) : fromCheese["hole.cheese:HOLE"] ?? null;
-    const prices = dayPrices(trusted, saved, { ...derivedPrices(holeDay, holeWax), ...fromCheese });
+    // Saved price first, then the snapshot's own pools (the exact moment), then the Alcor daily close.
+    const prices = dayPrices(trusted, saved, { ...candleDay(day), ...derivedPrices(holeDay, holeWax), ...fromCheese });
 
     const snapshot = rebuildDay({
       at: moment.at,

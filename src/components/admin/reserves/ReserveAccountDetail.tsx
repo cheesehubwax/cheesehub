@@ -123,7 +123,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
       {noLpDays > 0 && (
         <p className="text-[11px] text-muted-foreground" data-testid="reserve-detail-no-liquidity-note">
           Liquidity positions were not recorded on the earliest {noLpDays} day{noLpDays === 1 ? '' : 's'} shown. Those days leave pooled
-          liquidity out of this account's value, and value only WAX and CHEESE among its tokens.
+          liquidity out of this account's value; its tokens are valued at Alcor's market price of each day.
         </p>
       )}
       {gapDays > 0 && (

@@ -9,7 +9,10 @@
 //    merged, and a series counts only when a node holding the account's whole
 //    history answered in full.
 //  - Prices: the saved daily price files, limited to tokens Alcor vouches for
-//    today; a missing price leaves the token unvalued, never zero or today's.
+//    today. Days from before those files held a token use the daily close of
+//    that token's main Alcor WAX pool (the market the saved prices follow),
+//    and only when that close reproduces the prices that were later saved.
+//    A token with neither stays unvalued, never zero or today's price.
 //  - A part that cannot be established is named in `failed`, so the tab drops
 //    that day from the combined line instead of drawing it low.
 //  - Days before the first liquidity snapshot are rebuilt without positions and
@@ -278,6 +281,77 @@ export function dayPrices(trusted: ReadonlySet<string>, saved: Record<string, nu
     if (price > 0 && Number.isFinite(price)) out[key] = price;
   }
   return out;
+}
+
+/* ------------------------------------------------ Alcor daily market prices */
+
+export interface AlcorPool {
+  id?: number;
+  tokenA?: { contract?: string; symbol?: string };
+  tokenB?: { contract?: string; symbol?: string };
+  tvlUSD?: number;
+}
+/** One daily candle of an Alcor pool: `close` is tokenB per tokenA at the end of the UTC day starting at `time`. */
+export interface DayCandle { time?: number; close?: string | number; volume?: number }
+
+const DAY_MS = 86_400_000;
+
+/** The WAX pool holding the most value for `key` today: the market Alcor's own price for it follows. */
+export function waxPoolFor(pools: AlcorPool[], key: string): { id: number; waxIsA: boolean } | null {
+  let best: { id: number; waxIsA: boolean } | null = null;
+  let bestTvl = 0;
+  for (const p of pools) {
+    const id = Number(p?.id), tvl = Number(p?.tvlUSD);
+    if (!Number.isInteger(id) || id < 0 || !(tvl > bestTvl) || !Number.isFinite(tvl)) continue;
+    const a = tokenKey(p.tokenA?.contract ?? '', p.tokenA?.symbol ?? '');
+    const b = tokenKey(p.tokenB?.contract ?? '', p.tokenB?.symbol ?? '');
+    const waxIsA = a === WAX_KEY && b === key;
+    if (!waxIsA && !(a === key && b === WAX_KEY)) continue;
+    best = { id, waxIsA };
+    bestTvl = tvl;
+  }
+  return best;
+}
+
+/**
+ * WAX per token at the start of each UTC day, keyed by that day: the close of
+ * the day before, which is the moment the saved daily price files record.
+ * Days before the pool's first trade are left out, because until then the
+ * "price" is only the number its creator typed in.
+ */
+export function candlePricesByDay(candles: DayCandle[], waxIsA: boolean): Record<string, number> {
+  const sorted = candles.filter((c) => Number.isFinite(Number(c?.time))).sort((x, y) => Number(x.time) - Number(y.time));
+  const first = sorted.findIndex((c) => Number(c.volume) > 0);
+  const out: Record<string, number> = {};
+  if (first < 0) return out;
+  for (const c of sorted.slice(first)) {
+    const time = Number(c.time), close = Number(c.close);
+    if (time % DAY_MS !== 0 || !(close > 0) || !Number.isFinite(close)) continue;
+    const wax = waxIsA ? 1 / close : close;
+    if (wax > 0 && Number.isFinite(wax)) out[new Date(time + DAY_MS).toISOString().slice(0, 10)] = Number(wax.toPrecision(8));
+  }
+  return out;
+}
+
+/**
+ * Whether a pool's daily closes reproduce the prices that were actually saved
+ * for the token on the days both exist. `ok` needs at least `minDays` shared
+ * days and a median difference within `maxMedian`; otherwise the closes are
+ * not used at all.
+ */
+export function candlesAgree(
+  byDay: Record<string, number>, saved: Record<string, number>, minDays = 10, maxMedian = 0.02,
+): { ok: boolean; days: number; median: number | null } {
+  const diffs: number[] = [];
+  for (const [day, price] of Object.entries(saved)) {
+    const candle = byDay[day];
+    if (price > 0 && Number.isFinite(price) && candle > 0) diffs.push(Math.abs(candle / price - 1));
+  }
+  if (diffs.length === 0) return { ok: false, days: 0, median: null };
+  diffs.sort((x, y) => x - y);
+  const mid = diffs.length >> 1;
+  const median = diffs.length % 2 ? diffs[mid] : (diffs[mid - 1] + diffs[mid]) / 2;
+  return { ok: diffs.length >= minDays && median <= maxMedian, days: diffs.length, median };
 }
 
 export interface RamSample { t: number; waxPerKb: number }

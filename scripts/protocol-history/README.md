@@ -37,8 +37,7 @@ created (late Dec 2024). Logic: `src/lib/protocolReservesBackfill.ts`.
   no positions can be rebuilt. Those days are taken as of 00:00 UTC, written
   with empty `positions`, `noLp: true` and `omitted: ["liquidity:not-recorded"]`.
   The admin tab draws them from liquid tokens, staked WAX and RAM, shows pooled
-  liquidity as unknown (never zero) and says so under the chart. The saved
-  price files hold only CHEESE that far back, so other tokens are not valued.
+  liquidity as unknown (never zero) and says so under the chart.
 - A day **after** the first snapshot that has no snapshot is still skipped: its
   positions existed and would be silently missing.
 - A day with no RAM price recorded within a day of it is skipped.
@@ -50,7 +49,16 @@ created (late Dec 2024). Logic: `src/lib/protocolReservesBackfill.ts`.
   used only when a node holding the account's whole history answered in full,
   otherwise the run stops without writing.
 - **Prices** come from the saved daily files (`token-price-data`,
-  `ram-price-data`), only for tokens Alcor vouches for today.
+  `ram-price-data`), only for tokens Alcor vouches for today. Those files hold
+  only CHEESE before mid-October 2026, so where a day's file has no price for a
+  held token (WAXUSDC, WAXWBTC, WAXWETH, LSWAX and the like) the previous day's
+  close of that token's largest Alcor WAX pool is used: the saved files record
+  the start of the UTC day, and Alcor's own price follows that pool. A pool's
+  closes are used only when they reproduce the prices saved over the last 45
+  days (median difference within 2%, at least 10 shared days) and only from the
+  pool's first trade; otherwise the token stays unvalued. An unreadable Alcor
+  answer stops the run before anything is written, because written days are
+  never repriced.
 - Before writing, it rebuilds "now" the same way and compares it with a live
   chain reading. A part that differs is flagged in `failed` on every rebuilt
   day, and the admin chart leaves such days off the combined line.

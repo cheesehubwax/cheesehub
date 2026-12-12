@@ -163,8 +163,8 @@ export function ReservesOverview(props: Props) {
             {noLpDays > 0 && (
               <span data-testid="reserves-no-liquidity-note">
                 Liquidity positions were not recorded {lpStart ? `before ${fullDate(lpStart)}` : 'on the days shown'}. Those days
-                count liquid tokens, staked WAX and RAM only{lpStart ? ', so the totals step up on that date' : ''}; tokens other than WAX and
-                CHEESE have no saved price that far back and are not valued.
+                count liquid tokens, staked WAX and RAM only{lpStart ? ', so the totals step up on that date' : ''}. Tokens
+                are valued at Alcor's market price of each day; a token with no trusted market then is not valued.
               </span>
             )}
             {gapDays > 0 && (
