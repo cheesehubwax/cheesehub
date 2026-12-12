@@ -1,10 +1,17 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CryptDontShowAgain } from '@/components/crypt/CryptDontShowAgain';
+import { CryptTrustBadge } from '@/components/crypt/CryptTrustBadge';
+import { PixelAvatar } from '@/components/crypt/PixelAvatar';
+import type { BurnerThread } from '@/hooks/useCryptBurner';
+import type { CryptAvatar } from '@/lib/cryptAvatar';
+import { cn } from '@/lib/utils';
 
-const bar = 'mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs';
 const cheeseButton = 'h-7 bg-cheese text-primary-foreground hover:bg-cheese/90';
+const ACCOUNT = /^[a-z1-5.]{1,12}$/;
 
 const minutesLeft = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 60_000));
 const timeLeft = (until: number, now: number) => {
@@ -12,70 +19,124 @@ const timeLeft = (until: number, now: number) => {
   return m >= 120 ? `${Math.floor(m / 60)} hours` : m >= 60 ? `1 hour ${m - 60} min` : `${m} min`;
 };
 
-export type BurnerBarState =
-  | { phase: 'none' }
-  | { phase: 'outgoing'; expiresAt: number }
-  | { phase: 'active'; expiresAt: number }
-  | { phase: 'lost' };
+/** Chat id of the temporary thread with `peer`; never a WAX account or a group id. */
+export const BURN_ID = 'burn:';
+export const burnId = (peer: string) => `${BURN_ID}${peer}`;
+export const burnPeerOf = (id: string | null | undefined): string | null => id?.startsWith(BURN_ID) ? id.slice(BURN_ID.length) : null;
 
 /**
- * Burner session status for the open private chat: an incoming request, my waiting request, the live
- * session, or a session history shows as open that this tab can no longer read. Presentational.
+ * Ephemeral chats in the chat list: proposals to answer, my waiting requests, open threads and threads the
+ * other side still holds that this tab can no longer read. Presentational; nothing here is stored.
  */
-export function BurnerBar({ name, state, incoming, now, busy, onAccept, onIgnore, onEnd, onCancel, onTellEnded }: {
-  name: string; state: BurnerBarState; incoming: boolean; now: number; busy: boolean;
-  onAccept: () => void; onIgnore: () => void; onEnd: () => void; onCancel: () => void; onTellEnded: () => void;
+export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, unread, onOpen, onNew, onAccept, onDecline, onBlock, onCancel, onTellEnded }: {
+  threads: readonly BurnerThread[]; active: string | null; now: number; busy: boolean; nameFor: (id: string) => string;
+  avatars: Record<string, CryptAvatar | undefined>; unread: Record<string, number>;
+  onOpen: (peer: string) => void; onNew: () => void; onAccept: (peer: string) => void; onDecline: (sid: string) => void;
+  onBlock: (peer: string) => void; onCancel: (peer: string, sid: string) => void; onTellEnded: (peer: string, sid: string) => void;
 }) {
-  return <>
-    {incoming && <div role="status" className={`${bar} border-cheese/40 bg-cheese/10`}>
-      <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 {name} wants a burner session.</span>{' '}
-        {state.phase === 'active' ? 'Their side of the current one is gone; accepting replaces it. ' : ''}
-        New text here would be locked with a one-time key kept only in memory on both sides and gone when either of you ends it, locks or closes the tab. The scrambled copies stay on chain; your account, the time and the size still show.</span>
-      <Button size="sm" disabled={busy} className={cheeseButton} onClick={onAccept}>Accept</Button>
-      <Button size="sm" variant="ghost" className="h-7" onClick={onIgnore}>Ignore</Button>
-    </div>}
-    {state.phase === 'active' && <div role="status" className={`${bar} border-cheese/60 bg-cheese/15`}>
-      <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 Burner session on.</span>{' '}
-        New text and reactions here can be read only until it ends. Voice notes are off. Ends by itself in {timeLeft(state.expiresAt, now)}.</span>
-      <Button size="sm" disabled={busy} variant="destructive" className="h-7" onClick={onEnd}>End &amp; shred keys</Button>
-    </div>}
-    {state.phase === 'outgoing' && <div role="status" className={`${bar} border-border bg-muted/40`}>
-      <span className="min-w-0 flex-1 text-muted-foreground">🔥 Burner session request sent. Waiting for {name} to accept (about {minutesLeft(state.expiresAt, now)} min left). Keep this tab open: a reload cancels it.</span>
-      <Button size="sm" variant="ghost" disabled={busy} className="h-7" onClick={onCancel}>Cancel</Button>
-    </div>}
-    {state.phase === 'lost' && !incoming && <div role="status" className={`${bar} border-border bg-muted/40`}>
-      <span className="min-w-0 flex-1 text-muted-foreground">🔥 A burner session with {name} is still open on their side, but its key is no longer in this tab (a lock, reload or closed tab erased it). Its messages can't be read here, and {name} may keep writing into it.</span>
-      <Button size="sm" disabled={busy} className={cheeseButton} onClick={onTellEnded}>Tell {name} it ended</Button>
-    </div>}
-  </>;
+  return <section aria-label="Ephemeral chats" className="space-y-2 rounded-md border border-cheese/30 bg-cheese/5 p-2">
+    <div className="flex items-center justify-between px-1">
+      <h2 className="text-[10px] font-bold uppercase tracking-wider text-cheese">🔥 Ephemeral chats</h2>
+      <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[11px] text-cheese hover:text-cheese" aria-label="New ephemeral chat" title="Propose a temporary chat to a friend or any account with a CHEESECrypt key" onClick={onNew}><Plus className="h-3 w-3" /> New</Button>
+    </div>
+    {!threads.length && <p className="px-1 text-[11px] text-muted-foreground">Temporary chats that vanish when they end. None open.</p>}
+    {threads.map(({ peer, friend, status }) => {
+      const st = status.state, name = nameFor(peer), u = unread[peer] ?? 0;
+      return <div key={peer} className="space-y-1.5 px-1">
+        {status.incoming && <div role="status" className="space-y-1.5">
+          <p className="flex flex-wrap items-center gap-1 break-words text-xs"><span className="font-semibold">{name}</span>
+            {!friend && <><CryptTrustBadge account={peer} variant="inline" /><span className="rounded border border-border px-1 text-[10px] text-muted-foreground">not a friend</span></>}
+            <span>proposes an ephemeral chat.</span></p>
+          {st.phase === 'active' && <p className="text-[11px] text-muted-foreground">Their side of the open one is gone; accepting replaces it.</p>}
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" disabled={busy} className={cheeseButton} aria-label={`Accept ephemeral chat with ${peer}`} onClick={() => onAccept(peer)}>Accept</Button>
+            <Button size="sm" variant="outline" className="h-7" aria-label={`Decline ephemeral chat with ${peer}`} onClick={() => onDecline(status.incoming!.sid)}>Decline</Button>
+            {!friend && <Button size="sm" variant="ghost" className="h-7 text-destructive" aria-label={`Block ${peer}`}
+              onClick={() => { if (window.confirm(`Block ${peer}? Their messages and proposals will be hidden on this device.`)) onBlock(peer); }}>Block</Button>}
+          </div>
+        </div>}
+        {st.phase === 'active' && <Button variant="ghost" onClick={() => onOpen(peer)} aria-label={`Open ephemeral chat with ${name}${u ? `, ${u} unread` : ''}`} aria-current={active === burnId(peer) ? 'true' : undefined}
+          className={cn('h-auto w-full justify-start gap-2 px-2 py-1.5 text-left', active === burnId(peer) && 'bg-cheese/15 text-cheese')}>
+          <PixelAvatar account={peer} avatar={avatars[peer]} />
+          <span className="min-w-0 flex-1"><span className="block break-words text-sm">🔥 {name}</span>
+            <span className="block text-[10px] font-normal text-muted-foreground">ends by itself in {timeLeft(st.expiresAt, now)}</span></span>
+          {u > 0 && <span aria-hidden className="min-w-5 h-5 shrink-0 rounded-full bg-cheese px-1.5 text-center text-[11px] font-bold leading-5 text-primary-foreground">{u > 99 ? '99+' : u}</span>}
+        </Button>}
+        {st.phase === 'outgoing' && <div role="status" className="flex flex-wrap items-center gap-1">
+          <p className="min-w-0 flex-1 break-words text-xs text-muted-foreground">Waiting for <span className="text-foreground">{name}</span> to accept (about {minutesLeft(st.expiresAt, now)} min left). Keep this tab open.</p>
+          <Button size="sm" variant="ghost" disabled={busy} className="h-7" aria-label={`Cancel proposal to ${peer}`} onClick={() => onCancel(peer, st.sid)}>Cancel</Button>
+        </div>}
+        {st.phase === 'lost' && !status.incoming && <div role="status" className="space-y-1.5">
+          <p className="break-words text-xs text-muted-foreground"><span className="text-foreground">{name}</span> still has an ephemeral chat open with you, but its key is no longer in this tab (a lock, reload or closed tab erased it). You can't read it here, and they may keep writing into it.</p>
+          <Button size="sm" disabled={busy} className={cheeseButton} onClick={() => onTellEnded(peer, st.sid)}>Tell {name} it ended</Button>
+        </div>}
+      </div>;
+    })}
+  </section>;
 }
 
-/** Explains a burner session before the request is sent. The box is saved only when the reader goes ahead. */
-export function BurnerStartDialog({ open, onOpenChange, name, cost, onStart }: {
-  open: boolean; onOpenChange: (v: boolean) => void; name: string; cost: string; onStart: (dontShowAgain: boolean) => void;
+/** Status line above an open ephemeral thread. */
+export function BurnerThreadBar({ name, expiresAt, now, busy, onEnd }: { name: string; expiresAt: number; now: number; busy: boolean; onEnd: () => void }) {
+  return <div role="status" className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cheese/60 bg-cheese/15 px-3 py-2 text-xs">
+    <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 Ephemeral chat with {name}.</span>{' '}
+      Text and reactions only, kept in memory on both sides and sent with stealth delivery. It vanishes when either of you ends it, locks, reloads or closes the tab, and by itself in {timeLeft(expiresAt, now)}.</span>
+    <Button size="sm" disabled={busy} variant="destructive" className="h-7" onClick={onEnd}>End &amp; shred keys</Button>
+  </div>;
+}
+
+/**
+ * Explains an ephemeral chat before the proposal is sent. With no `peer` it also asks which account to
+ * propose to. The "don't show again" box is offered only for a known friend and saved only on going ahead.
+ */
+export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, onStart }: {
+  open: boolean; onOpenChange: (v: boolean) => void; peer: string | null; name: string; cost: string; busy: boolean;
+  onStart: (account: string, dontShowAgain: boolean) => void;
 }) {
   const [never, setNever] = useState(false);
-  return <Dialog open={open} onOpenChange={v => { onOpenChange(v); if (!v) setNever(false); }}>
+  const [typed, setTyped] = useState('');
+  const account = peer ?? typed.trim().toLowerCase();
+  const who = peer ? name : 'They';
+  const close = (v: boolean) => { onOpenChange(v); if (!v) { setNever(false); setTyped(''); } };
+  return <Dialog open={open} onOpenChange={close}>
     <DialogContent className="max-w-md">
       <DialogHeader>
-        <DialogTitle>🔥 Start a burner session with {name}?</DialogTitle>
-        <DialogDescription>Text you both send while it is on can be read only until the session ends.</DialogDescription>
+        <DialogTitle>🔥 {peer ? `Propose an ephemeral chat to ${name}?` : 'New ephemeral chat'}</DialogTitle>
+        <DialogDescription>A temporary thread, apart from your ordinary chats, that vanishes for both of you when it ends.</DialogDescription>
       </DialogHeader>
+      {!peer && <div className="space-y-1">
+        <label htmlFor="crypt-burner-account" className="text-xs font-medium">WAX account</label>
+        <Input id="crypt-burner-account" value={typed} maxLength={12} autoComplete="off" spellCheck={false} placeholder="a friend or any account with a CHEESECrypt key"
+          onChange={e => setTyped(e.target.value)} />
+        <p className="text-[11px] text-muted-foreground">Someone who isn't your friend sees it only if they allow proposals from anyone. If their key isn't in your friends list, it is looked up from the chain.</p>
+      </div>}
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Both of you must be here: {name} has 15 minutes to accept, and you must keep this tab open until then.</li>
-        <li>The messages are locked with a one-time key that is kept only in memory, never saved. It is overwritten when either of you ends the session, locks CHEESECrypt, reloads or closes the tab, and after 24 hours at the latest.</li>
+        <li>{who} must accept within 15 minutes, and you must keep this tab open until then.</li>
+        <li>Its messages are locked with a one-time key that is kept only in memory, never saved, and are never shown in an ordinary chat. The key is overwritten when either of you ends the chat, locks CHEESECrypt, reloads or closes the tab, and after 24 hours at the latest.</li>
         <li>After that this app can no longer open them, even with your key backup. They are gone for both of you.</li>
-        <li>The scrambled copies stay on the WAX chain for good, and your account, the time and the size still show. With stealth delivery on, {name}'s account is not named.</li>
-        <li>{name} can still copy, photograph or screenshot what they read. Overwriting memory is best effort in a browser.</li>
-        <li>Text and reactions only: voice notes are off while it is on. Earlier and later messages stay ordinary.</li>
+        <li>Messages always use stealth delivery, so the chain does not name who you are writing to. Your own account, the time and the size still show, and the scrambled copies stay on chain for good.</li>
+        <li>A proposal to someone who isn't your friend is one ordinary message addressed to them, so that first step does show the two accounts.</li>
+        <li>The other person can still copy, photograph or screenshot what they read. Overwriting memory is best effort in a browser.</li>
+        <li>Text and reactions only. No voice notes or tips.</li>
         <li>Experimental and not independently reviewed. Don't use it for anything you are required to keep a record of.</li>
-        <li>The request is one ordinary message ({cost}, or free while the daily free budget lasts).</li>
+        <li>The proposal costs the same as one ordinary message ({cost}, or free while the daily free budget lasts).</li>
       </ul>
-      <CryptDontShowAgain checked={never} onChange={setNever} />
+      {peer && <CryptDontShowAgain checked={never} onChange={setNever} />}
       <DialogFooter>
-        <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => { onStart(never); setNever(false); }}>Send request</Button>
+        <Button variant="outline" onClick={() => close(false)}>Cancel</Button>
+        <Button disabled={busy || !ACCOUNT.test(account)} className="bg-cheese text-primary-foreground hover:bg-cheese/90" onClick={() => { onStart(account, !!peer && never); setNever(false); setTyped(''); }}>Send proposal</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;
+}
+
+/** Privacy setting: who may propose an ephemeral chat. Friends only unless this box is ticked. */
+export function BurnerStrangersSetting({ enabled, onChange }: { enabled: boolean; onChange: (v: boolean) => void }) {
+  return <div className="space-y-2 text-sm">
+    <p>Friends can always propose an ephemeral chat to you. Nothing opens until you accept.</p>
+    <label className="flex items-start gap-2">
+      <input type="checkbox" className="mt-1" checked={enabled} onChange={e => onChange(e.target.checked)} />
+      <span><span className="text-foreground">Also allow proposals from people who aren't my friends</span>
+        <span className="block text-xs">Off by default. When on, a proposal from any account with a published key shows in your chat list with Accept, Decline and Block. To read them, CHEESECrypt looks up the published key of accounts that wrote to you in the last 15 minutes (up to 10), which names those accounts to the history server. This setting stays on this device.</span></span>
+    </label>
+  </div>;
 }

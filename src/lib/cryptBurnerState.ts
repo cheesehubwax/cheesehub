@@ -5,11 +5,12 @@
  * (wipeAllMaskedKeys) overwrites them all at once; entries whose key was overwritten are treated as gone.
  * A reload or a closed tab loses them, which is the point: the recorded ciphertext then stays closed.
  */
-import { chainBefore, openBurnerMemo, newBurnerId, newBurnerKeyPair, BURNER_KEY_BYTES, type ChainPoint } from '@/lib/cryptBurner';
+import { chainBefore, newBurnerId, newBurnerKeyPair, BURNER_KEY_BYTES, type ChainPoint } from '@/lib/cryptBurner';
 import { wipeKey, type MaskedKey } from '@/lib/cryptMaskedKey';
 
-export interface BurnerPending { sid: string; ephPub: string; secret: MaskedKey; createdAt: number }
-export interface BurnerSession { sid: string; key: MaskedKey; /** Chain position of the request it grew from; the later request wins. */ request: ChainPoint; startedAt: number }
+/** `peerPub`: the other account's long-term public key the handshake is bound to (a friend's key or a published one). */
+export interface BurnerPending { sid: string; ephPub: string; secret: MaskedKey; createdAt: number; peerPub: string }
+export interface BurnerSession { sid: string; key: MaskedKey; /** Chain position of the request it grew from; the later request wins. */ request: ChainPoint; startedAt: number; peerPub: string }
 
 const pending = new Map<string, BurnerPending>();
 const sessions = new Map<string, BurnerSession>();
@@ -36,11 +37,11 @@ export function burnerSession(account: string, peer: string): BurnerSession | nu
 }
 
 /** Starts a request: a fresh one-time key pair, replacing (and overwriting) any earlier waiting request. */
-export function beginBurnerRequest(account: string, peer: string, now = Date.now()): BurnerPending {
+export function beginBurnerRequest(account: string, peer: string, peerPub: string, now = Date.now()): BurnerPending {
   const k = id(account, peer);
   wipeKey(pending.get(k)?.secret);
   const kp = newBurnerKeyPair();
-  const p: BurnerPending = { sid: newBurnerId(), ephPub: kp.publicKey, secret: kp.secret, createdAt: now };
+  const p: BurnerPending = { sid: newBurnerId(), ephPub: kp.publicKey, secret: kp.secret, createdAt: now, peerPub };
   pending.set(k, p);
   changed();
   return p;
@@ -91,8 +92,14 @@ export function clearBurner(account?: string): void {
   if (any) changed();
 }
 
-/** Plain bytes of a memo sealed under the session this tab holds with `peer`; null otherwise. */
-export function openBurner(account: string, peer: string, memo: string): Uint8Array | null {
-  const s = sessions.get(id(account, peer));
-  return s ? openBurnerMemo(memo, s.key) : null;
+/** Accounts `account` holds a waiting request or a session with in this tab. */
+export function burnerPeers(account: string): string[] {
+  const out = new Set<string>();
+  for (const m of [pending, sessions] as Map<string, BurnerPending | BurnerSession>[]) {
+    for (const [k, v] of m) {
+      if (!k.startsWith(`${account}|`) || ('key' in v ? v.key : v.secret).wiped) continue;
+      out.add(k.slice(account.length + 1));
+    }
+  }
+  return [...out].sort();
 }

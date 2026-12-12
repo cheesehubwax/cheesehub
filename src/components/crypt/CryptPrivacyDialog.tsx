@@ -31,11 +31,11 @@ function PrivacySection({ value, title, description, children }: { value: string
 }
 
 /** Network privacy settings. Presentational: the mode lives in the Messenger, the server setting on this device. */
-export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFullHistory, idleMinutes, setIdleMinutes, shieldOn, setShieldOn, hardening, setHardening, rotationSlot, nightcrawlerSlot, quantumSlot }: {
+export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFullHistory, idleMinutes, setIdleMinutes, shieldOn, setShieldOn, hardening, setHardening, rotationSlot, nightcrawlerSlot, quantumSlot, burnerSlot }: {
   open: boolean; onOpenChange: (v: boolean) => void; mode: PrivacyMode; setMode: (m: PrivacyMode) => void;
   loadFullHistory: () => Promise<void>;
   idleMinutes: IdleMinutes; setIdleMinutes: (m: IdleMinutes) => void; shieldOn: boolean; setShieldOn: (on: boolean) => void;
-  hardening: LockHardening; setHardening: (h: LockHardening) => void; rotationSlot?: ReactNode; nightcrawlerSlot?: ReactNode; quantumSlot?: ReactNode;
+  hardening: LockHardening; setHardening: (h: LockHardening) => void; rotationSlot?: ReactNode; nightcrawlerSlot?: ReactNode; quantumSlot?: ReactNode; burnerSlot?: ReactNode;
 }) {
   const [url, setUrl] = useState('');
   const [only, setOnly] = useState(false);
@@ -158,6 +158,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
                 <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts and a voice note always fills its last transaction, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged. Voice notes can still be told apart from text, because voice is always paid and spans full transactions.</span></span>
             </label>
           </PrivacySection>
+          {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}
           {quantumSlot && <PrivacySection value="quantum" title="⚛️ Quantum Shield" description="Post-quantum hybrid encryption for private chats.">{quantumSlot}</PrivacySection>}
           {rotationSlot && <PrivacySection value="rotation" title="🔄 Key rotation" description="Privately refresh your key and manage retained old keys.">{rotationSlot}</PrivacySection>}
           {nightcrawlerSlot && <PrivacySection value="nightcrawler" title="🌙 Nightcrawler Companion" description="Set up a local off-hours schedule with an isolated signing key.">{nightcrawlerSlot}</PrivacySection>}

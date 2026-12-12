@@ -1,12 +1,17 @@
 /**
- * Burner sessions for private chats: a one-time message key agreed by two friends and held only in memory.
+ * Ephemeral chats ("burner sessions" in code): a one-time message key agreed by two accounts and held only
+ * in memory. Each one is its own temporary thread, apart from any ordinary chat between the two.
  *
- * Three hidden notices ride in ordinary padded CRYPT2 direct memos, sealed with the friends' long-term keys
- * (so a notice is known to come from that friend's account and key):
+ * Three hidden notices ride in ordinary padded CRYPT2 memos, sealed with the two accounts' long-term keys
+ * (so a notice is known to come from that account and key):
  *
  *   request A→B: r:<sid>:<A one-time public key>
  *   accept  B→A: a:<sid>:<B one-time public key>:<16-byte confirmation tag>
  *   end     any: e:<sid>
+ *
+ * Addressing: session text always goes to eosio.null (stealth), and so do notices between friends. A notice
+ * to an account that is not a friend is addressed to that account until the session exists (nobody can try
+ * every stranger's key against the shared stream), and to eosio.null from then on.
  *
  * Session key = HKDF-SHA256 over (X25519 of the two one-time keys ‖ the long-term pair key), bound to the
  * session id, both accounts, both long-term public keys and both one-time public keys. The one-time secrets
@@ -21,7 +26,8 @@ import { decodeBase64, decodeUTF8, encodeBase64 } from 'tweetnacl-util';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { MAX_PLAINTEXT_BYTES, MSG_PREFIX_V2, padPlaintext, unpadPlaintext } from '@/lib/cheeseCrypt';
+import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PLAINTEXT_BYTES, MSG_PREFIX_V2, padPlaintext, unpadPlaintext, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { isChainMemo } from '@/lib/cryptHistoryValidation';
 import { maskAndWipe, withUnmaskedKey, wipeBytes, type MaskedKey } from '@/lib/cryptMaskedKey';
 
 export const BURNER_PREFIX = '\u0002EPH1:';
@@ -134,7 +140,7 @@ export function sameTag(a: Uint8Array, b: Uint8Array): boolean {
 /** Seals text under a session key in the same padded CRYPT2 shape and length as every other memo. */
 export function sealBurnerMemo(text: string, key: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
   if (!text) throw new Error('Message is empty');
-  if (!key || key.wiped || key.length !== BURNER_KEY_BYTES) throw new Error('This burner session has ended.');
+  if (!key || key.wiped || key.length !== BURNER_KEY_BYTES) throw new Error('This ephemeral chat has ended.');
   const bytes = decodeUTF8(text);
   if (bytes.length > size) throw new Error(`Message is longer than ${size} bytes`);
   const nonce = nacl.randomBytes(24);
@@ -154,7 +160,95 @@ export function openBurnerMemo(memo: string, key: MaskedKey | null | undefined):
   } catch { return null; }
 }
 
-// ---- What the chat history says about sessions between two friends ----
+// ---- Finding ephemeral-chat traffic among chain rows ----
+
+/** An account this tab holds a waiting request or a session with. */
+export interface BurnerPeer {
+  account: string;
+  /** The long-term public key the handshake with them is bound to. */
+  publicKey: string;
+  /** The session key, once there is one. */
+  session: MaskedKey | null;
+  /** Read their handshake notices here (accounts that are not friends; a friend's are read with their chat). */
+  notices: boolean;
+}
+/** A handshake notice as the direct row it stands for, with the long-term public key that opened it. */
+export interface BurnerNoticeRow extends BurnerEntry { usedKey: string }
+/** One part of session text, as the direct row it stands for (me ↔ peer), with its opened bytes. */
+export type BurnerPart = ChainMemo & { bytes: Uint8Array };
+export interface BurnerTraffic { notices: BurnerNoticeRow[]; parts: BurnerPart[] }
+type BurnerHit = null | { peer: string; text: string; usedKey: string } | { peer: string; bytes: Uint8Array };
+export type BurnerCache = Map<string, BurnerHit>;
+
+/**
+ * Reads ephemeral-chat traffic from my history rows and the shared eosio.null copies.
+ * - Session text counts only from eosio.null copies (it is never sent any other way): a peer's copy with
+ *   that peer's session key, my own copy with whichever held session key opens it.
+ * - Notices of peers that are not friends: from eosio.null copies and from rows between the two accounts.
+ * - `strangers` (published keys, passed only when proposals from anyone are allowed): a notice addressed to me.
+ * `cache` remembers the outcome per row and must be replaced whenever the key ring, `peers` or `strangers` change.
+ */
+export function readBurnerTraffic(rows: readonly ChainMemo[], key: MessagingKey, peers: readonly BurnerPeer[],
+  strangers: Record<string, string> = {}, cache: BurnerCache = new Map()): BurnerTraffic {
+  const me = key.account;
+  const list = peers.filter(p => p.account !== me);
+  const byAccount = new Map(list.map(p => [p.account, p]));
+  const notice = (memo: string, pub: string, peer: string): BurnerHit => {
+    const bytes = decryptMemoBytesAny(memo, pub, key);
+    const text = bytes && bytes[0] === 2 ? bytesToText(bytes) : null;
+    return text !== null && isBurnerNotice(text) ? { peer, text, usedKey: pub } : null;
+  };
+  const read = (memo: string, p: BurnerPeer, session: boolean): BurnerHit => {
+    const bytes = session ? openBurnerMemo(memo, p.session) : null;
+    return bytes ? { peer: p.account, bytes } : p.notices ? notice(memo, p.publicKey, p.account) : null;
+  };
+  const find = (r: ChainMemo): BurnerHit => {
+    if (r.to === KEY_PUBLISH_TO) {
+      if (r.from !== me) return read(r.memo, byAccount.get(r.from)!, true);
+      for (const p of list) { const hit = read(r.memo, p, true); if (hit) return hit; }
+      return null;
+    }
+    const p = byAccount.get(r.from === me ? r.to : r.from);
+    return p ? read(r.memo, p, false) : notice(r.memo, strangers[r.from], r.from);
+  };
+  const out: BurnerTraffic = { notices: [], parts: [] };
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (!isChainMemo(r) || !r.memo.startsWith(MSG_PREFIX_V2)) continue;
+    const mine = r.from === me;
+    // Only rows that could belong to a peer or carry a stranger's notice to me are tried at all.
+    const relevant = r.to === KEY_PUBLISH_TO ? (mine ? list.length > 0 : byAccount.has(r.from))
+      : mine ? byAccount.has(r.to) : r.to === me && (byAccount.has(r.from) || !!strangers[r.from]);
+    if (!relevant) continue;
+    const id = `${r.txId}:${r.from}:${r.to}:${r.memo}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    let hit = cache.get(id);
+    if (hit === undefined) { hit = find(r); cache.set(id, hit); }
+    if (!hit) continue;
+    const to = mine ? hit.peer : me;
+    if ('bytes' in hit) out.parts.push({ ...r, to, bytes: hit.bytes });
+    else out.notices.push({ from: r.from, to, time: r.time, txId: r.txId, text: hit.text, missing: 0, usedKey: hit.usedKey });
+  }
+  return out;
+}
+
+export const MAX_BURNER_KEY_LOOKUPS = 10;
+/**
+ * Accounts whose published key is worth looking up to read a proposal: senders of a row addressed to me
+ * within a request's lifetime, newest first, bounded. `excluded` holds friends and blocked accounts.
+ */
+export function burnerCandidates(rows: readonly ChainMemo[], account: string, excluded: ReadonlySet<string>, now: number): string[] {
+  const newest = new Map<string, number>();
+  for (const m of rows) {
+    if (!isChainMemo(m) || m.to !== account || m.from === account || !ACCOUNT_RE.test(m.from) || excluded.has(m.from)) continue;
+    if (now - m.time >= BURNER_REQUEST_TTL_MS || m.time - now > BURNER_ACCEPT_MARGIN_MS || !m.memo.startsWith(MSG_PREFIX_V2)) continue;
+    newest.set(m.from, Math.max(newest.get(m.from) ?? 0, m.time));
+  }
+  return [...newest].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MAX_BURNER_KEY_LOOKUPS).map(([a]) => a);
+}
+
+// ---- What the notices say about sessions between two accounts ----
 
 export interface BurnerEntry { from: string; to: string; time: number; txId: string; text: string | null; missing: number }
 export interface ChainPoint { time: number; txId: string }
@@ -169,10 +263,8 @@ export interface BurnerHandshake {
 export interface BurnerView {
   /** Oldest request first. */
   handshakes: BurnerHandshake[];
-  /** Chain-time spans in which an accepted session was open. */
-  windows: { from: number; to: number }[];
 }
-export const EMPTY_BURNER_VIEW: BurnerView = { handshakes: [], windows: [] };
+export const EMPTY_BURNER_VIEW: BurnerView = { handshakes: [] };
 
 export const chainBefore = (a: ChainPoint, b: ChainPoint) => a.time < b.time || (a.time === b.time && a.txId < b.txId);
 
@@ -202,14 +294,8 @@ export function deriveBurnerView(entries: readonly BurnerEntry[], account: strin
       h.end = { ...at, from: e.from };
     }
   }
-  const handshakes = [...byId.values()];
-  const windows = handshakes.flatMap(h => h.accept
-    ? [{ from: h.accept.time, to: Math.min(h.end?.time ?? Infinity, h.accept.time + BURNER_MAX_SESSION_MS) }] : []);
-  return { handshakes, windows };
+  return { handshakes: [...byId.values()] };
 }
-
-/** True when `time` falls inside a span in which a burner session between the two was open. */
-export const inBurnerWindow = (view: BurnerView, time: number) => view.windows.some(w => time >= w.from && time <= w.to);
 
 export interface BurnerHeld { sid: string; request: ChainPoint }
 export interface BurnerPendingInfo { sid: string; createdAt: number }
@@ -219,10 +305,10 @@ export type BurnerPhase =
   | { phase: 'active'; sid: string; expiresAt: number }
   /** History shows an open session whose key this tab does not hold. */
   | { phase: 'lost'; sid: string };
-export interface BurnerStatus { state: BurnerPhase; /** A fresh request from the friend that I can accept. */ incoming: BurnerHandshake | null }
+export interface BurnerStatus { state: BurnerPhase; /** A fresh request from the other account that I can accept. */ incoming: BurnerHandshake | null }
 
 /**
- * What to show for one friend. `held` is the session key this tab holds (if any), `pending` my request
+ * What to show for one peer. `held` is the session key this tab holds (if any), `pending` my request
  * still waiting, `startedAt` when the held session began when history does not show its accept yet.
  */
 export function burnerStatus(view: BurnerView, o: { account: string; peer: string; now: number; held: (BurnerHeld & { startedAt: number }) | null; pending: BurnerPendingInfo | null; ignored?: ReadonlySet<string> }): BurnerStatus {

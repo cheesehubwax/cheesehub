@@ -25,7 +25,8 @@ export function parseEdit(text: string | null): { target: string; text: string }
   const body = text.slice(EDIT_PREFIX.length + 65);
   return TARGET.test(target) && text[EDIT_PREFIX.length + 64] === '\n' && body.trim() && !isProfileNote(body) && !body.startsWith(EDIT_PREFIX) ? { target, text: body } : null;
 }
-const scope = (m: ConversationEntry) => m.igroup ? `i:${m.igroup}` : m.group ? `g:${m.group.id}:${m.group.members.join(',')}` : `d:${[m.from, m.to].sort().join(',')}`;
+// An ephemeral chat is its own conversation: its edits never reach the ordinary chat with the same person.
+const scope = (m: ConversationEntry) => m.burner ? `b:${[m.from, m.to].sort().join(',')}` : m.igroup ? `i:${m.igroup}` : m.group ? `g:${m.group.id}:${m.group.members.join(',')}` : `d:${[m.from, m.to].sort().join(',')}`;
 
 /** Invalid, partial, late and forged edits never become chat rows or overwrite originals. */
 export function applyEdits(entries: ConversationEntry[]): { messages: EditedMessage[]; log: EditLogEntry[] } {

@@ -69,7 +69,7 @@ import { buildVoiceBatches, VOICE_PARTS_PER_TX, voiceNoteCost, voicePartCount, v
 import { baselineMarks, defaultMark, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
 import { readKeyFileJson } from '@/lib/cryptKeyFileText';
 import { wipeUnlockedSecrets, isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
-import { buildGroupMessageActions, decodeConversations, groupMessageCost, groupMessageSize, isDirectMessage, loadGroups, loadHiddenGroups, mergeGroups, saveGroups, setGroupHidden, type CryptGroup } from '@/lib/cryptGroups';
+import { buildGroupMessageActions, burnerThreadEntries, decodeConversations, groupMessageCost, groupMessageSize, isDirectMessage, loadGroups, loadHiddenGroups, mergeGroups, saveGroups, setGroupHidden, type CryptGroup } from '@/lib/cryptGroups';
 import {
   DirHandle, FRIENDS_DIR, PRIVATE_DIR, VAULT_DIR, VaultFileExistsError, forgetVault, friendKeyName, isMissingFolderError, listPrivateKeyAccounts, pickVault, privateKeyName,
   findPrivateKey, readFriendKeys, readVaultMarks, recallVault, vaultStatus, writeVaultMarks, rememberVault, replaceWithLocked, vaultSupported, vaultWritable, writeFriendKey, writeOwnPublicKey,
@@ -96,7 +96,7 @@ import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collec
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
 import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
-import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, voicePadCount, type StealthResolved } from '@/lib/cryptStealth';
+import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, voicePadCount, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
 import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
 import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
 import { CryptRoomShieldBar, QuantumVoiceNotice, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
@@ -120,8 +120,10 @@ import { newPqcMaterial } from '@/lib/cryptPqcState';
 import { useCryptQuantum } from '@/hooks/useCryptQuantum';
 import { isPqcNotice } from '@/lib/cryptPqcHandshake';
 import { useBurnerVersion, useCryptBurner } from '@/hooks/useCryptBurner';
-import { sealBurnerMemo } from '@/lib/cryptBurner';
-import { BurnerBar, BurnerStartDialog } from '@/components/crypt/CryptBurner';
+import { burnerCandidates, isBurnerNotice, sealBurnerMemo } from '@/lib/cryptBurner';
+import { burnerPeers } from '@/lib/cryptBurnerState';
+import { loadBurnerStrangers, saveBurnerStrangers } from '@/lib/cryptBurnerSettings';
+import { burnId, burnPeerOf, BurnerStartDialog, BurnerStrangersSetting, BurnerThreadBar, BurnerThreads } from '@/components/crypt/CryptBurner';
 import { QuantumOfferNotice, QuantumUpgradeBanner, QuantumUpgradeDialog } from '@/components/crypt/CryptQuantumUpgrade';
 import { isRotateNotice, loadRotation, markAnnounced, noticeMemos, pendingContactRotations, unannouncedFriends } from '@/lib/cryptKeyRing';
 import { PROFILE_RECIPIENTS_PER_TX } from '@/lib/cryptProfileNotes';
@@ -146,7 +148,8 @@ const ACCOUNT_RE = /^[a-z1-5.]{1,12}$/;
 const LIVE_POLL_MS = 6000;
 /** Full shared-stream read for accounts holding no room key; live checks cover the time in between. */
 const NULL_STREAM_SWEEP_MS = 60_000;
-const NO_STEALTH: StealthResolved = { rows: [], incoming: [] };
+const NO_STEALTH: StealthResolved = { rows: [], incoming: [], notices: [] };
+const NO_KEYS: Record<string, string> = {};
 
 const CheeseCrypt = () => {
   const { accountName, isConnected, login, logout, session } = useWax();
@@ -350,6 +353,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const [blocked, setBlockedState] = useState(() => loadBlocked(account));
   const [showBlocked, setShowBlocked] = useState(false);
   const [publicInbox, setPublicInbox] = useState(() => loadPublicInbox(account));
+  // Ephemeral chat proposals come from friends only unless this device also allows other accounts.
+  const [burnerStrangers, setBurnerStrangers] = useState(() => loadBurnerStrangers(account));
   const [requestDeclines, setRequestDeclines] = useState(() => loadRequestDeclines(account));
   const acceptedRequestMessages = useRef(new Set<string>());
   const [sharingProfile, setSharingProfile] = useState(false);
@@ -455,7 +460,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       update(setInviteStore, loadInvites(account)); update(setDecisions, loadDecisions(account));
       update(setFriendDeclines, loadFriendDecisions(account)); update(setBlockedState, loadBlocked(account));
       update(setRoomRequests, loadRoomRequests(account)); update(setLocalListings, loadLocalListings(account));
-      update(setJoinDeclines, loadJoinDeclines(account)); update(setPublicInbox, loadPublicInbox(account));
+      update(setJoinDeclines, loadJoinDeclines(account)); update(setPublicInbox, loadPublicInbox(account)); update(setBurnerStrangers, loadBurnerStrangers(account));
       update(setRequestDeclines, loadRequestDeclines(account)); update(setSeenReports, loadSeenReports(account));
       update(setSavedControls, loadModerationMemos(account)); update(setReadMarks, loadReadMarks(account));
     };
@@ -742,12 +747,16 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const persistRoomStream = privacyMode !== 'maximum';
   const [holdsRoomKey, setHoldsRoomKey] = useState(false);
   const hasFriends = useMemo(() => Object.keys(contacts).some(c => c !== account), [contacts, account]);
+  // Ephemeral chats (cryptBurner.ts) always travel as eosio.null copies, also with accounts that are not friends.
+  const burnerVersion = useBurnerVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const holdsBurner = useMemo(() => burnerPeers(account).length > 0, [account, burnerVersion]);
   const { data: roomStreamCache } = useQuery({
     queryKey: ['crypt-room-stream-cache', privacyMode], enabled: !!key && persistRoomStream,
     queryFn: () => loadRoomStream(privacyMode), staleTime: Infinity,
   });
   const { data: roomStream } = useQuery({
-    queryKey: ['crypt-room-stream', account], enabled: !!key && (holdsRoomKey || hasFriends), queryFn: () => fetchRoomStream(),
+    queryKey: ['crypt-room-stream', account], enabled: !!key && (holdsRoomKey || hasFriends || holdsBurner), queryFn: () => fetchRoomStream(),
     staleTime: 10_000, refetchInterval: () => (document.visibilityState === 'visible' ? (holdsRoomKey ? LIVE_POLL_MS : NULL_STREAM_SWEEP_MS) : false),
     // Reads are idempotent; back off across slow history nodes instead of waiting for the next poll.
     retry: 4, retryDelay: attempt => Math.min(1500 * 2 ** attempt, 15_000),
@@ -760,22 +769,20 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [persistRoomStream, privacyMode, roomStream, liveNulls, nullStream]);
   // Stealth private chats (cryptStealth.ts): my own eosio.null copies and friends' copies that open with a
   // friend's key become ordinary direct rows here, so every later step treats them like any private message.
-  // Burner sessions (cryptBurner.ts): what this tab holds changes which copies open, so decoding follows it.
-  const burnerVersion = useBurnerVersion();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const stealthCache = useMemo(() => new Map<string, string>(), [key, contacts, previousKeys, burnerVersion]);
+  // Handshake notices of ephemeral chats with friends are picked out here too: they never become chat rows.
+  const stealthCache = useMemo<StealthCache>(() => new Map(), [key, contacts, previousKeys]);
   const stealthSeen = useRef<StealthResolved>(NO_STEALTH);
+  const nullRows = useMemo(() => mergeMemos(visibleAll.filter(m => m.to === ROOM_STREAM_TO), nullStream.filter(m => !blocked.includes(m.from))), [visibleAll, nullStream, blocked]);
   const stealth = useMemo(() => {
     if (!key || !hasFriends) return NO_STEALTH;
-    const own = visibleAll.filter(m => m.to === ROOM_STREAM_TO);
-    const found = resolveStealthRows(mergeMemos(own, nullStream.filter(m => !blocked.includes(m.from))), key, contacts, previousKeys, stealthCache);
-    const next: StealthResolved = { rows: withoutBlocked(found.rows, account, blocked), incoming: found.incoming.filter(f => !blocked.includes(f)) };
+    const found = resolveStealthRows(nullRows, key, contacts, previousKeys, stealthCache);
+    const next: StealthResolved = { rows: withoutBlocked(found.rows, account, blocked), incoming: found.incoming.filter(f => !blocked.includes(f)), notices: withoutBlocked(found.notices, account, blocked) };
     // Keep the previous object while nothing changed, so a quiet stream read never re-decodes every chat.
-    const sig = (r: StealthResolved) => `${r.rows.map(m => `${m.txId}:${m.to}:${m.memo.slice(7, 39)}`).join('|')}#${r.incoming.join(',')}`;
+    const sig = (r: StealthResolved) => `${r.rows.map(m => `${m.txId}:${m.to}:${m.memo.slice(7, 39)}`).join('|')}#${r.incoming.join(',')}#${r.notices.map(n => `${n.txId}:${n.from}:${n.text}`).join('|')}`;
     if (sig(next) === sig(stealthSeen.current)) return stealthSeen.current;
     stealthSeen.current = next;
     return next;
-  }, [key, hasFriends, visibleAll, nullStream, blocked, contacts, previousKeys, stealthCache, account]);
+  }, [key, hasFriends, nullRows, blocked, contacts, previousKeys, stealthCache, account]);
   // Shared-key room copies also go to eosio.null; they are decoded only with room keys (cryptRoomKey.ts), never as a DM.
   const visibleMemos = useMemo(() => {
     const direct = visibleAll.some(m => m.to === ROOM_STREAM_TO) ? visibleAll.filter(m => m.to !== ROOM_STREAM_TO) : visibleAll;
@@ -827,12 +834,29 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
 
   // Keys introduced by invite groups decrypt only that group's traffic (never DMs, never the Friends list).
   const scoped = useMemo(() => scopedKeys(inviteStore, account), [inviteStore, account]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const decodedAll = useMemo(() => key ? decodeConversations(visibleMemos, key, contacts, clock, scoped, previousKeys) : [], [visibleMemos, key, contacts, clock, scoped, previousKeys, burnerVersion]);
-  const burner = useCryptBurner({ account, key, entries: decodedAll, contacts, now: clock });
-  // Everything below sees neither the burner handshake notices nor session text that no longer opens.
-  const burnerVisible = burner.visible;
-  const decoded = useMemo(() => burnerVisible(decodedAll) as ConversationEntry[], [burnerVisible, decodedAll]);
+  const decodedAll = useMemo(() => key ? decodeConversations(visibleMemos, key, contacts, clock, scoped, previousKeys) : [], [visibleMemos, key, contacts, clock, scoped, previousKeys]);
+  // Ephemeral chats (hooks/useCryptBurner): temporary threads kept apart from every ordinary chat. A proposal
+  // from an account that is not a friend is read only when this device allows it, with that account's published key.
+  const burnerLookups = useMemo(() => burnerStrangers ? burnerCandidates(visibleAll, account, new Set([...Object.keys(contacts), ...blocked]), clock) : [],
+    [burnerStrangers, visibleAll, account, contacts, blocked, clock]);
+  const { data: burnerKeys = NO_KEYS } = useQuery({
+    queryKey: ['crypt-burner-keys', account, burnerLookups],
+    enabled: burnerStrangers && !!key && burnerLookups.length > 0,
+    queryFn: async () => {
+      const found: Record<string, string> = {};
+      // Sequential and bounded; an unchanged candidate list never triggers a new lookup.
+      for (const from of burnerLookups) {
+        try { const pub = await lookupPublishedKey(from); if (pub) found[from] = pub; } catch { /* next foreground retry */ }
+      }
+      return found;
+    },
+    staleTime: 60_000, retry: false, placeholderData: prev => prev,
+  });
+  const burnerRows = useMemo(() => [...visibleAll.filter(m => m.to !== ROOM_STREAM_TO), ...nullRows], [visibleAll, nullRows]);
+  const burner = useCryptBurner({ account, key, contacts, now: clock, entries: decodedAll, stealthNotices: stealth.notices, rows: burnerRows, strangerKeys: burnerStrangers ? burnerKeys : NO_KEYS });
+  const burnerEntries = useMemo(() => burnerThreadEntries(burner.parts), [burner.parts]);
+  // Everything below never sees a handshake notice as a chat message.
+  const decoded = useMemo(() => decodedAll.some(e => !e.igroup && !e.group && isBurnerNotice(e.text)) ? decodedAll.filter(e => e.igroup || e.group || !isBurnerNotice(e.text)) : decodedAll, [decodedAll]);
   const cg2Events = useMemo<Cg2Event[]>(() => decoded.flatMap(c => c.control && c.usedKey && !c.voice
     ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []), [decoded]);
   // Creators of public rooms I asked to join: their listing key reads only their invite to that room.
@@ -992,14 +1016,15 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [invites, account, contacts]);
   // Profile notes and group notices update state and never appear as chat messages or unread badges.
   // Invite-group messages/voice show only when they come from a member with that member's invite key.
-  const editableConversations = useMemo(() => (roomEntries.length ? [...decoded, ...roomEntries] : decoded).filter(c => {
+  const editableConversations = useMemo(() => (roomEntries.length || burnerEntries.length ? [...decoded, ...roomEntries, ...burnerEntries] : decoded).filter(c => {
     if (isProfileNote(c.text) || isRotateNotice(c.text) || isPqcNotice(c.text)) return false;
+    if (c.burner) return true; // an ephemeral thread: the other account need not be a friend
     if (!c.igroup) return !!c.group || !!contacts[c.from === account ? c.to : c.from];
     if (c.control && c.control.kind !== 'msg') return false;
     if (!c.usedKey) return false;
     const view = inviteViews.find(v => v.invite.id === c.igroup);
     return !!view && view.status !== 'declined' && !!eventFromMember({ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: { kind: 'joined', id: c.igroup }, usedKey: c.usedKey }, invites, account);
-  }), [decoded, roomEntries, inviteViews, invites, account, contacts]);
+  }), [decoded, roomEntries, burnerEntries, inviteViews, invites, account, contacts]);
   const edited = useMemo(() => {
     const originals = moderateMessages(editableConversations, moderation);
     const collapsed = collapsedKeys(originals, moderation);
@@ -1011,11 +1036,13 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   useEffect(() => {
     if (!memos.length || depth >= MAX_HISTORY_PAGES) return;
     const oldest = Math.min(...memos.map(m => m.time));
-    if ((listedIds.size > 0 && clock - oldest < 72 * 60 * 60 * 1000) || editableConversations.some(m => (m.text?.startsWith('\u0005E1:') || m.voice?.editTarget) && !edited.log.some(e => e.replacement.editTxId === m.txId))) setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1));
+    if ((listedIds.size > 0 && clock - oldest < 72 * 60 * 60 * 1000) || editableConversations.some(m => !m.burner && (m.text?.startsWith('\u0005E1:') || m.voice?.editTarget) && !edited.log.some(e => e.replacement.editTxId === m.txId))) setDepth(d => Math.min(MAX_HISTORY_PAGES, d + 1));
   }, [memos, depth, listedIds, clock, editableConversations, edited]);
   // Reactions are control rows: kept out of chat, unread counts, search and replies.
   const reactionRows = useMemo(() => edited.messages.filter(m => isReaction(m.text)), [edited.messages]);
-  const conversations = useMemo(() => edited.messages.filter(m => !isReaction(m.text)), [edited.messages]);
+  const allConversations = useMemo(() => edited.messages.filter(m => !isReaction(m.text)), [edited.messages]);
+  // Ephemeral threads stay out of everything kept per chat on this device (read markers, unread and reply counts).
+  const conversations = useMemo(() => allConversations.some(m => m.burner) ? allConversations.filter(m => !m.burner) : allConversations, [allConversations]);
   useEffect(() => {
     // Restore retained policies on another device by reading the bounded history window in full.
     if (Object.keys(invites).length && loaded && depth < MAX_HISTORY_PAGES) setDepth(d => Math.max(d + 1, loadedDepth.current));
@@ -1148,56 +1175,77 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return mine && theirs ? pq.roomKeyFor(theirs, mine) : null;
   };
   const [pqUpgradeOpen, setPqUpgradeOpen] = useState(false);
-  const [burnerStartOpen, setBurnerStartOpen] = useState(false);
-  /** One hidden burner notice (request, accept or end): an ordinary one-part private message. */
-  const sendBurnerNotice = async (peer: string, text: string): Promise<boolean> => {
-    if (!key || !contacts[peer]) return false;
-    const actions = buildSendMessageActions(account, isStealthChat(footprint, account, peer) ? ROOM_STREAM_TO : peer, [encryptDirectMemo(text, contacts[peer], key.secretKey)], [permission], false);
+  /** Ephemeral chat start screen: `peer` is a friend picked from their chat, or null to type an account. */
+  const [burnerStart, setBurnerStart] = useState<{ peer: string | null } | null>(null);
+  /** Newest message seen per ephemeral thread; memory only, like the threads themselves. */
+  const [burnerSeen, setBurnerSeen] = useState<Record<string, number>>({});
+  /**
+   * One hidden ephemeral-chat notice (proposal, accept or end): an ordinary one-part message under the two
+   * long-term keys. `direct` addresses it to the account itself, which only a notice to a non-friend needs
+   * before the session exists; everything else goes to eosio.null.
+   */
+  const sendBurnerNotice = async (peer: string, peerPub: string, text: string, direct: boolean): Promise<boolean> => {
+    if (!key) return false;
+    const actions = buildSendMessageActions(account, direct ? peer : ROOM_STREAM_TO, [encryptMemo(text, peerPub, key.secretKey)], [permission], false);
     const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
     if (r.success && r.txId) { [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms)); return true; }
     setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
     return false;
   };
-  const burnerReady = (peer: string | null): peer is string => {
-    if (!key || !peer || !contacts[peer] || busy) return false;
+  const burnerReady = (): boolean => {
+    if (!key || busy) return false;
     if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return false; }
     return true;
   };
-  const startBurner = async () => {
-    const peer = active;
-    if (!burnerReady(peer)) return;
-    let request: ReturnType<typeof burner.begin>;
-    try { request = burner.begin(peer); } catch (e) { toast({ title: 'Burner session', description: (e as Error).message, variant: 'destructive' }); return; }
+  /** Proposes an ephemeral chat to a friend or to any account with a published key. */
+  const startBurner = async (peer: string) => {
+    if (!burnerReady()) return;
+    if (!ACCOUNT_RE.test(peer) || peer === account) { toast({ title: 'Enter a valid WAX account', variant: 'destructive' }); return; }
+    if (blocked.includes(peer)) { toast({ title: `${peer} is blocked`, description: 'Unblock them first if you want an ephemeral chat with them.', variant: 'destructive' }); return; }
+    const phase = burner.statusFor(peer).state.phase;
+    if (phase === 'active' || phase === 'outgoing') { toast({ title: `You already have ${phase === 'active' ? 'an ephemeral chat' : 'a proposal waiting'} with ${nameFor(peer)}` }); return; }
     setBusy(true);
+    let request: ReturnType<typeof burner.begin> | null = null;
     try {
-      // The one-time key is kept only once the request really went out.
-      if (await sendBurnerNotice(peer, request.text)) toast({ title: 'Burner session request sent', description: `It starts once ${nameFor(peer)} accepts. Keep this tab open until then.` });
+      let pub: string | null = contacts[peer] ?? null;
+      if (!pub) {
+        try { pub = await lookupPublishedKey(peer); } catch { toast({ title: 'Key lookup failed', description: 'History servers did not answer. Try again shortly.', variant: 'destructive' }); return; }
+        if (!pub) { toast({ title: `${peer} has not published a key`, description: 'An ephemeral chat needs their CHEESECrypt key. Ask them to publish it, or add them as a friend from their key file.' }); return; }
+      }
+      request = burner.begin(peer, pub);
+      // The one-time key is kept only once the proposal really went out.
+      if (await sendBurnerNotice(peer, pub, request.text, !contacts[peer])) toast({ title: 'Ephemeral chat proposed', description: `It opens once ${nameFor(peer)} accepts. Keep this tab open until then.` });
       else request.cancel();
-    } catch (e) { request.cancel(); setSendDeclined((e as Error).message); }
+    } catch (e) { request?.cancel(); setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
   };
-  const acceptBurner = async () => {
-    const peer = active;
-    if (!burnerReady(peer)) return;
+  const acceptBurner = async (peer: string) => {
+    if (!burnerReady()) return;
     let answer: ReturnType<typeof burner.accept>;
-    try { answer = burner.accept(peer); } catch (e) { toast({ title: 'Burner session', description: (e as Error).message, variant: 'destructive' }); return; }
+    try { answer = burner.accept(peer); } catch (e) { toast({ title: 'Ephemeral chat', description: (e as Error).message, variant: 'destructive' }); return; }
     setBusy(true);
     try {
-      if (await sendBurnerNotice(peer, answer.text)) { answer.commit(); toast({ title: 'Burner session on', description: 'New text in this chat can be read only until the session ends.' }); }
-      else answer.abort();
+      if (await sendBurnerNotice(peer, answer.peerPub, answer.text, false)) {
+        answer.commit(); setActive(burnId(peer)); setText('');
+        toast({ title: 'Ephemeral chat open', description: 'Its messages stay in this temporary thread and vanish when it ends.' });
+      } else answer.abort();
     } catch (e) { answer.abort(); setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
   };
-  /** Overwrites this tab's key for the session first, then tells the friend so their side is overwritten too. */
-  const endBurner = async (sid: string, done: string) => {
-    const peer = active;
-    if (!key || !peer || !contacts[peer]) return;
+  /** Overwrites this tab's key for the session first, then tells the other account so their side is overwritten too. */
+  const endBurner = async (peer: string, sid: string, done: string) => {
+    if (!key) return;
+    const peerPub = burner.pubOf(peer);
+    const hadSession = burner.statusFor(peer).state.phase === 'active';
     const text = burner.end(peer, sid);
     if (editingMessage?.burner) cancelEdit();
+    if (active === burnId(peer)) { setActive(null); setText(''); }
+    if (!peerPub) return;
     setBusy(true);
     try {
-      if (await sendBurnerNotice(peer, text)) toast({ title: done });
-      else toast({ title: 'Your side is shredded, but your friend was not told', description: `${nameFor(peer)} still holds the key until they end it, lock, close the tab or 24 hours pass. Use "Tell ${nameFor(peer)} it ended" to try again.`, variant: 'destructive' });
+      // A proposal to a non-friend was addressed to them, so its cancellation is too; they read nothing else from me yet.
+      if (await sendBurnerNotice(peer, peerPub, text, !contacts[peer] && !hadSession)) toast({ title: done });
+      else toast({ title: 'Your side is shredded, but the other side was not told', description: `${nameFor(peer)} still holds the key until they end it, lock, close the tab or 24 hours pass.`, variant: 'destructive' });
     } catch (e) { setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -1278,6 +1326,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [groups, account, groupOnly, blocked, contacts]);
   const activeGroup = groups.find(g => `group:${g.id}` === active);
   const activeInvite: InviteGroupView | undefined = activeGroup ? undefined : inviteViews.find(v => `group:${v.invite.id}` === active);
+  /** The other account when the open chat is a temporary ephemeral thread (cryptBurner.ts). */
+  const burnPeer = burnPeerOf(active);
   // Experimental, per-contact opt-in through the offer/accept confirmations; never enabled by resealing alone.
   const pqState = active && contacts[active] && !activeGroup && !activeInvite ? pq.stateFor(active) : null;
   const activeModeration = activeInvite ? moderation[activeInvite.invite.id] : undefined;
@@ -1319,29 +1369,33 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const requestPills = (before: number, after = -Infinity) => chatJoinRequests.filter(r => r.time <= before && r.time > after)
     .map(r => <li key={`join:${r.groupId}:${r.from}:${r.time}`}>{joinRequestPanel([r], `Chat request from ${r.from}`)}</li>);
   const inviteKeys = useMemo(() => activeInvite ? Object.fromEntries(activeInvite.invite.members.map(m => [m.account, m.publicKey])) : {}, [activeInvite]);
-  const currentRecipients = activeInvite ? activeInvite.joined.filter(m => m !== account) : activeGroup ? activeGroup.members.filter(m => m !== account) : active ? [active] : [];
+  const currentRecipients = activeInvite ? activeInvite.joined.filter(m => m !== account) : activeGroup ? activeGroup.members.filter(m => m !== account) : burnPeer ? [burnPeer] : active ? [active] : [];
   // Edits go to the original recipients, not newly joined members who never received the original.
   const originalRecipients = useMemo(() => {
     if (!editingMessage || !key) return [];
+    if (editingMessage.burner) return burnPeer ? [burnPeer] : [];
     const candidates = [...new Set(visibleMemos.filter(m => m.from === account && m.txId === editingMessage.txId).map(m => m.to))];
     return candidates.filter(to => decodeConversations(visibleMemos.filter(m => m.from === account && m.to === to), key, contacts, clock, scoped, previousKeys)
       .some(m => m.igroup === editingMessage.igroup && m.group?.id === editingMessage.group?.id && editTarget(m) === editTarget(editingMessage)));
-  }, [editingMessage, key, visibleMemos, account, contacts, clock, scoped, previousKeys]);
+  }, [editingMessage, key, visibleMemos, account, contacts, clock, scoped, previousKeys, burnPeer]);
   const recipients = (editingMessage ? originalRecipients : currentRecipients).filter(a => activeModeration?.bans[a] === undefined);
-  const missingKeys = activeInvite ? [] : recipients.filter(m => !contacts[m]);
+  const missingKeys = activeInvite || burnPeer ? [] : recipients.filter(m => !contacts[m]);
   // Stealth delivery and size padding (cryptStealth.ts). Padding covers the single-copy sends only: private
   // chats and shared-key rooms; per-member group copies are left as they are.
-  const privateChat = !!active && !activeInvite && !activeGroup;
+  const privateChat = !!active && !activeInvite && !activeGroup && !burnPeer;
   const stealthHere = privateChat && isStealthChat(footprint, account, active);
-  const directTo = stealthHere ? ROOM_STREAM_TO : active;
-  const burnerHere = privateChat && contacts[active] ? burner.statusFor(active) : null;
-  const burnerKey = burnerHere?.state.phase === 'active' ? burner.sendKey(active) : null;
+  // An ephemeral thread always uses stealth delivery, whatever the ordinary chat with that account does.
+  const directTo = burnPeer || stealthHere ? ROOM_STREAM_TO : active;
+  const singleCopy = privateChat || !!burnPeer;
+  const burnerHere = burnPeer ? burner.statusFor(burnPeer) : null;
+  const burnerLive = burnerHere?.state.phase === 'active' ? burnerHere.state : null;
+  const burnerKey = burnPeer && burnerLive ? burner.sendKey(burnPeer) : null;
   const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
-  /** Sealed parts of one private-chat send plus its filler; `riding` counts notice parts already in the transaction. */
+  /** Sealed parts of one private-chat or ephemeral-thread send plus its filler; `riding` counts notice parts already in the transaction. */
   const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
-    // A live burner session seals new text (and edits of its own messages); edits of ordinary messages stay ordinary.
-    const session = burnerKey && (!editingMessage || editingMessage.burner) ? burnerKey : null;
-    const seal = (t: string) => session ? sealBurnerMemo(t, session) : encryptDirectMemo(t, contacts[to], k.secretKey);
+    if (burnPeer && !burnerKey) throw new Error('This ephemeral chat has ended.');
+    // An ephemeral thread seals everything with its session key; an ordinary chat never does.
+    const seal = (t: string) => burnPeer && burnerKey ? sealBurnerMemo(t, burnerKey) : encryptDirectMemo(t, contacts[to], k.secretKey);
     const memos = splitMessage(textOut).map(seal);
     return [...memos, ...padMemos(fillerFor(memos.length + riding), seal)];
   };
@@ -1350,12 +1404,39 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return [...memos, ...padMemos(fillerFor(memos.length), t => sealRoomPart(rk, account, t))];
   };
   useEffect(() => { setReplyingTo(null); }, [active]);
-  const inThread = (m: ConversationEntry) => activeInvite ? m.igroup === activeInvite.invite.id : activeGroup
+  const inThread = (m: ConversationEntry) => burnPeer ? !!m.burner && ((m.from === account && m.to === burnPeer) || (m.from === burnPeer && m.to === account))
+    : activeInvite ? m.igroup === activeInvite.invite.id : activeGroup
     ? m.group?.id === activeGroup.id && m.group.members.join(',') === activeGroup.members.join(',')
     : isDirectMessage(m, account, active);
-  const thread = useMemo(() => conversations.filter(m => activeInvite ? m.igroup === activeInvite.invite.id : activeGroup
-    ? m.group?.id === activeGroup.id && m.group.members.join(',') === activeGroup.members.join(',')
-    : isDirectMessage(m, account, active)), [conversations, activeInvite, activeGroup, account, active]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const thread = useMemo(() => (burnPeer ? allConversations : conversations).filter(inThread), [allConversations, conversations, activeInvite, activeGroup, account, active]);
+  // Ephemeral threads: unread counts live in memory only, and a thread closes itself once its session is gone.
+  const burnerUnread = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const m of allConversations) if (m.burner && m.from !== account && m.time > (burnerSeen[m.from] ?? 0)) out[m.from] = (out[m.from] ?? 0) + 1;
+    return out;
+  }, [allConversations, account, burnerSeen]);
+  useEffect(() => {
+    if (!burnPeer) return;
+    const newest = thread.reduce((t, m) => m.from === burnPeer ? Math.max(t, m.time) : t, 0);
+    if (newest > (burnerSeen[burnPeer] ?? 0)) setBurnerSeen(prev => ({ ...prev, [burnPeer]: newest }));
+  }, [burnPeer, thread, burnerSeen]);
+  useEffect(() => {
+    if (!burnPeer || burnerLive) return;
+    setActive(null); setText('');
+    toast({ title: 'Ephemeral chat ended', description: 'Its messages can no longer be read here.' });
+  }, [burnPeer, burnerLive, toast]);
+  // A fresh proposal is announced once, since the chat list may be hidden.
+  const burnerAnnounced = useRef(new Set<string>());
+  useEffect(() => {
+    for (const t of burner.threads) {
+      const sid = t.status.incoming?.sid;
+      if (!sid || burnerAnnounced.current.has(sid)) continue;
+      burnerAnnounced.current.add(sid);
+      toast({ title: `🔥 ${nameFor(t.peer)} proposes an ephemeral chat`, description: 'Accept or decline it at the top of your chat list.' });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [burner.threads]);
   const canManagePins = !!activeInvite && activeInvite.status === 'joined' && canPinMessage(activeModeration, activeInvite.invite, account, clock);
   const pinViews = useMemo(() => activeInvite ? latestPins(roomPins[activeInvite.invite.id] ?? []).map(pin => resolvePin(pin, edited.messages, edited.targets, activeModeration, myRoomRole !== 'member')) : [], [activeInvite, roomPins, edited, activeModeration, myRoomRole]);
   useEffect(() => {
@@ -1467,18 +1548,20 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const resumeAt = resumeRef.current.id === active ? resumeRef.current.at : null;
   const firstNew = firstUnreadIndex(thread, resumeAt);
   const reactionSeenRef = useRef<(keys: string[]) => void>(() => {});
-  const replyNavigation = useCryptReplyNavigation(account, active, thread, resumeAt, listRef, (time) => {
-    if (!active || !readMarks || time <= (readMarks[active] ?? 0)) return;
+  // Nothing about an ephemeral thread is kept on this device: no read marker and no reply or reaction receipts.
+  const navId = burnPeer ? null : active;
+  const replyNavigation = useCryptReplyNavigation(account, navId, thread, resumeAt, listRef, (time) => {
+    if (!active || burnPeer || !readMarks || time <= (readMarks[active] ?? 0)) return;
     const next = { ...readMarks, [active]: time };
     saveReadMarks(account, next); setReadMarks(next);
   }, listElement, (keys) => reactionSeenRef.current(keys));
   const replyUnread = useMemo(() => readMarks ? unreadReplies(conversations, account, readMarks) : {}, [conversations, account, readMarks, replyNavigation.pending]);
   const hiddenReplies = Object.entries(replyUnread).reduce((n, [id, c]) => id === active ? n : n + c, 0);
-  const reactionNavigation = useCryptReactionNavigation(account, active, threadReactions, rowForTarget, resumeAt, listRef);
+  const reactionNavigation = useCryptReactionNavigation(account, navId, threadReactions, rowForTarget, resumeAt, listRef);
   reactionSeenRef.current = reactionNavigation.markRowsSeen;
   /** Header "Mark all as read": advance the open chat's marker to its newest message and clear its reply/reaction queues. */
   const markAllRead = () => {
-    if (!active) return;
+    if (!active || burnPeer) return;
     replyNavigation.clearAll(); reactionNavigation.clearAll();
     const newest = thread.reduce((t, m) => Math.max(t, m.time), 0);
     if (readMarks && newest > (readMarks[active] ?? 0)) { const next = { ...readMarks, [active]: newest }; saveReadMarks(account, next); setReadMarks(next); }
@@ -1873,6 +1956,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       if (tipCommand.ok === false) { toast({ title: 'Invalid tip', description: tipCommand.error, variant: 'destructive' }); return; }
       if (!replyingTo) { toast({ title: 'Reply to a message to tip its author', description: 'Right-click a message → Reply, then type /tip 100 cheese great work!', variant: 'destructive' }); return; }
       if (replyingTo.author === account) { toast({ title: "You can't tip yourself", variant: 'destructive' }); return; }
+      if (burnPeer) { toast({ title: 'Tips are off in an ephemeral chat', description: 'A tip is a public wallet-to-wallet payment that stays on chain and would show who this chat is with.', variant: 'destructive' }); return; }
       if (stealthHere) { toast({ title: 'Tips are off in a stealth chat', description: 'A tip is a public wallet-to-wallet payment and would show who this chat is with. Turn off stealth delivery for this chat first if you want to tip.', variant: 'destructive' }); return; }
       if (!confirmedTip) {
         const tip = { recipient: replyingTo.author, amount: tipCommand.amount, note: tipCommand.note };
@@ -1882,15 +1966,16 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       }
     }
     if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
-    if (editingMessage?.burner && !burnerKey) { toast({ title: 'That burner session has ended', description: 'Its messages can no longer be changed.', variant: 'destructive' }); return; }
+    if (burnPeer && !burnerKey) { toast({ title: 'This ephemeral chat has ended', description: 'Nothing more can be sent or changed in it.', variant: 'destructive' }); return; }
     setBusy(true);
     try {
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
-      const notices = activeInvite ? { list: [], parts: 0, actions: [] } : rotationNotices(recipients, stealthHere);
+      // An ephemeral thread carries nothing but its own text: no key-change notice rides along.
+      const notices = activeInvite || burnPeer ? { list: [], parts: 0, actions: [] } : rotationNotices(recipients, stealthHere);
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, outgoing), [permission], hasNft)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, outgoing), [permission], hasNft)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, outgoing, contacts, [permission], hasNft)
-        : buildSendMessageActions(account, directTo, sealDirectSend(key, active, outgoing, notices.parts), [permission], hasNft);
+        : buildSendMessageActions(account, directTo, sealDirectSend(key, burnPeer ?? active, outgoing, notices.parts), [permission], hasNft);
       // Tips stay wallet-to-wallet; only the encrypted card and its message fee go through crypt.cheese.
       actions.unshift(...notices.actions);
       if (confirmedTip) actions.unshift(buildTipTransfer(account, confirmedTip, [permission]));
@@ -1910,9 +1995,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can react once the shielded room key reaches you.', variant: 'destructive' }); return; }
-    // A reaction to a burner message is sealed with the same session key, so it goes when the message goes.
-    const burnerReact = privateChat && m.burner ? burnerKey : null;
-    if (privateChat && m.burner && !burnerReact) { toast({ title: 'That burner session has ended', variant: 'destructive' }); return; }
+    // A reaction in an ephemeral thread is sealed with its session key, so it goes when the thread goes.
+    if (burnPeer && !burnerKey) { toast({ title: 'This ephemeral chat has ended', variant: 'destructive' }); return; }
     const mine = !!pillsByTarget.get(targetRef(m.from, m.time))?.some(p => p.emoji === emoji && p.mine);
     const line = encodeReaction({ add: !mine, author: m.from, time: m.time, emoji, replace: true });
     setBusy(true);
@@ -1921,8 +2005,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, line), [permission], false)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, line), [permission], false)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, line, contacts, [permission], false)
-        : buildSendMessageActions(account, directTo, splitMessage(line).map(p => burnerReact ? sealBurnerMemo(p, burnerReact) : encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
-      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
+        : buildSendMessageActions(account, directTo, splitMessage(line).map(p => burnPeer && burnerKey ? sealBurnerMemo(p, burnerKey) : encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
+      const notices = activeInvite || burnPeer ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
       actions.unshift(...notices.actions);
       const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
       if (r.success && r.txId) noteAnnounced(notices.list);
@@ -1935,7 +2019,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   /** Signs each batch of up to 30 parts in turn; parts already sent stay on chain if a later one fails. */
   const sendVoice = async () => {
     if (!key || !active || !voice || missingKeys.length || !agreed) return;
-    if (burnerKey) { toast({ title: 'Voice notes are off during a burner session', description: 'A voice note would be locked with your ordinary key and stay readable. End the burner session first if you want to send one.', variant: 'destructive' }); return; }
+    if (burnPeer) { toast({ title: 'Voice notes are off in an ephemeral chat', description: 'An ephemeral chat carries text and reactions only.', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
     setBusy(true);
@@ -2426,7 +2510,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   // Filler parts (size padding) are charged like any other part: private chats and shared-key rooms only.
   const fillerParts = !footprint.pad ? 0
     : voice ? (privateChat ? voicePadCount(voiceParts, VOICE_PARTS_PER_TX) : 0)
-    : !tooLong && (privateChat || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
+    : !tooLong && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
   const billedParts = (parts || 1) + (voice ? 0 : fillerParts);
   const totalCost = voice
     ? voiceNoteCost(voiceParts + fillerParts, copies)
@@ -2661,6 +2745,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                   <CryptPrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} mode={privacyMode} setMode={setPrivacyMode} loadFullHistory={loadFullHistory}
                     idleMinutes={idleMinutes} setIdleMinutes={setIdleMinutes} shieldOn={shieldOn} setShieldOn={setShieldOn}
                     hardening={hardening} setHardening={setHardening}
+                    burnerSlot={<BurnerStrangersSetting enabled={burnerStrangers} onChange={v => { saveBurnerStrangers(account, v); setBurnerStrangers(v); }} />}
                     quantumSlot={lockedFile ? <div className="space-y-2 text-sm">
                       <p>Post-quantum key: <span className={pq.upgraded ? 'text-cheese' : 'text-muted-foreground'}>{pq.upgraded ? 'Sealed' : 'Not sealed'}</span></p>
                       <p className="text-xs text-muted-foreground">Experimental: direct chats after a handshake, and public rooms that require it. Not independently reviewed; use non-sensitive messages. Private groups and voice are unchanged.</p>
@@ -2684,6 +2769,11 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         backupFile={lockedFile} keyLocked={keyLocked} friendRequests={friendRequestCount} joinRequestCount={joinRequests.length}
         pendingRequests={Object.keys(roomRequests).map(requestRow).filter(Boolean)}
         joinRequestsPanel={<>
+          <BurnerThreads threads={burner.threads} active={active} now={clock} busy={busy} nameFor={nameFor} avatars={shownAvatars} unread={burnerUnread}
+            onOpen={peer => { setActive(burnId(peer)); setText(''); }} onNew={() => setBurnerStart({ peer: null })}
+            onAccept={peer => void acceptBurner(peer)} onDecline={burner.ignore} onBlock={blockAccount}
+            onCancel={(peer, sid) => void endBurner(peer, sid, 'Ephemeral chat proposal cancelled')}
+            onTellEnded={(peer, sid) => void endBurner(peer, sid, `${nameFor(peer)} was told the chat ended`)} />
           {rot.nudge && rot.ageDays !== null && lockedFile && !hiddenGuidance.includes('key-age') && <CryptKeyAgeBanner ageDays={rot.ageDays} onRotate={startRotation} onSnooze={rot.snooze} onNever={() => hideGuidance('key-age')} />}
           {joinRequestPanel(joinRequests)}
           {(() => {
@@ -2713,8 +2803,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         onReportRoom={activeListing && activeListing.creator !== account ? () => setReportingRoom(activeListing) : undefined}
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
         stealth={privateChat && active && contacts[active] ? { on: stealthHere, onChange: on => setFootprint(saveFootprint(setChatStealth(loadFootprint(), account, active, on))) } : undefined}
-        burner={burnerHere ? { on: burnerHere.state.phase === 'active',
-          onStart: (burnerHere.state.phase === 'none' || burnerHere.state.phase === 'lost') && !burnerHere.incoming ? () => { if (hiddenGuidance.includes('burner-start')) void startBurner(); else setBurnerStartOpen(true); } : undefined } : undefined}
+        burner={privateChat && active && contacts[active] && ['none', 'lost'].includes(burner.statusFor(active).state.phase) && !burner.statusFor(active).incoming
+          ? { onStart: () => { if (hiddenGuidance.includes('burner-start')) void startBurner(active); else setBurnerStart({ peer: active }); } } : undefined}
+        ephemeral={burnPeer ? { account: burnPeer, name: nameFor(burnPeer) } : undefined}
         quantum={pqState ? { on: pqState.on, onStart: !pqState.on && !pqState.incoming && !pqState.outgoing ? () => { if (pq.upgraded) void sendQuantumNotice('offer'); else setPqUpgradeOpen(true); } : undefined } : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
@@ -2730,27 +2821,24 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
 
       <div className={cn('flex flex-1 min-h-0 md:row-start-2', listHidden ? 'md:col-start-1 md:col-span-2' : 'md:col-start-2')}>
       {listHidden && <CryptAvatarRail active={active} setActive={setActive} sections={[
+        { id: 'ephemeral', label: 'Ephemeral', emoji: '🔥', badge: burner.threads.filter(t => t.status.incoming).length, badgeLabel: 'ephemeral chat proposals waiting', onReview: () => setListHidden(false),
+          items: burner.threads.filter(t => t.status.state.phase === 'active').map(t => ({ id: burnId(t.peer), label: `Ephemeral chat with ${nameFor(t.peer)}`, avatarAccount: t.peer, avatar: shownAvatars[t.peer] })) },
         { id: 'groups', label: 'Groups', emoji: '👥', badge: joinRequests.length, badgeLabel: `${joinRequests.length} pending room requests`, onReview: () => { const r = joinRequests[0]; if (r) reviewJoin(r); }, items: [
           ...inviteViews.filter(v => inviteShown(v) && !hiddenGroups.includes(v.invite.id)).map(v => ({ id: `group:${v.invite.id}`, label: v.name, avatarAccount: v.invite.id, avatar: v.avatar, emoji: v.avatar ? undefined : '👥' })),
           ...groups.filter(g => !hiddenGroups.includes(g.id)).map(g => ({ id: `group:${g.id}`, label: `Group · ${g.members.length} people`, avatarAccount: g.id, emoji: '👥' })),
         ] },
         { id: 'friends', label: 'Friends', emoji: '🤝', badge: friendRequestCount, items: partners.map(p => ({ id: p, label: nameFor(p), avatarAccount: p, avatar: shownAvatars[p] })) },
-      ].map(s => ({ ...s, items: s.items.map(it => ({ ...it, unread: unread[it.id] ?? 0, replies: replyUnread[it.id] ?? 0 })) }))} />}
+      ].map(s => ({ ...s, items: s.items.map(it => ({ ...it, unread: burnPeerOf(it.id) ? burnerUnread[burnPeerOf(it.id)!] ?? 0 : unread[it.id] ?? 0, replies: replyUnread[it.id] ?? 0 })) }))} />}
       <section className="flex flex-1 flex-col min-h-0 min-w-0">
         <CryptConnectionNotice onOpenPrivacy={() => setPrivacyOpen(true)} />
         {pq.bannerVisible && !hiddenGuidance.includes('quantum-upgrade') && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} onNever={() => hideGuidance('quantum-upgrade')} />}
         {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
           cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
-        {burnerHere && active && (() => {
-          const st = burnerHere.state;
-          return <BurnerBar name={nameFor(active)} state={st} incoming={!!burnerHere.incoming} now={clock} busy={busy}
-            onAccept={() => void acceptBurner()} onIgnore={() => { if (burnerHere.incoming) burner.ignore(burnerHere.incoming.sid); }}
-            onEnd={() => { if (st.phase === 'active') void endBurner(st.sid, 'Burner session ended and keys shredded'); }}
-            onCancel={() => { if (st.phase === 'outgoing') void endBurner(st.sid, 'Burner session request cancelled'); }}
-            onTellEnded={() => { if (st.phase === 'lost') void endBurner(st.sid, `${nameFor(active)} was told the session ended`); }} />;
-        })()}
-        {active && <BurnerStartDialog open={burnerStartOpen && !!burnerHere} onOpenChange={setBurnerStartOpen} name={nameFor(active)} cost={messageCost(1)}
-          onStart={never => { setBurnerStartOpen(false); if (never) hideGuidance('burner-start'); void startBurner(); }} />}
+        {burnPeer && burnerLive && <BurnerThreadBar name={nameFor(burnPeer)} expiresAt={burnerLive.expiresAt} now={clock} busy={busy}
+          onEnd={() => void endBurner(burnPeer, burnerLive.sid, 'Ephemeral chat ended and keys shredded')} />}
+        <BurnerStartDialog open={!!burnerStart} onOpenChange={v => { if (!v) setBurnerStart(null); }} peer={burnerStart?.peer ?? null}
+          name={burnerStart?.peer ? nameFor(burnerStart.peer) : ''} cost={messageCost(1)} busy={busy}
+          onStart={(to, never) => { setBurnerStart(null); if (never) hideGuidance('burner-start'); void startBurner(to); }} />
         {activeInvite && activeQuantum && (() => {
           const plan = shieldPlan(activeInvite.invite.id);
           return plan ? <CryptRoomShieldBar view={plan.view} busy={busy} onUpgrade={() => setPqUpgradeOpen(true)} onAct={() => setPendingShield(activeInvite.invite.id)} /> : null;
@@ -2900,7 +2988,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Public keys needed: {missingKeys.join(', ')}. Add them by name or load their public files.</p>
             ) : (<>
               {activeQuantum && !hiddenGuidance.includes('quantum-room-voice') && <QuantumVoiceNotice onNever={() => hideGuidance('quantum-room-voice')} />}
-              <CryptComposer account={account} active={active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
+              <CryptComposer account={account} active={burnPeer ?? active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
                 replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText} voice={voice} setVoice={setVoice}
                 tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs} fillerParts={fillerParts}
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}

@@ -12,9 +12,9 @@
  * every decoder (current and earlier) already drops without showing it.
  */
 import { cryptStorage } from '@/lib/cryptStorage';
-import { decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
-import { openBurner } from '@/lib/cryptBurnerState';
+import { isBurnerNotice } from '@/lib/cryptBurner';
 
 /** Where stealth copies are addressed: the same account shared-key room copies use. */
 export const STEALTH_TO = KEY_PUBLISH_TO;
@@ -90,29 +90,42 @@ export const PAD_TEXT = '\u0002CG2:pad:{}';
 export const padMemos = (count: number, seal: (text: string) => string): string[] =>
   Array.from({ length: Math.max(0, count) }, () => seal(PAD_TEXT));
 
+/** A friend's ephemeral-chat handshake notice found among eosio.null copies, as the direct row it stands for. */
+export interface StealthNotice { from: string; to: string; time: number; txId: string; text: string; missing: 0; usedKey: string }
 export interface StealthResolved {
   /** Stealth copies that belong to my private chats, rewritten as ordinary direct rows (me ↔ friend). */
   rows: ChainMemo[];
   /** Friends who sent me at least one stealth copy. */
   incoming: string[];
+  /** Ephemeral-chat handshake notices to or from friends: never chat rows, and never a reason to switch a chat to stealth. */
+  notices: StealthNotice[];
 }
+/** Remembered outcome per copy: '' (not mine), a friend's account (a chat row), or a handshake notice. */
+export type StealthHit = string | { friend: string; text: string; usedKey: string };
+export type StealthCache = Map<string, StealthHit>;
 const rowId = (r: ChainMemo) => `${r.txId}:${r.from}:${r.memo}`;
 
 /**
  * Finds my private-chat copies among eosio.null copies. An incoming copy counts only when it comes from a
  * friend (the account that authorised it on chain) and opens with that friend's current or earlier key; my
- * own copy is matched to the one friend whose key opens it. Room copies and other people's chats open with
- * none of these and are skipped. `cache` remembers the outcome per copy and must be replaced whenever the
- * key ring, the friends list, their earlier keys or the held burner sessions change.
+ * own copy is matched to the one friend whose key opens it. Room copies, other people's chats and ephemeral
+ * chat text open with none of these and are skipped. `cache` remembers the outcome per copy and must be
+ * replaced whenever the key ring, the friends list or their earlier keys change.
  */
 export function resolveStealthRows(rows: readonly ChainMemo[], key: MessagingKey, contacts: Record<string, string>,
-  previous: Record<string, string[]> = {}, cache: Map<string, string> = new Map()): StealthResolved {
+  previous: Record<string, string[]> = {}, cache: StealthCache = new Map()): StealthResolved {
   const friends = Object.keys(contacts).filter(f => f !== key.account && contacts[f]);
-  const opens = (memo: string, friend: string) =>
-    [contacts[friend], ...(previous[friend] ?? [])].some(pub => !!pub && decryptMemoBytesAny(memo, pub, key) !== null)
-    // Text of a burner session with this friend opens only with the session key held in this tab.
-    || openBurner(key.account, friend, memo) !== null;
+  const open = (memo: string, friend: string): StealthHit => {
+    for (const pub of [contacts[friend], ...(previous[friend] ?? [])]) {
+      const bytes = pub ? decryptMemoBytesAny(memo, pub, key) : null;
+      if (!bytes) continue;
+      const text = bytes[0] === 2 ? bytesToText(bytes) : null;
+      return text !== null && isBurnerNotice(text) ? { friend, text, usedKey: pub } : friend;
+    }
+    return '';
+  };
   const out: ChainMemo[] = [];
+  const notices: StealthNotice[] = [];
   const incoming = new Set<string>();
   const seen = new Set<string>();
   for (const r of rows) {
@@ -120,15 +133,18 @@ export function resolveStealthRows(rows: readonly ChainMemo[], key: MessagingKey
     const id = rowId(r);
     if (seen.has(id)) continue;
     seen.add(id);
-    let friend = cache.get(id);
-    if (friend === undefined) {
-      friend = r.from === key.account ? friends.find(f => opens(r.memo, f)) ?? ''
-        : contacts[r.from] && opens(r.memo, r.from) ? r.from : '';
-      cache.set(id, friend);
+    let hit = cache.get(id);
+    if (hit === undefined) {
+      hit = '';
+      if (r.from === key.account) { for (const f of friends) { hit = open(r.memo, f); if (hit) break; } }
+      else if (contacts[r.from]) hit = open(r.memo, r.from);
+      cache.set(id, hit);
     }
-    if (!friend) continue;
-    if (r.from === key.account) out.push({ ...r, to: friend });
+    if (!hit) continue;
+    const mine = r.from === key.account;
+    if (typeof hit !== 'string') notices.push({ from: r.from, to: mine ? hit.friend : key.account, time: r.time, txId: r.txId, text: hit.text, missing: 0, usedKey: hit.usedKey });
+    else if (mine) out.push({ ...r, to: hit });
     else { out.push({ ...r, to: key.account }); incoming.add(r.from); }
   }
-  return { rows: out, incoming: [...incoming].sort() };
+  return { rows: out, incoming: [...incoming].sort(), notices };
 }
