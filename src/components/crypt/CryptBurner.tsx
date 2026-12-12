@@ -49,7 +49,7 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
             <span>proposes an ephemeral chat.</span></p>
           {st.phase === 'active' && <p className="text-[11px] text-muted-foreground">Their side of the open one is gone; accepting replaces it.</p>}
           <div className="flex flex-wrap gap-1">
-            <Button size="sm" disabled={busy} className={cheeseButton} aria-label={`Accept ephemeral chat with ${peer}`} onClick={() => onAccept(peer)}>Accept</Button>
+            <Button size="sm" disabled={busy} className={cheeseButton} aria-label={`Accept ephemeral chat with ${peer}`} title="Accepting sends one message, paid from your wallet" onClick={() => onAccept(peer)}>Accept</Button>
             <Button size="sm" variant="outline" className="h-7" aria-label={`Decline ephemeral chat with ${peer}`} onClick={() => onDecline(status.incoming!.sid)}>Decline</Button>
             {!friend && <Button size="sm" variant="ghost" className="h-7 text-destructive" aria-label={`Block ${peer}`}
               onClick={() => { if (window.confirm(`Block ${peer}? Their messages and proposals will be hidden on this device.`)) onBlock(peer); }}>Block</Button>}
@@ -79,7 +79,7 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
 export function BurnerThreadBar({ name, expiresAt, now, busy, onEnd }: { name: string; expiresAt: number; now: number; busy: boolean; onEnd: () => void }) {
   return <div role="status" className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cheese/60 bg-cheese/15 px-3 py-2 text-xs">
     <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 Ephemeral chat with {name}.</span>{' '}
-      Text and reactions only, kept in memory on both sides and sent with stealth delivery. It vanishes when either of you ends it, locks, reloads or closes the tab, and by itself in {timeLeft(expiresAt, now)}.</span>
+      Text and reactions only, kept in memory on both sides and sent with stealth delivery. Each one is paid from your own wallet and approved there, never from the free budget. It vanishes when either of you ends it, locks, reloads or closes the tab, and by itself in {timeLeft(expiresAt, now)}.</span>
     <Button size="sm" disabled={busy} variant="destructive" className="h-7" onClick={onEnd}>End &amp; shred keys</Button>
   </div>;
 }
@@ -118,7 +118,8 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
         <li>The other person can still copy, photograph or screenshot what they read. Overwriting memory is best effort in a browser.</li>
         <li>Text and reactions only. No voice notes or tips.</li>
         <li>Experimental and not independently reviewed. Don't use it for anything you are required to keep a record of.</li>
-        <li>The proposal costs the same as one ordinary message ({cost}, or free while the daily free budget lasts).</li>
+        <li>You pay for it yourself: the proposal, every message and reaction, and ending the chat each cost the ordinary message fee ({cost} per part) from your own wallet and are approved there. The daily free budget and ⚡ Instant Messaging are never used in an ephemeral chat. Accepting costs {name || 'the other person'} one message fee too.</li>
+        <li>Because these messages are always paid, someone studying the chain may guess that a paid stealth message is ephemeral traffic. It still doesn't show who it is for.</li>
       </ul>
       {peer && <CryptDontShowAgain checked={never} onChange={setNever} />}
       <DialogFooter>

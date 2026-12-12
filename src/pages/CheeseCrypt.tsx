@@ -150,6 +150,8 @@ const LIVE_POLL_MS = 6000;
 const NULL_STREAM_SWEEP_MS = 60_000;
 const NO_STEALTH: StealthResolved = { rows: [], incoming: [], notices: [] };
 const NO_KEYS: Record<string, string> = {};
+/** Owner rule: everything sent in an ephemeral chat is paid by its sender's own wallet, never by the free budget. */
+const BURNER_PAID = { paid: true } as const;
 
 const CheeseCrypt = () => {
   const { accountName, isConnected, login, logout, session } = useWax();
@@ -222,7 +224,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const { executeTransaction: executeDirect } = useWaxTransaction(session);
   // Every CHEESECrypt transaction that fits the crypt.cheese router shape is sent through it; others stay direct.
   // Exact routed messages become a free crypt.cheese::sendfree while the live sponsor budget covers them;
-  // voice batches and join requests pass `paid` and always use the paid path.
+  // voice batches, join requests and everything in an ephemeral chat pass `paid` and always use the paid path.
   const [sponsorUnits, setSponsorUnits] = useState(0);
   const executeTransaction = useCallback(async (actions: unknown[], options?: Parameters<typeof executeDirect>[1], opts?: { paid?: boolean }) => {
     let out = CRYPT_ROUTER_ENABLED ? routeCryptActions(actions) : actions;
@@ -1182,12 +1184,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   /**
    * One hidden ephemeral-chat notice (proposal, accept or end): an ordinary one-part message under the two
    * long-term keys. `direct` addresses it to the account itself, which only a notice to a non-friend needs
-   * before the session exists; everything else goes to eosio.null.
+   * before the session exists; everything else goes to eosio.null. Always paid by this account (BURNER_PAID).
    */
   const sendBurnerNotice = async (peer: string, peerPub: string, text: string, direct: boolean): Promise<boolean> => {
     if (!key) return false;
     const actions = buildSendMessageActions(account, direct ? peer : ROOM_STREAM_TO, [encryptMemo(text, peerPub, key.secretKey)], [permission], false);
-    const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
+    const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false }, BURNER_PAID);
     if (r.success && r.txId) { [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms)); return true; }
     setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
     return false;
@@ -1980,7 +1982,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       actions.unshift(...notices.actions);
       if (confirmedTip) actions.unshift(buildTipTransfer(account, confirmedTip, [permission]));
       // Success is shown by the message appearing in the chat; only a failure gets a popup.
-      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
+      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false }, burnPeer ? BURNER_PAID : undefined);
       if (r.success && r.txId) noteAnnounced(notices.list);
       if (r.success && r.txId) { setText(''); setReplyingTo(null); if (!editingMessage) nearBottom.current = true; setEditingMessage(null); [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms)); }
       else setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
@@ -2008,7 +2010,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         : buildSendMessageActions(account, directTo, splitMessage(line).map(p => burnPeer && burnerKey ? sealBurnerMemo(p, burnerKey) : encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
       const notices = activeInvite || burnPeer ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
       actions.unshift(...notices.actions);
-      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
+      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false }, burnPeer ? BURNER_PAID : undefined);
       if (r.success && r.txId) noteAnnounced(notices.list);
       if (r.success && r.txId) [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms));
       else setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
@@ -2514,7 +2516,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const billedParts = (parts || 1) + (voice ? 0 : fillerParts);
   const totalCost = voice
     ? voiceNoteCost(voiceParts + fillerParts, copies)
-    : sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
+    : !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
     : activeGroup || activeInvite ? groupMessageCost(billedParts, textCopies, hasNft) : messageCost(billedParts, hasNft);
   const fileInput = (
     <input ref={fileRef} type="file" className="hidden"
@@ -2994,9 +2996,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}
                 totalCost={totalCost} send={() => void send()} sendVoice={sendVoice}
                 editing={!!editingMessage} cancelEdit={cancelEdit} editExpired={!!editingMessage && !canEdit(editingMessage, account, clock)}
-                instantReady={instant.ready} openInstant={sponsorUnits > 0 || instant.ready || !!instant.status?.exists ? () => setInstantOpen(true) : undefined}
+                walletOnly={!!burnPeer}
+                instantReady={!burnPeer && instant.ready} openInstant={!burnPeer && (sponsorUnits > 0 || instant.ready || !!instant.status?.exists) ? () => setInstantOpen(true) : undefined}
                 instantSlot={<>
-                  {(sponsorUnits > 0 || instant.ready || !!instant.status?.exists) && <>
+                  {!burnPeer && (sponsorUnits > 0 || instant.ready || !!instant.status?.exists) && <>
                   <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setInstantOpen(true)}
                     title={instant.ready ? 'Instant Messaging is on' : 'Send free messages without Anchor popups'}>
                     {instant.ready ? '⚡ Instant' : '⚡ Go instant'}

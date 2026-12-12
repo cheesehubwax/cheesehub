@@ -16,7 +16,7 @@ import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/
 export function CryptComposer({
   account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText, voice, setVoice,
   tooLong, bytes, maxBytes, parts, copies, voiceParts, voiceTxs, fillerParts = 0, setAttachingNft, busy, listHidden, agreed, setAgreed,
-  totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable,
+  totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable, walletOnly = false,
 }: {
   account: string; active: string; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined; nameFor: (id: string) => string;
   replyingTo: ReplyRef | null; setReplyingTo: (r: ReplyRef | null) => void; composerRef: RefObject<HTMLTextAreaElement>;
@@ -28,6 +28,8 @@ export function CryptComposer({
   totalCost: string; send: () => void; sendVoice: () => void;
   editing?: boolean; cancelEdit?: () => void; editExpired?: boolean; instantSlot?: ReactNode;
   instantReady?: boolean; openInstant?: () => void;
+  /** This chat's sends are always paid and approved in the wallet (ephemeral chats), so nothing can be scheduled or signed unattended. */
+  walletOnly?: boolean;
   /** Accounts that will receive this message; typing "@" offers them. Display only: nothing is fetched. */
   mentionable?: string[];
 }) {
@@ -141,7 +143,7 @@ export function CryptComposer({
       {delay && <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-cheese/50 bg-muted px-2 py-1 text-xs">
         <span className="flex-1">{delay.scheduled
           ? <>⏰ Queued — sending automatically in {formatLeft(delay.left)} (at {new Date(delay.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). Keep this tab open on this chat.</>
-          : <>⏳ Sending in {delay.left}s… (random delay){!instantReady && <span className="block text-muted-foreground">Tip: turn on ⚡ Instant Messaging so delayed messages sign by themselves when the wait ends, without a wallet popup.</span>}</>}</span>
+          : <>⏳ Sending in {delay.left}s… (random delay){!instantReady && !walletOnly && <span className="block text-muted-foreground">Tip: turn on ⚡ Instant Messaging so delayed messages sign by themselves when the wait ends, without a wallet popup.</span>}</>}</span>
         <Button size="sm" variant="outline" className="h-6 text-xs" onClick={() => setDelay(d => d && { ...d, left: 0 })}>{delay.scheduled ? 'Skip wait & send now' : 'Send now'}</Button>
         <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setDelay(null)}>Cancel</Button>
       </div>}
@@ -155,7 +157,8 @@ export function CryptComposer({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-64 space-y-2 text-xs">
             <p className="font-semibold">⏰ Schedule this message</p>
-            {!instantReady ? <>
+            {walletOnly ? <p className="text-muted-foreground">Messages in an ephemeral chat can't be scheduled: each one is paid from your wallet and has to be approved there when you send it.</p>
+            : !instantReady ? <>
               <p className="text-muted-foreground">⚡ Instant Messaging is required for scheduled sends, so messages can sign automatically in the background without wallet popups.</p>
               {openInstant && <Button size="sm" className="h-7 w-full bg-cheese text-xs text-primary-foreground hover:bg-cheese/90" onClick={() => { setSchedOpen(false); openInstant(); }}>⚡ Set up Instant Messaging</Button>}
             </> : pick !== null ? <>
