@@ -6,7 +6,7 @@ export default function Disclaimer() {
       <div className="container max-w-3xl py-12 space-y-8">
         <div>
           <h1 className="text-3xl font-bold text-cheese mb-2">Clause</h1>
-          <p className="text-sm text-muted-foreground">Last updated: August 2026</p>
+          <p className="text-sm text-muted-foreground">Last updated: December 2026</p>
         </div>
 
         <section className="space-y-4">
@@ -185,6 +185,28 @@ export default function Disclaimer() {
               </p>
               <p className="text-sm text-muted-foreground leading-relaxed mt-2">
                 Laws in your jurisdiction may classify activities involving digital assets, network resources, or token conversions as regulated financial products or services. CHEESERam is provided as a non-custodial utility only. You should consider whether CHEESERam could be a financial product or financial service in your jurisdiction and seek independent legal advice.
+              </p>
+            </div>
+
+            <div>
+              <h3 className="text-base font-semibold text-cheese">7.12 CHEESECrypt</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-1">
+                CHEESECrypt is client-side software for private, encrypted messaging on the WAX blockchain. Keys are created and kept on the user's own device, messages are encrypted and decrypted in the user's browser, and each message is written to the public WAX blockchain by a transaction the user's own account authorises. CHEESEHub does not operate a message server, relay or message database, does not hold any user's private key, and has no master key, backdoor or other means of reading, intercepting, altering, recalling or deleting a private message.
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                Fees are routed through the <code className="text-foreground bg-muted px-1 rounded">crypt.cheese</code> smart contract, which splits each fee within the same transaction and holds no user funds between transactions. Some ordinary messages may be sent without a fee from a limited shared allowance; this is a convenience that can change or end at any time and does not mean any message has been seen, selected or approved. Ephemeral chats are always paid for from the sender's own wallet.
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                <strong className="text-foreground">Lawful use only:</strong> CHEESECrypt and its privacy features — encryption, stealth delivery, ephemeral chats with one-use message keys, Quantum Shield rooms, the key lock and the optional Tor helper — are general-purpose privacy tools intended solely for lawful personal and business communication. They must not be used by anyone to plan, commit, conceal or profit from any crime or other wrongdoing, to evade sanctions or legal obligations, to harass or deceive others, or to share illegal content. CHEESEHub does not condone, encourage or knowingly assist any such use, and anyone who uses the software that way does so in breach of the Terms of Use and entirely on their own responsibility.
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                <strong className="text-foreground">Not anonymous and not immunity:</strong> privacy features reduce what others can learn; they do not make a user anonymous, untraceable or exempt from any law. Every message is a public transaction authorised by the sender's WAX account, so the sender, the time and the fee paid are permanently public. Stealth delivery hides the recipient, not the sender. Ending an ephemeral chat removes its keys and text from the app on a best-effort basis only: the encrypted data remains on the blockchain forever, the other person can copy anything they receive, and no guarantee is made that deleted keys cannot be recovered from a device. The Tor helper covers only the requests it supports. Several of these features are experimental, and no guarantee is made that any encryption will resist present or future attacks.
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                <strong className="text-foreground">User responsibility:</strong> users alone decide what to send and to whom, and are solely responsible for the content and consequences of their messages and for complying with every law that applies to them, including any duty to keep records and any local restriction on encryption or anonymising tools. CHEESEHub's inability to read private messages is a technical property of the software, not approval of or participation in any communication, and CHEESEHub is not a party to any conversation between users. To the fullest extent permitted by applicable law, no liability is accepted for any message sent or received, or for any use or misuse of CHEESECrypt or its privacy features by any person.
+              </p>
+              <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+                Public room listings are a curated, optional directory. Illegal or abusive listings are hidden from CHEESEHub when found or reported, as set out in the Terms of Use; this cannot alter blockchain data or what other websites display.
               </p>
             </div>
           </div>

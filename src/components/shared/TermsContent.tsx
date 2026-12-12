@@ -93,23 +93,43 @@ export function TermsContent() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-cheese">10. Prohibited Use</h2>
+        <h2 className="text-lg font-semibold text-cheese">10. Prohibited Use & Prohibited Persons</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          You agree not to use CHEESEHub for any unlawful purpose or in any way that could damage, disable, or impair the platform. Prohibited activities include, but are not limited to:
+          CHEESEHub is provided for lawful use only. It must not be used by anyone for a criminal, fraudulent, abusive or otherwise nefarious purpose, and its privacy features are not offered to help anyone hide wrongdoing. You agree not to use CHEESEHub for any unlawful purpose or in any way that could damage, disable, or impair the platform.
+        </p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          By using CHEESEHub you represent and warrant that:
+        </p>
+        <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
+          <li>You are not subject to any sanctions, asset freeze, embargo or similar restriction under any law that applies to you, are not acting for or on behalf of anyone who is, and are not otherwise barred by law from using software of this kind.</li>
+          <li>The digital assets you use on CHEESEHub are not the proceeds of crime and are not being used to fund or conceal any unlawful activity.</li>
+          <li>You are using CHEESEHub on your own initiative, for lawful purposes, and in compliance with every law that applies to you.</li>
+        </ul>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Prohibited activities include, but are not limited to:
         </p>
         <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
           <li>Engaging in any illegal activity, including money laundering, fraud, or financing of terrorism.</li>
+          <li>Planning, coordinating, soliciting, facilitating or concealing any crime, including extortion, blackmail, ransomware, theft, bribery, violence or threats of violence, and the trafficking of people, drugs, weapons or any other illegal goods or services.</li>
+          <li>Disguising the source, ownership or destination of funds, evading sanctions, or evading tax, reporting or other legal obligations.</li>
+          <li>Creating, sending, requesting, publishing or linking to material that sexually exploits or abuses children, intimate images shared without consent, material that promotes terrorism, or any other content that is illegal to possess or distribute.</li>
+          <li>Harassing, threatening, stalking, defaming, impersonating or deceiving any person, exposing another person's private information without consent, or running scams, phishing or other schemes to obtain funds, keys or credentials.</li>
+          <li>Sending unsolicited bulk messages, or distributing malware or malicious links.</li>
+          <li>Using encryption, stealth delivery, ephemeral chats, the Tor helper or any other privacy feature to obstruct a lawful investigation, to destroy or avoid creating records you are legally required to keep, or to evade any court order or other legal obligation.</li>
           <li>Maliciously exploiting smart contracts, vulnerabilities, or bugs for personal gain or to cause harm to others.</li>
           <li>Attempting to disrupt, interfere with, or compromise the security or integrity of the platform or its underlying infrastructure.</li>
           <li>Using automated systems, bots, or scripts to interact with the platform in a manner that could degrade performance or availability for other users.</li>
           <li>Submitting banner advertisements through CHEESEAds that contain racist, discriminatory, hateful, pornographic, sexually explicit, violent, defamatory, fraudulent, or otherwise illegal content.</li>
           <li>Submitting banner advertisements through CHEESEAds that promote or link to gambling services, crypto casinos, betting platforms, lotteries, or any other form of wagering — whether real-money or cryptocurrency-based.</li>
         </ul>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Any such use is unauthorised, is a breach of these Terms and ends your permission to use CHEESEHub. CHEESEHub does not condone, encourage or knowingly assist any such use. It may hide content from its interface and restrict or turn off any feature at any time without notice, and it will act on valid legal notices to the extent it is technically able to. You remain solely and personally responsible, legally and otherwise, for everything you do through CHEESEHub.
+        </p>
       </section>
 
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-cheese">11. CHEESECrypt Messaging</h2>
+        <h2 className="text-lg font-semibold text-cheese">11. CHEESECrypt Messaging & Privacy Features</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
           CHEESECrypt is client-side software for private, encrypted messaging on the WAX blockchain. Messages are encrypted in your browser and written directly to the WAX blockchain by your own wallet. CHEESEHub does not host, store, transmit, monitor, review or have access to message content, and cannot decrypt it.
         </p>
@@ -119,6 +139,20 @@ export function TermsContent() {
           <li><strong className="text-foreground">Keys:</strong> your private key exists only on your device and in your own backups. Lost keys and the messages encrypted for them cannot be recovered. CHEESECrypt gives forward secrecy only for key epochs you have destroyed: messages encrypted with keys that still exist, on your device or a correspondent's, remain readable. No guarantee is made that the encryption will resist all present or future attacks.</li>
           <li><strong className="text-foreground">Smart contract:</strong> fees are routed through the <code className="text-foreground bg-muted px-1 rounded">crypt.cheese</code> contract, which splits them in the same transaction and holds no user funds between transactions. It is provided as is. All fees, including listing fees, are non-refundable.</li>
           <li><strong className="text-foreground">No guarantee:</strong> no guarantee is made of delivery, privacy, anonymity or availability.</li>
+        </ul>
+        <h3 className="text-base font-semibold text-foreground">Privacy features and lawful use</h3>
+        <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
+          <li><strong className="text-foreground">Purpose:</strong> encryption, stealth delivery, ephemeral chats, one-use message keys, Quantum Shield rooms, the key lock and the Tor helper exist to protect ordinary, lawful private communication from unwanted exposure and data collection. They are not provided to help anyone commit, conceal or profit from wrongdoing, and using them for that purpose is prohibited under Section 10.</li>
+          <li><strong className="text-foreground">No immunity:</strong> using a privacy feature gives you no legal protection, exemption or immunity of any kind. You remain bound by every law that applies to you and fully accountable for what you send, request, receive and do.</li>
+          <li><strong className="text-foreground">Not anonymous:</strong> every message is a blockchain transaction authorised by your own WAX account, so the fact that your account sent something, when, and what it paid is permanently public and attributable to you. Stealth delivery hides who a message is for; it does not hide the sender. Activity patterns, timing and fees can be analysed by anyone, and no feature makes you untraceable.</li>
+          <li><strong className="text-foreground">Ephemeral chats:</strong> every proposal, acceptance and message in an ephemeral chat is paid for from your own wallet and individually approved by you. Ending a chat removes its keys and text from this app on a best-effort basis only. The encrypted data stays on the blockchain permanently, the other person can copy, photograph or record anything you send, and deleted keys cannot be guaranteed unrecoverable from a device. An ephemeral chat does not erase what happened and cannot be relied on to do so.</li>
+          <li><strong className="text-foreground">Record-keeping duties:</strong> if any law, regulation, court order, contract, employer or professional rule requires you to keep a communication, you must not use ephemeral chats or any other disappearing feature for it. Meeting such duties is your responsibility alone.</li>
+          <li><strong className="text-foreground">Tor helper:</strong> the optional Tor helper runs on your own device and hides your network address only for the requests it supports. Loading the website, wallet connections and some media are not covered. You are responsible for whether using such tools is lawful where you are.</li>
+          <li><strong className="text-foreground">Local restrictions:</strong> some places restrict or prohibit encryption, anonymising tools or private messaging software. If that applies to you, you must not use the affected features.</li>
+          <li><strong className="text-foreground">Contacting others:</strong> message requests and ephemeral chat proposals may only be sent to people for lawful purposes. Do not contact anyone who has declined, blocked or asked you to stop.</li>
+          <li><strong className="text-foreground">Experimental features:</strong> Quantum Shield rooms, ephemeral chats and one-use message keys are experimental. No guarantee is made that they will resist any present or future attack.</li>
+          <li><strong className="text-foreground">No monitoring is not approval:</strong> CHEESEHub cannot read, filter or screen private messages and holds no keys, so it has no message content to review or to hand to anyone. That technical limit is not consent to, approval of or participation in anything users send. CHEESEHub is not a party to any communication between users.</li>
+          <li><strong className="text-foreground">Free messages:</strong> where a message is sent without a fee from a limited shared allowance, that is a convenience only. It can change or end at any time and does not mean CHEESEHub has seen, selected, approved or sponsored the content of any message.</li>
         </ul>
         <h3 className="text-base font-semibold text-foreground">Public rooms and takedown policy</h3>
         <ul className="text-sm text-muted-foreground leading-relaxed list-disc list-inside space-y-2">
@@ -184,7 +218,7 @@ export function TermsContent() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-cheese">17. Limitation of Liability</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          To the fullest extent permitted by applicable law, the owner of this website, the CHEESE DAO, its contributors, members, developers, and any individuals or entities associated with the development or maintenance of CHEESEHub accept no liability for any direct, indirect, incidental, consequential, or punitive damages arising from your use of, or inability to use, the platform. This includes, but is not limited to, loss of funds, loss of profits, loss of data, or any other losses howsoever arising. Without limiting the above, no liability is accepted for any messages, user content or public room listings created by users; any exposure of information through public blockchain metadata; the loss or compromise of any key or backup; or the behaviour of any smart contract. Nothing in these terms excludes rights that cannot be excluded under applicable law, such as consumer guarantees.
+          To the fullest extent permitted by applicable law, the owner of this website, the CHEESE DAO, its contributors, members, developers, and any individuals or entities associated with the development or maintenance of CHEESEHub accept no liability for any direct, indirect, incidental, consequential, or punitive damages arising from your use of, or inability to use, the platform. This includes, but is not limited to, loss of funds, loss of profits, loss of data, or any other losses howsoever arising. Without limiting the above, no liability is accepted for any messages, user content or public room listings created by users; any use or misuse of encryption, stealth delivery, ephemeral chats, the Tor helper or any other privacy feature by any person; any exposure of information through public blockchain metadata; the loss or compromise of any key or backup; or the behaviour of any smart contract. Nothing in these terms excludes rights that cannot be excluded under applicable law, such as consumer guarantees.
         </p>
       </section>
 
@@ -192,7 +226,7 @@ export function TermsContent() {
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-cheese">18. Indemnification</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          To the fullest extent permitted by applicable law, you agree to indemnify and hold harmless the owner of this website, the CHEESE DAO, and its contributors, members and developers against any claims, losses, liabilities and expenses (including reasonable legal costs) arising from your use of CHEESEHub, any content you send, publish or list, or your breach of these terms or of any law.
+          To the fullest extent permitted by applicable law, you agree to indemnify and hold harmless the owner of this website, the CHEESE DAO, and its contributors, members and developers against any claims, losses, liabilities and expenses (including reasonable legal costs) arising from your use of CHEESEHub, any content you send, publish or list, your use of any privacy feature, or your breach of these terms or of any law.
         </p>
       </section>
 
