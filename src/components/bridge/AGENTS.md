@@ -3,3 +3,4 @@
 - BridgeChainLogo resolves supported deposit-network icons from bundled official assets; token rows use the shared TokenLogo resolver so missing-token fallbacks remain consistent.
 - Deposit and history panels use scoped global .alcor-panel semantic tokens to match the embed without changing CHEESEHub's theme.
 - WalletConnect keeps CHEESEWallet, CHEESESwap and ALCORBridge disabled (with a note) and ignores their open events on /crypt, because opening them sends account-named queries to public servers.
+- Deposit addresses are requested one chosen network at a time (`on`) and shown only after `parseDepositAddress` confirms the WAX account, network and that network's address shape; show `least` as the minimum and never a memo, because Alcor's addresses are personal and its `memo` field is internal. NEAR stays off the list while Alcor requires its own captcha.

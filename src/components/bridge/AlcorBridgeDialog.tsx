@@ -45,7 +45,7 @@ export function AlcorBridgeDialog({ open, onOpenChange }: { open: boolean; onOpe
             </span>
           </div>
           <DialogDescription className="text-sm text-muted-foreground">
-            Bridge USDC, USDT, ETH, BNB and POL from Ethereum, BNB Smart Chain or Polygon onto the WAX blockchain.
+            Bring USDC, USDT, ETH, BNB, POL and SOL from Ethereum, BNB Smart Chain, Polygon, Base, Solana, TON or Sui onto the WAX blockchain.
           </DialogDescription>
         </DialogHeader>
 
@@ -77,7 +77,7 @@ export function AlcorBridgeDialog({ open, onOpenChange }: { open: boolean; onOpe
               <div className="flex flex-col items-center justify-center gap-3 lg:flex-row lg:items-start lg:gap-0">
                 <div className="w-full max-w-[480px] shrink-0">
                   {agreed ? (
-                    <BridgeWidget recipient={accountName} />
+                    <BridgeWidget recipient={accountName} onUseDepositAddress={() => setTab("deposit")} />
                   ) : (
                     <div className="space-y-3 rounded-lg border border-border/50 bg-card/80 p-4 text-sm">
                       <p>The bridge is operated by Alcor, a third party. CHEESEHub never holds, routes or signs your funds. Check the network, token and amount before signing in your wallet.</p>

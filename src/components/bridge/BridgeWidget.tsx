@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ALCOR_WIDGET_ORIGIN, widgetUrl } from "@/lib/alcorBridge";
 
 /** Alcor's official inline widget. Only Alcor's origin may resize it. */
-export function BridgeWidget({ recipient }: { recipient: string | null }) {
+export function BridgeWidget({ recipient, onUseDepositAddress }: { recipient: string | null; onUseDepositAddress?: () => void }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(640);
 
@@ -30,6 +30,12 @@ export function BridgeWidget({ recipient }: { recipient: string | null }) {
         allow="clipboard-write"
         referrerPolicy="strict-origin-when-cross-origin"
       />
+      {onUseDepositAddress && (
+        <p className="text-xs text-center text-muted-foreground">
+          Sending from Solana, TON or Sui, or from an exchange? Wallets for those networks cannot connect inside this window.{" "}
+          <button type="button" onClick={onUseDepositAddress} className="text-cheese hover:underline">Use a deposit address instead</button>
+        </p>
+      )}
       <p className="text-xs text-center text-muted-foreground">
         Bridging out of WAX or Widget not loading?{" "}
         <a href={widgetUrl({ recipient }).replace("/embed/bridge", "/v/wax/bridge")} target="_blank" rel="noopener noreferrer" className="text-cheese hover:underline">
