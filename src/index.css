@@ -8,6 +8,13 @@
 
 @layer base {
   :root {
+    /* Ecosystem guide route colours, shared by its map and fee diagrams. */
+    --flow-nulled: 0 84% 70%;
+    --flow-liquidity: 213 94% 68%;
+    --flow-power: 48 96% 65%;
+    --flow-stake: 156 72% 60%;
+    --flow-swap: 269 97% 75%;
+    --flow-source: 38 92% 65%;
     --background: 45 20% 95%;
     --foreground: 30 20% 10%;
     --input-value-foreground: 30 20% 10%;
@@ -154,6 +161,18 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Data-driven route classes must stay outside Tailwind's purged utility layer. */
+.ecosystem-flow-nulled { color: hsl(var(--flow-nulled)); }
+.ecosystem-flow-liquidity { color: hsl(var(--flow-liquidity)); }
+.ecosystem-flow-power { color: hsl(var(--flow-power)); }
+.ecosystem-flow-stake { color: hsl(var(--flow-stake)); }
+.ecosystem-flow-swap { color: hsl(var(--flow-swap)); }
+.ecosystem-flow-source { color: hsl(var(--flow-source)); }
+.ecosystem-flow-neutral { color: hsl(var(--muted-foreground)); }
+.ecosystem-map-node:focus-visible { outline: none; }
+.ecosystem-map-node:focus-visible circle { stroke-width: 5; }
+.ecosystem-map-node:hover circle { stroke-width: 3; }
 
 @layer utilities {
   .cheese-glow {

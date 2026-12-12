@@ -4,6 +4,7 @@ import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '@/
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { FlowDiagram, type FlowStep } from '@/components/admin/FlowDiagram';
+import { EcosystemMapDialog } from '@/components/admin/EcosystemMapDialog';
 import { ShieldCheck, ArrowLeft } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
 
@@ -526,10 +527,13 @@ export default function AdminGuide() {
             <Link to="/admin" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4">
               <ArrowLeft size={14} /> Back to Dashboard
             </Link>
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <ShieldCheck size={28} weight="duotone" className="text-cheese" />
               CHEESE Ecosystem Guide
             </h1>
+            <EcosystemMapDialog />
+            </div>
             <p className="text-sm text-muted-foreground mt-1">
               Complete documentation of every dApp, its contracts, ownership, and fee flows.
             </p>
