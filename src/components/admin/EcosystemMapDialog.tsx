@@ -3,8 +3,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FLOW_LEGEND, protocolNodes, protocolRoutes, partnerNodes, partnerRoutes, type MapNode } from './ecosystemMapData';
+import { FLOW_LEGEND, protocolNodes, protocolRoutes, partnerNodes, partnerRoutes, selectMapRoutes, type MapNode, type MapRoute } from './ecosystemMapData';
 import { cn } from '@/lib/utils';
+
+function routeLabel(route: MapRoute) {
+  return route.allocations ? route.allocations.map(a => `${a.source}: ${a.label}`).join('; ') : route.label;
+}
 
 function curve(from: MapNode, to: MapNode, offset: number) {
   const dx = to.x - from.x, dy = to.y - from.y;
@@ -21,7 +25,7 @@ export function EcosystemMapDialog() {
   const markerId = useId().replace(/:/g, '');
   const nodes = view === 'protocol' ? protocolNodes : partnerNodes;
   const routes = view === 'protocol' ? protocolRoutes : partnerRoutes;
-  const visibleRoutes = selected === 'all' ? routes : routes.filter(r => r.from === selected || r.to === selected);
+  const visibleRoutes = selectMapRoutes(routes, selected);
   const connected = new Set(visibleRoutes.flatMap(r => [r.from, r.to]));
   const selectedNode = nodes.find(n => n.id === selected);
 
@@ -45,7 +49,6 @@ export function EcosystemMapDialog() {
         <div className="overflow-y-auto min-h-0 space-y-3">
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
             {FLOW_LEGEND.map(([kind, label]) => <span key={kind} className={`ecosystem-flow-${kind} flex items-center gap-1.5`}><span className="h-2 w-2 rounded-full bg-current" />{label}</span>)}
-            <span className="text-muted-foreground">Dashed → via a swap</span>
           </div>
           <div className="overflow-x-auto rounded-md border bg-card">
             <svg viewBox="0 0 1110 710" className="block w-full min-w-[760px]" aria-label="Ecosystem contract flow map">
@@ -55,7 +58,7 @@ export function EcosystemMapDialog() {
                 if (!from || !to) return null;
                 const siblings = visibleRoutes.filter(r => r.from === route.from && r.to === route.to);
                 const offset = 28 + siblings.indexOf(route) * 26;
-                return <path key={`${route.from}-${route.to}-${i}`} d={curve(from, to, offset)} fill="none" stroke="currentColor" strokeWidth={selected === 'all' ? 1.7 : 2.5} strokeOpacity={selected === 'all' ? 0.4 : 0.9} strokeDasharray={route.via ? '7 5' : undefined} markerEnd={`url(#${markerId}-${route.kind})`} className={`ecosystem-flow-${route.kind}`}><title>{route.from} → {route.to}: {route.label}{route.via ? ` (via ${route.via})` : ''}</title></path>;
+                return <path key={`${route.from}-${route.to}-${i}`} d={curve(from, to, offset)} fill="none" stroke="currentColor" strokeWidth={selected === 'all' ? 1.7 : 2.5} strokeOpacity={selected === 'all' ? 0.4 : 0.9} markerEnd={`url(#${markerId}-${route.kind})`} className={`ecosystem-flow-${route.kind}`}><title>{route.from} → {route.to}: {routeLabel(route)}</title></path>;
               })}
               {nodes.map(node => <g key={node.id} role="button" tabIndex={0} aria-label={`Show ${node.name} routes`} aria-pressed={selected === node.id} onClick={() => setSelected(selected === node.id ? 'all' : node.id)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(selected === node.id ? 'all' : node.id); } }} className={cn('ecosystem-map-node cursor-pointer', `ecosystem-flow-${node.kind}`, selected !== 'all' && !connected.has(node.id) && 'opacity-30')}>
                 <circle cx={node.x} cy={node.y} r="73" className="fill-card" stroke="currentColor" strokeWidth={selected === node.id ? 4 : 1.5} />
@@ -65,9 +68,9 @@ export function EcosystemMapDialog() {
             </svg>
           </div>
           <div className="border-t pt-3">
-            <h3 className="text-sm font-semibold mb-2">{selectedNode ? `${selectedNode.name} · incoming & outgoing` : 'All contract routes'}</h3>
+            <h3 className="text-sm font-semibold mb-2">{selectedNode ? `${selectedNode.name} · payment & distribution routes` : 'All contract routes'}</h3>
             <ul className="divide-y divide-border text-xs">
-              {visibleRoutes.map((route, i) => <li key={i} className="py-2 flex flex-col sm:flex-row gap-1 sm:gap-3"><span className={`ecosystem-flow-${route.kind} font-mono shrink-0 sm:w-64`}>{route.from} → {route.to}</span><span className="text-muted-foreground">{route.label}{route.via && <span className="font-medium"> · via {route.via}</span>}</span></li>)}
+              {visibleRoutes.map((route, i) => <li key={i} className="py-2 flex flex-col sm:flex-row gap-1 sm:gap-3"><span className={`ecosystem-flow-${route.kind} font-mono shrink-0 sm:w-64`}>{route.from} → {route.to}</span><span className="text-muted-foreground">{routeLabel(route)}</span></li>)}
             </ul>
           </div>
           <p className="text-xs text-muted-foreground">Percentages apply to the named payment or proceeds, not total holdings. Free CHEESECrypt messages use the sponsor budget; tips transfer directly between users. Read-only apps have no dedicated contract or fee route.</p>

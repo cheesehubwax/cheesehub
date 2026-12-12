@@ -1,6 +1,14 @@
 export type FlowKind = 'nulled' | 'liquidity' | 'power' | 'stake' | 'swap' | 'source' | 'neutral';
 export interface MapNode { id: string; name: string; caption: string; x: number; y: number; kind: FlowKind }
-export interface MapRoute { from: string; to: string; label: string; kind: FlowKind; via?: string }
+export interface MapRoute { from: string; to: string; label: string; kind: FlowKind; allocations?: { source: string; label: string }[] }
+export function selectMapRoutes(routes: MapRoute[], selected: string): MapRoute[] {
+  if (selected === 'all') return routes;
+  return routes.flatMap(route => {
+    if (route.from === selected || route.to === selected) return [route];
+    const allocations = route.allocations?.filter(allocation => allocation.source === selected);
+    return allocations?.length ? [{ ...route, allocations }] : [];
+  });
+}
 export const FLOW_LEGEND: [FlowKind, string][] = [
   ['nulled', 'Nulled'], ['liquidity', 'Liquidity'], ['power', 'PowerUp'],
   ['stake', 'Stake'], ['swap', 'Swap'], ['source', 'Source'],
@@ -12,12 +20,12 @@ export const protocolNodes: MapNode[] = [
   { id: 'cheeseburner', name: 'cheeseburner', caption: 'CHEESENull', x: 550, y: 110, kind: 'nulled' },
   { id: 'cheesepowerz', name: 'cheesepowerz', caption: 'CHEESEUp', x: 785, y: 110, kind: 'power' },
   { id: 'ram.chz', name: 'ram.chz', caption: 'CHEESERam', x: 315, y: 355, kind: 'stake' },
-  { id: 'crypt.cheese', name: 'crypt.cheese', caption: 'CHEESECrypt', x: 550, y: 355, kind: 'source' },
-  { id: 'cheesefeefee', name: 'cheesefeefee', caption: 'Creation fees', x: 785, y: 355, kind: 'source' },
+  { id: 'crypt.cheese', name: 'crypt.cheese', caption: 'CHEESECrypt', x: 315, y: 600, kind: 'source' },
+  { id: 'cheesefeefee', name: 'cheesefeefee', caption: 'Creation fees', x: 550, y: 600, kind: 'source' },
   { id: 'eosio.null', name: 'eosio.null', caption: 'Nulled · excluded', x: 1020, y: 110, kind: 'nulled' },
   { id: 'xcheeseliqst', name: 'xcheeseliqst', caption: 'Liquidity', x: 1020, y: 355, kind: 'liquidity' },
-  { id: 'eosio', name: 'eosio', caption: 'WAX system', x: 550, y: 600, kind: 'stake' },
-  { id: 'swap.alcor', name: 'swap.alcor', caption: 'DEX pools', x: 785, y: 600, kind: 'swap' },
+  { id: 'eosio', name: 'eosio', caption: 'WAX system', x: 785, y: 600, kind: 'stake' },
+  { id: 'swap.alcor', name: 'swap.alcor', caption: 'DEX pools', x: 785, y: 355, kind: 'swap' },
 ];
 export const protocolRoutes: MapRoute[] = [
   { from: 'user', to: 'cheesebannad', label: 'WAX · banner rental', kind: 'source' },
@@ -25,14 +33,10 @@ export const protocolRoutes: MapRoute[] = [
   { from: 'cheesebannad', to: 'cheesepowerz', label: '20% of rental WAX', kind: 'power' },
   { from: 'cheesebannad', to: 'ram.chz', label: '20% of rental WAX · RAM reserve', kind: 'stake' },
   { from: 'cheesebannad', to: 'swap.alcor', label: '50% of rental WAX + rounding remainder · buy CHEESE', kind: 'swap' },
-  { from: 'cheesebannad', to: 'eosio.null', label: '66% of bought CHEESE', kind: 'nulled', via: 'swap.alcor' },
-  { from: 'cheesebannad', to: 'xcheeseliqst', label: '34% of bought CHEESE', kind: 'liquidity', via: 'swap.alcor' },
   { from: 'eosio', to: 'cheeseburner', label: 'WAX · claimed vote rewards', kind: 'source' },
   { from: 'cheeseburner', to: 'eosio', label: '20% of claimed WAX · own CPU stake', kind: 'stake' },
   { from: 'cheeseburner', to: 'cheesepowerz', label: '5% of claimed WAX', kind: 'power' },
   { from: 'cheeseburner', to: 'swap.alcor', label: '75% of claimed WAX · buy CHEESE', kind: 'swap' },
-  { from: 'cheeseburner', to: 'eosio.null', label: '85% of bought CHEESE', kind: 'nulled', via: 'swap.alcor' },
-  { from: 'cheeseburner', to: 'xcheeseliqst', label: '15% of bought CHEESE', kind: 'liquidity', via: 'swap.alcor' },
   { from: 'user', to: 'cheesepowerz', label: 'CHEESE · CPU/NET request', kind: 'source' },
   { from: 'cheesepowerz', to: 'eosio.null', label: '100% of user CHEESE', kind: 'nulled' },
   { from: 'cheesepowerz', to: 'eosio', label: 'WAX reserve · powerup for recipient', kind: 'power' },
@@ -47,7 +51,15 @@ export const protocolRoutes: MapRoute[] = [
   { from: 'ram.chz', to: 'cheesepowerz', label: '25% of RAM-sale WAX', kind: 'power' },
   { from: 'ram.chz', to: 'cheeseburner', label: '25% of RAM-sale WAX', kind: 'stake' },
   { from: 'ram.chz', to: 'swap.alcor', label: '25% of RAM-sale WAX · buy CHEESE', kind: 'swap' },
-  { from: 'ram.chz', to: 'eosio.null', label: 'All CHEESE bought with that 25% RAM-sale WAX', kind: 'nulled', via: 'swap.alcor' },
+  { from: 'swap.alcor', to: 'eosio.null', label: 'Bought CHEESE', kind: 'nulled', allocations: [
+    { source: 'cheesebannad', label: '66% of bought CHEESE' },
+    { source: 'cheeseburner', label: '85% of bought CHEESE' },
+    { source: 'ram.chz', label: '100% of CHEESE bought with the 25% RAM-sale WAX' },
+  ] },
+  { from: 'swap.alcor', to: 'xcheeseliqst', label: 'Bought CHEESE', kind: 'liquidity', allocations: [
+    { source: 'cheesebannad', label: '34% of bought CHEESE' },
+    { source: 'cheeseburner', label: '15% of bought CHEESE' },
+  ] },
   { from: 'sponsor', to: 'crypt.cheese', label: 'CHEESE · sponsor deposit (funder only)', kind: 'source' },
   { from: 'user', to: 'crypt.cheese', label: 'Paid fees · voice, joins, keys, listings or paid fallback', kind: 'source' },
   { from: 'crypt.cheese', to: 'eosio.null', label: '80% of fee · sponsor pays free messages, sender pays paid fees', kind: 'nulled' },
