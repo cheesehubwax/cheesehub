@@ -23,24 +23,6 @@ function OwnerBadge({ owner }: { owner: string }) {
 }
 
 /* ── flow data ── */
-const burnerFlow: FlowStep[] = [
-  {
-    label: 'Vote Rewards (WAX)',
-    items: [
-      { pct: '20%', dest: 'Re-staked as CPU', highlight: 'stake' },
-      { pct: '5%', dest: 'cheesepowerz (CPU/NET for users)', highlight: 'power' },
-      { pct: '75%', dest: 'Swapped to CHEESE on Alcor', highlight: 'swap' },
-    ],
-  },
-  {
-    label: 'Resulting CHEESE',
-    items: [
-      { pct: '85%', dest: 'Burned (eosio.null)', highlight: 'burn' },
-      { pct: '15%', dest: 'xcheeseliqst (liquidity)', highlight: 'liq' },
-    ],
-  },
-];
-
 const adsFlow: FlowStep[] = [
   {
     label: 'Ad Payment (WAX)',
@@ -48,13 +30,13 @@ const adsFlow: FlowStep[] = [
       { pct: '10%', dest: 'cheeseburner', highlight: 'burn' },
       { pct: '20%', dest: 'cheesepowerz', highlight: 'power' },
       { pct: '20%', dest: 'ram.chz', highlight: 'stake' },
-      { pct: '50%', dest: 'Swapped to CHEESE on Alcor', highlight: 'swap' },
+      { pct: '50%', dest: 'Swapped to CHEESE on Alcor (plus any rounding remainder)', highlight: 'swap' },
     ],
   },
   {
     label: 'Resulting CHEESE',
     items: [
-      { pct: '66%', dest: 'Burned (eosio.null)', highlight: 'burn' },
+      { pct: '66%', dest: 'Nulled (eosio.null)', highlight: 'burn' },
       { pct: '34%', dest: 'xcheeseliqst (liquidity)', highlight: 'liq' },
     ],
   },
@@ -64,7 +46,7 @@ const feefeeCheesePath: FlowStep[] = [
   {
     label: 'User pays CHEESE (20% discount)',
     items: [
-      { pct: '66%', dest: 'Burned (eosio.null)', highlight: 'burn' },
+      { pct: '66%', dest: 'Nulled (eosio.null)', highlight: 'burn' },
       { pct: '34%', dest: 'xcheeseliqst (liquidity)', highlight: 'liq' },
     ],
   },
@@ -90,7 +72,7 @@ const powerupFlow: FlowStep[] = [
   {
     label: 'User sends CHEESE to cheesepowerz contract',
     items: [
-      { pct: '100%', dest: 'CHEESE burned (eosio.null)', highlight: 'burn' },
+      { pct: '100%', dest: 'CHEESE nulled (eosio.null)', highlight: 'burn' },
     ],
   },
   {
@@ -104,6 +86,7 @@ const powerupFlow: FlowStep[] = [
     items: [
       { pct: '5%', dest: 'cheeseburner (vote reward allocation)', highlight: 'stake' },
       { pct: '20%', dest: 'cheesebannad (ad revenue allocation)', highlight: 'fee' },
+      { pct: '25%', dest: 'ram.chz (WAX from RAM sold back to the contract)', highlight: 'fee' },
       { pct: '—', dest: 'WAX vote rewards (direct staking rewards)', highlight: 'swap' },
     ],
   },
@@ -120,19 +103,51 @@ const powerzCompoundFlow: FlowStep[] = [
   },
 ];
 
+const cryptFreeFlow: FlowStep[] = [
+  {
+    label: 'crypt.cheese::sendfree — text, NFTs, links, reactions and controls',
+    items: [
+      { pct: '0', dest: 'CHEESE paid by the sender (their account still supplies CPU/NET)', highlight: 'neutral' },
+      { pct: '80%', dest: 'Of the 0.0100 CHEESE per-part fee, paid from the sponsor balance → nulled (eosio.null)', highlight: 'burn' },
+      { pct: '20%', dest: 'Of that fee, from the sponsor balance → xcheeseliqst', highlight: 'liq' },
+      { pct: '—', dest: 'Recipients are notified by the action itself; no 0.0001 CHEESE transfer', highlight: 'neutral' },
+    ],
+  },
+  {
+    label: 'Sponsor budget (budget table)',
+    items: [
+      { pct: 'Deposit', dest: 'Only the funder account, memo "CHEESECrypt sponsor deposit" (deposit box on the crypt.cheese monitor card)', highlight: 'fee' },
+      { pct: '200 / 24h', dest: 'Default cap per 24-hour chain-time window, set with setbudget; no per-sender limit', highlight: 'neutral' },
+      { pct: 'Used up', dest: 'Off, unfunded or cap reached → the app sends the paid way until the next window', highlight: 'neutral' },
+    ],
+  },
+];
+
 const cryptFlow: FlowStep[] = [
   {
-    label: 'User pays CHEESE to crypt.cheese (same transaction as the message)',
+    label: 'User pays CHEESE to crypt.cheese (same transaction as sendmsg or payfee)',
     items: [
       { pct: '80%', dest: 'Nulled (eosio.null)', highlight: 'burn' },
       { pct: '20%', dest: 'xcheeseliqst (liquid staking)', highlight: 'liq' },
+      { pct: '0.0001', dest: 'CHEESE per part delivered to each recipient with the encrypted copy (not split)', highlight: 'neutral' },
       { pct: 'Change', dest: 'Refunded to the sender inline', highlight: 'neutral' },
     ],
   },
   {
-    label: 'Contract holds nothing',
+    label: 'Contract holds no user funds',
     items: [
       { pct: '—', dest: 'Pending rows exist only mid-transaction; reclaim refunds any orphan', highlight: 'neutral' },
+      { pct: '—', dest: 'The only CHEESE kept is the sponsor balance; takesponsor returns it to the funder', highlight: 'neutral' },
+    ],
+  },
+];
+
+const cryptTipFlow: FlowStep[] = [
+  {
+    label: '/tip in a chat (always paid and Anchor-signed)',
+    items: [
+      { pct: 'Tip', dest: 'Direct transfer from the sender to the message author — never through crypt.cheese', highlight: 'neutral' },
+      { pct: 'Fee', dest: 'The tip card is an ordinary paid message in the same transaction', highlight: 'fee' },
     ],
   },
 ];
@@ -152,7 +167,7 @@ const nullCheeseFlow: FlowStep[] = [
   {
     label: 'Resulting CHEESE from swap',
     items: [
-      { pct: '85%', dest: 'Burned (eosio.null)', highlight: 'burn' },
+      { pct: '85%', dest: 'Nulled (eosio.null)', highlight: 'burn' },
       { pct: '15%', dest: 'xcheeseliqst (liquidity)', highlight: 'liq' },
     ],
   },
@@ -199,6 +214,7 @@ const ramReserveFlow: FlowStep[] = [
     items: [
       { pct: '—', dest: 'Own WAX vote rewards, harvested max once per 24h', highlight: 'stake' },
       { pct: '—', dest: 'Manual "Fund WAX Pool" claim (any wallet)', highlight: 'swap' },
+      { pct: '20%', dest: 'Of every CHEESEAds banner rental (cheesebannad)', highlight: 'fee' },
     ],
   },
   {
@@ -257,6 +273,26 @@ const automation = [
     detail: 'Samples the WAX and CHEESE price of RAM and appends one sample per 12-hour UTC slot to a separate data branch. This history feeds the CHEESERam price charts (24h / 7d / all).',
   },
   {
+    name: 'Token price recorder',
+    schedule: 'Once per UTC day (four attempts)',
+    detail: 'Records the WAX price of every priced Alcor token plus the WAX/USD rate to the token-price-data branch, and refreshes the verified token registry and the daily currency rates file (fiat, BTC and ETH per USD). CHEESEFolio uses it to value past trades; the Treasuries tab uses the same rates to show figures in USD, BTC or ETH. Public market data only.',
+  },
+  {
+    name: 'Protocol treasuries logger',
+    schedule: 'Once per UTC day (six attempts)',
+    detail: 'GitHub workflow "Protocol Reserves History". Records what the 13 protocol accounts hold — liquid tokens, staked WAX, RAM and open liquidity positions — plus that moment\'s prices to the public protocol-history-data branch. It writes amounts and prices only, never a combined total; the admin-only Treasuries tab does the sums. A day is written only when every reading succeeded.',
+  },
+  {
+    name: 'Protocol treasuries rebuild',
+    schedule: 'Manual, one-off (about 12–15 minutes)',
+    detail: 'GitHub workflow "Protocol Reserves History Rebuild". Replays chain history to fill in every day back to the first protocol account (late December 2024), verifying the result against a live reading. Days already recorded are kept. Liquidity positions were only recorded from 12 Sep 2026, so earlier days leave them out and are marked; held tokens are valued at Alcor\'s daily market price for that day.',
+  },
+  {
+    name: 'RAM/CHEESE trader',
+    schedule: 'Runs on the owner\'s own machine (not GitHub)',
+    detail: 'Private local runner for rambo.chz, signing with the restricted ramtrader permission (linked only to cheeseburger::transfer, eosio::ramtransfer and ram.chz::claimvotes). Buys up to 100 CHEESE of RAM through ram.chz every 3 days (smaller or deferred when the contract\'s WAX reserve is low), sells when about 1% in profit without taking the payout pool below 100 CHEESE, keeps 5,000 CHEESE working capital and splits recorded profit 50% nulled / 50% xcheeseliqst. Tops up its own CPU through CHEESEUp. CHEESEHub does not host or run it and holds no key.',
+  },
+  {
     name: 'CHEESEAnal LP snapshotter',
     schedule: 'Twice daily (12h slots, eight ~3-hourly retries per slot)',
     detail: 'Records one liquidity snapshot per half-day UTC slot to the lp-history-data branch, covering every CHEESE and HOLE pool over the minimum on Alcor, Defibox and TacoSwap: pool liquidity in USD and tokens, CHEESE price per pair, providers and their positions (with each position\'s price range and in-range state), and daily volumes (Defibox market data plus full 24h TacoSwap exchangelog sweeps, once per UTC day). This history feeds the entire CHEESEAnal page at /anal — overview graphs, pool and account details, mini graphs, and the departed-providers tombstone — which is strictly snapshot-only and never reads live chain data.',
@@ -270,6 +306,7 @@ interface DApp {
   contracts: string[];
   owner: string;
   description: string;
+  details?: string[];
   feeNote?: string;
   flows?: { title: string; steps: FlowStep[] }[];
   pricingNote?: string;
@@ -303,7 +340,7 @@ const dapps: DApp[] = [
     name: 'CHEESENull',
     contracts: ['cheeseburner'],
     owner: 'CHEESE team',
-    description: 'Automated CHEESE burn engine powered by the cheeseburner smart contract. Users call the burn() action which claims WAX vote rewards from staked accounts, swaps the majority to CHEESE via Alcor DEX, and burns 85% of the resulting CHEESE. The remaining 15% goes to the xcheeseliqst liquidity pool. A portion of WAX is also re-staked and allocated to the powerup contract. No CHEESE is sent by the user — burns are funded entirely by vote rewards. No caller reward.',
+    description: 'Automated CHEESE nulling engine powered by the cheeseburner smart contract. Anyone can call its burn() action, which claims WAX vote rewards, swaps the majority to CHEESE via Alcor DEX, and nulls 85% of the resulting CHEESE (sent to eosio.null). The remaining 15% goes to xcheeseliqst. A portion of the WAX is also re-staked and allocated to the powerup contract. No CHEESE is sent by the user — everything is funded by vote rewards, plus the WAX cheeseburner receives from CHEESEAds (10% of each rental), CHEESERam (25% of RAM sale proceeds) and CHEESEFeeFee (50 WAX per WAX-paid fee). No caller reward.',
     flows: [
       { title: 'WAX Vote Rewards Split', steps: nullWaxFlow },
       { title: 'Resulting CHEESE Split', steps: nullCheeseFlow },
@@ -314,7 +351,7 @@ const dapps: DApp[] = [
     name: 'CHEESEAds',
     contracts: ['cheesebannad'],
     owner: 'CHEESE team',
-    description: 'Banner ad rental system for CHEESEHub. Users rent ad slots for a daily WAX fee. Each rental\'s WAX is split 10% to cheeseburner, 20% to cheesepowerz, 20% to ram.chz (RAM reserve) and 50% swapped to CHEESE on Alcor, of which 66% is nulled and 34% goes to xcheeseliqst.',
+    description: 'Banner ad rental system for CHEESEHub. Users rent ad slots for a daily WAX fee. Each rental\'s WAX is split 10% to cheeseburner, 20% to cheesepowerz, 20% to ram.chz (RAM reserve) and 50% swapped to CHEESE on Alcor, of which 66% is nulled and 34% goes to xcheeseliqst; any rounding remainder joins the buyback. This split took effect with the November 2026 contract update — before it, rentals went 25% cheeseburner, 25% cheesepowerz and 50% buyback, with nothing to ram.chz. The stats bar on /bannerads shows the running WAX sent to ram.chz. The contract\'s admins table also decides who can open this admin section and whose public rooms appear in CHEESECrypt\'s Discover list.',
     pricingNote: '100 WAX/day exclusive • 70 WAX/day shared (30% off) • cheesepromoz accounts get 50% discount (stacks with shared)',
     flows: [{ title: 'Fee Flow', steps: adsFlow }],
   },
@@ -323,7 +360,7 @@ const dapps: DApp[] = [
     name: 'CHEESEFeeFee',
     contracts: ['cheesefeefee'],
     owner: 'CHEESE team',
-    description: 'Fee routing contract used by WaxDAO-powered dApps (Farm, DAO). Users can pay creation fees in CHEESE (at a 20% discount) or in WAX. The contract handles token swaps and distributes proceeds to burning and liquidity.',
+    description: 'Fee routing contract used by WaxDAO-powered dApps (Farm, DAO). Users can pay creation fees in CHEESE (at a 20% discount) or in WAX. The contract handles token swaps and distributes proceeds to nulling and liquidity.',
     flows: [
       { title: 'CHEESE Payment Path', steps: feefeeCheesePath },
       { title: 'WAX Payment Path', steps: feefeeWaxPath },
@@ -334,8 +371,8 @@ const dapps: DApp[] = [
     name: 'CHEESEUp',
     contracts: ['cheesepowerz'],
     owner: 'CHEESE team',
-    description: 'Smart contract that converts CHEESE into CPU/NET resources for WAX users. Users send CHEESE (with configurable min/max limits) to the cheesepowerz contract. The contract burns 100% of the received CHEESE, calculates the WAX equivalent using the live Alcor pool rate, then executes the eosio powerup action from its WAX reserves. Memo format supports custom CPU/NET split and gifting to other accounts. WAX reserves are replenished by cheeseburner (5%) and cheesebannad (20% of ad rentals). Its own vote rewards are claimed and compounded automatically: every 24h + 5m the power-compound runner claims them, keeps 400 WAX liquid, and stakes any excess to cheesepowerz\'s own CPU.',
-    feeNote: 'No platform fee on top. User pays in CHEESE which is fully burned. WAX reserves fund the powerup.',
+    description: 'Smart contract that converts CHEESE into CPU/NET resources for WAX users. Users send CHEESE (with configurable min/max limits) to the cheesepowerz contract. The contract nulls 100% of the received CHEESE, calculates the WAX equivalent using the live Alcor pool rate, then executes the eosio powerup action from its WAX reserves. Memo format supports custom CPU/NET split and gifting to other accounts. WAX reserves are replenished by cheeseburner (5% of its vote rewards), cheesebannad (20% of ad rentals) and ram.chz (25% of RAM sale proceeds). Its own vote rewards are claimed and compounded automatically: every 24h + 5m the power-compound runner claims them, keeps 400 WAX liquid, and stakes any excess to cheesepowerz\'s own CPU.',
+    feeNote: 'No platform fee on top. User pays in CHEESE which is fully nulled. WAX reserves fund the powerup.',
     flows: [
       { title: 'PowerUp Flow', steps: powerupFlow },
       { title: 'Vote Reward Automation', steps: powerzCompoundFlow },
@@ -346,9 +383,26 @@ const dapps: DApp[] = [
     name: 'CHEESECrypt',
     contracts: ['crypt.cheese'],
     owner: 'CHEESE team',
-    description: 'End-to-end encrypted messaging on WAX. Messages, groups, NFT shares, voice notes and moderation controls are encrypted in the browser with keys locked to the user\'s WAX account; the chain only carries ciphertext. crypt.cheese is a zero-custody fee router: a CHEESE payment and the sendmsg action share one transaction, the fee is split on the spot and any change refunded inline, so the contract never keeps a balance. Standalone fees (500 CHEESE key creation, 100 CHEESE public room listing) go through payfee. reclaim refunds any payment left pending by an incomplete transaction.',
-    pricingNote: 'Contract defaults: 0.0100 CHEESE per message part plus 0.0001 CHEESE per recipient, uniform for text, NFTs, links and controls; 500 CHEESE key creation; 100 CHEESE non-refundable listing fee. Max 49 recipients and 35 parts per send.',
-    flows: [{ title: 'Fee Flow', steps: cryptFlow }],
+    description: 'End-to-end encrypted messaging on WAX. Direct chats, invite groups, public rooms, NFT shares, voice notes, reactions, tips and moderation controls are encrypted in the browser with keys locked to the user\'s WAX account through Anchor; the chain only carries ciphertext. crypt.cheese is a blind, zero-custody fee router: it registers no rooms, members or roles, and room authority, moderation and edits are enforced by the app, not the contract. Everyday messages are now free to the sender, paid for from a sponsor budget; voice, join requests, tips and the one-off fees stay user-paid.',
+    details: [
+      'Free messages (sendfree): text, NFT, link, reaction and control messages cost the sender no CHEESE. The contract pays the usual 0.0100 CHEESE per-part platform fee from its sponsor balance with the same 80/20 split, and skips the 0.0001 recipient transfer. The app uses this path only after reading an enabled, funded budget that covers the message.',
+      'Sponsor budget: only the funder account can add to it (memo "CHEESECrypt sponsor deposit"). Spending is capped per 24-hour window on chain time (default 200 CHEESE) with no per-sender limit, so one account could use a whole day\'s budget. When it is off, empty or used up, messages go the paid way until the next window. setbudget sets the cap, switch and funder; takesponsor returns unspent funds. The crypt.cheese card on the monitor shows status, today\'s usage and balance, and has the deposit box.',
+      'Paid path (payment + sendmsg in one transaction): always used for voice batches, join/rejoin requests and tips, and as the fallback for everything else. The fee is split on the spot and any change refunded inline.',
+      'One-off fees (payfee): 500 CHEESE key creation (raised from 100 when messages became free), 0.0100 CHEESE key publishing, 100 CHEESE non-refundable public room listing, 0.0100 CHEESE to update or unlist. Restoring or importing an existing key is free.',
+      'Instant Messaging (optional): the user adds a "cheesecrypt" permission linked only to crypt.cheese::sendfree, so free messages are signed by a browser-held key with no wallet pop-up. That permission cannot move tokens or call anything else. The key lives only in the tab and is dropped on lock or after the chosen idle limit (4 hours by default; 12, 24 or 72 hours selectable).',
+      'Resources: Greymass Fuel is switched off on CHEESECrypt for privacy, so each account pays its own CPU/NET, free messages included.',
+      'Public rooms: the Discover list is curated — only listings made by cheesebannad admins are shown, and admins can hide a room from the list on the monitor page (hiding never changes membership or chain data). New public rooms require Quantum Shield by default (ML-KEM-768 + Curve25519, experimental and not independently reviewed). Private invite groups hold up to 8 members, public rooms up to 50.',
+      'Shared room key (owner switch, off by default): room messages are sent once to eosio.null in a padded format with no room id on chain, for one normal per-part fee regardless of room size.',
+      'Tips: the tip itself is a direct transfer from sender to author in the same transaction and never passes through crypt.cheese; only the message fee does.',
+      'Local companions (run on the user\'s own machine, never by CHEESEHub): the Tor helper for private network reads and broadcasts, and Nightcrawler, an optional runner that sends synthetic free messages between accounts the user owns with sendfree-only keys and no paid fallback.',
+      'Limits to keep in mind: the chain still shows senders, recipients, message sizes and timing; messages are attributable to the sending account, not deniable; and nothing written to WAX can be deleted. The contract is not audited.',
+    ],
+    pricingNote: 'Text, NFTs, links, reactions and controls: free while the sponsor budget lasts, otherwise 0.0100 CHEESE per message part plus 0.0001 CHEESE per recipient per part. Voice: 0.0100 per part, up to 30 parts per batch. Join request: 0.0101 total. Key creation 500 CHEESE; public room listing 100 CHEESE, non-refundable. Group fees are shared, never multiplied per member. Max 49 recipients and 35 parts per send.',
+    flows: [
+      { title: 'Free Message Flow (sponsored)', steps: cryptFreeFlow },
+      { title: 'Paid Fee Flow', steps: cryptFlow },
+      { title: 'Tips', steps: cryptTipFlow },
+    ],
   },
   {
     id: 'amp',
@@ -415,6 +469,22 @@ const dapps: DApp[] = [
     feeNote: 'No fees and no transactions — CHEESEAnal is read-only and records no on-chain state of its own.',
   },
   {
+    id: 'folio',
+    name: 'CHEESEFolio',
+    contracts: [],
+    owner: 'CHEESE team',
+    description: 'Personal profit and loss tracker at /folio for the signed-in WAX account. It reads the account\'s full transaction history from chain history providers, stores it only in the browser, and works out cost basis, realised and unrealised profit per token, with live balances as the source of truth. Liquidity positions on Alcor, TacoSwap and Defibox are rolled into each token\'s row. Figures can be shown in WAX, USD, other currencies, BTC or ETH using the recorded daily price history; a price that was never recorded is shown as unknown rather than guessed. Supports custom portfolios and a single JSON backup file.',
+    feeNote: 'No fees and no transactions — read-only. History stays on the user\'s device; nothing is uploaded.',
+  },
+  {
+    id: 'bridge',
+    name: 'ALCORBridge',
+    contracts: [],
+    owner: 'Alcor',
+    description: 'Alcor\'s bridge shown in a pop-up, opened from the wallet menu and CHEESEWallet\'s "Bridge In" button (/bridge opens it too). Tabs: Bridge, Deposit Address and History. Alcor executes the bridge; CHEESEHub only presents it, asks the user to confirm they understand that, and adds no partner or referral tag.',
+    feeNote: 'Fees set by Alcor and the networks involved. No CHEESE fee and no revenue share.',
+  },
+  {
     id: 'wallet',
     name: 'CHEESEWallet',
     contracts: [],
@@ -479,12 +549,13 @@ export default function AdminGuide() {
           <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground space-y-2">
             <p><strong className="text-foreground">CHEESEHub</strong> is a unified platform for the CHEESE ecosystem on the WAX blockchain. It bundles multiple dApps — some built by the CHEESE team, others powered by WaxDAO, NFTHive, or Alcor — into a single interface.</p>
             <p>This guide explains what each dApp does, which smart contracts power it, who owns those contracts, and how fees flow through the system.</p>
+            <p><strong className="text-foreground">Protocol Monitor:</strong> the dashboard this guide belongs to has two tabs. <em>Contracts</em> checks the live settings of cheeseburner, cheesefeefee, cheesebannad, cheesepowerz, crypt.cheese and ram.chz. <em>Treasuries</em> values the 13 protocol accounts (liquid tokens, staked WAX, RAM and liquidity positions) with daily history, in WAX, USD, CHEESE, BTC or ETH; eosio.null is shown separately and never counted.</p>
             <p><strong className="text-foreground">Tokens:</strong> $CHEESE (<code className="text-[11px]">cheeseburger</code>) is the platform token. $HOLE (<code className="text-[11px]">hole.cheese</code>) is its sister token; the CHEESE/HOLE rate comes from Alcor pool 11051 and is shown on the homepage price bar.</p>
           </div>
 
           {/* Legend */}
           <div className="flex flex-wrap gap-2 text-[11px]">
-            <span className="rounded bg-red-500/20 text-red-300 px-2 py-0.5">Burn</span>
+            <span className="rounded bg-red-500/20 text-red-300 px-2 py-0.5">Nulled</span>
             <span className="rounded bg-blue-500/20 text-blue-300 px-2 py-0.5">Liquidity</span>
             <span className="rounded bg-yellow-500/20 text-yellow-300 px-2 py-0.5">PowerUp</span>
             <span className="rounded bg-emerald-500/20 text-emerald-300 px-2 py-0.5">Stake</span>
@@ -508,6 +579,12 @@ export default function AdminGuide() {
                 <AccordionContent>
                   <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">{dapp.description}</p>
+
+                    {dapp.details && (
+                      <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+                        {dapp.details.map((line) => <li key={line}>{line}</li>)}
+                      </ul>
+                    )}
 
                     {dapp.pricingNote && (
                       <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
