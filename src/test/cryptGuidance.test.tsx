@@ -83,11 +83,11 @@ describe('outside link warning', () => {
 });
 
 describe('chat links', () => {
-  it('renders web addresses as no-referrer links beside mentions and keeps the text unchanged', () => {
-    const { container } = render(<p><CryptMentionText text="@alice look https://example.com/x. ok" account="alice" /></p>);
-    expect(container.textContent).toBe('@alice look https://example.com/x. ok');
-    const link = screen.getByRole('link', { name: 'https://example.com/x' });
-    expect(link.getAttribute('href')).toBe('https://example.com/x');
+  it('renders ecosystem addresses as no-referrer links beside mentions and keeps the text unchanged', () => {
+    const { container } = render(<p><CryptMentionText text="@alice look https://alcor.exchange/x. ok" account="alice" /></p>);
+    expect(container.textContent).toBe('@alice look https://alcor.exchange/x. ok');
+    const link = screen.getByRole('link', { name: 'https://alcor.exchange/x' });
+    expect(link.getAttribute('href')).toBe('https://alcor.exchange/x');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByText('@alice')).toBeInTheDocument();

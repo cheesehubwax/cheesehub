@@ -8,6 +8,7 @@ import { MUTE_MINUTES, type MuteMinutes } from '@/lib/cryptInviteGroups';
 const MUTE_LABELS: Record<MuteMinutes, string> = { 15: '15 minutes', 60: '1 hour', 360: '6 hours', 1440: '24 hours' };
 import { parseReply, type ReplyRef } from '@/lib/cryptReply';
 import { CryptMentionText } from '@/components/crypt/CryptMentionText';
+import { CryptUnverifiedLinkNotice } from '@/components/crypt/CryptUnverifiedLinkNotice';
 import { CryptNftCard } from '@/components/crypt/CryptNftCard';
 import { CryptYoutubeEmbed } from '@/components/crypt/CryptYoutubeEmbed';
 import { splitYoutube } from '@/lib/cryptYoutube';
@@ -112,6 +113,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         {tip ? <CryptTipCard tip={tip} sender={m.from} txId={m.txId} nameFor={nameFor} /> : body != null ? parseNftMessage(body).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} autoplayKey={`${account}|${m.key}:${i}`} txId={m.txId} /> : <span key={i} className="block">{splitYoutube(seg.text).map((y, j) => y.type === 'youtube' ? <CryptYoutubeEmbed key={j} link={y.link} /> : <CryptMentionText key={j} text={y.text} account={account} />)}</span>) : <em className="opacity-70">{contacts[active] ? "Can't read this one: it was sent with a different key." : `Can't read yet: load ${active}'s public key first.`}</em>}
       </div>
+      {body != null && <CryptUnverifiedLinkNotice text={body} />}
       </>}
       {!hidden && reactions && reactions.length > 0 && <div className="mt-1 flex flex-wrap gap-1">
         {reactions.map(r => {

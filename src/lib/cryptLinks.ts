@@ -4,6 +4,33 @@
 export type LinkSegment = { type: 'text'; text: string } | { type: 'link'; text: string; href: string };
 export interface LinkSpan { start: number; end: number; href: string }
 
+// Exact hosts only: neither arbitrary subdomains nor lookalike suffixes inherit approval.
+const CHAT_LINK_HOSTS = new Set([
+  'alcor.exchange', 'www.alcor.exchange', 'explorer.alcor.exchange',
+  'atomichub.io', 'www.atomichub.io', 'wax.atomichub.io',
+  'wax.io', 'www.wax.io',
+  'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com',
+  'youtube-nocookie.com', 'www.youtube-nocookie.com', 'youtu.be',
+]);
+
+/** Clickability policy, not a content/legality verdict. Never contacts the destination. */
+export function isAllowedChatLink(href: string): boolean {
+  try {
+    const url = new URL(href);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port
+      && CHAT_LINK_HOSTS.has(url.hostname);
+  } catch { return false; }
+}
+
+/** Include malformed web URLs and non-web link forms, which remain inert text. */
+export function hasUnverifiedChatLinks(text: string): boolean {
+  for (const match of text.matchAll(CANDIDATE)) {
+    if (!isAllowedChatLink(trimTrailing(match[0]))) return true;
+  }
+  const remainder = text.replace(CANDIDATE, '');
+  return /(?:\b(?:www\.|[a-z0-9-]+\.onion\b)|\b(?:magnet:|ipfs:\/\/|ftp:\/\/))/i.test(remainder);
+}
+
 // Stops at whitespace, quotes, angle brackets, control characters and invisible/direction-changing characters.
 const CANDIDATE = /https?:\/\/[^\s<>"'`\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/gi;
 const CLOSERS: Record<string, string> = { ')': '(', ']': '[', '}': '{' };

@@ -5,6 +5,7 @@ import { cryptStorage } from '@/lib/cryptStorage';
 
 export const CRYPT_GUIDANCE = {
   'external-link': '↗️ Warning before opening an outside link',
+  'unverified-chat-link': '⚠️ Caution beside unverified message links',
   'direct-connection': '⚠️ Direct connection notice',
   'key-age': '🔄 Reminder to rotate an old key',
   'quantum-upgrade': '⚛️ Quantum Shield upgrade tip',

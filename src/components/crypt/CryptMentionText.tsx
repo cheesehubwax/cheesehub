@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { parseMentions } from '@/lib/cryptMentions';
-import { findLinks } from '@/lib/cryptLinks';
+import { findLinks, isAllowedChatLink } from '@/lib/cryptLinks';
 import { cn } from '@/lib/utils';
 
 /**
@@ -19,10 +19,10 @@ export function CryptMentionText({ text, account }: { text: string; account: str
     const before = text.slice(end, mark.start);
     end = mark.end;
     const shown = text.slice(mark.start, mark.end);
-    return <Fragment key={mark.start}>{before}{mark.href
+    return <Fragment key={mark.start}>{before}{mark.href && isAllowedChatLink(mark.href)
       ? <a href={mark.href} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer"
           className="break-all font-semibold text-cheese underline underline-offset-2 hover:text-cheese/80">{shown}</a>
-      : <span className={cn('font-semibold text-reply',
+      : mark.href ? <span className="break-all">{shown}</span> : <span className={cn('font-semibold text-reply',
           mark.account === account && 'rounded bg-reply/15 px-0.5 ring-1 ring-reply/30')}>{shown}</span>}</Fragment>;
   });
   return <>{parts}{text.slice(end)}</>;

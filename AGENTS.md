@@ -1,5 +1,7 @@
 # Agent rules
 
+- Crypt links use a local HTTPS allowlist; never scan decrypted URLs remotely (privacy).
+
 - CHEESECrypt private invites retain their original wire cap; public admissions use bounded complete multipart bootstraps for newcomers and owner-authenticated roster-digest predecessor deltas for existing members in one atomic transaction, preserving pairwise keys and first-public protection.
 
 - Crypt moderation: authenticated encrypted CG2 controls, owner-appointed admins for mute/collapse, chain-ordered authority, immutable first-public roster. Retain controls per account; re-derive before edits/unread/rendering. Bans omit future copies, never revoke keys. Mute intervals permanently hide their traffic/quotes. Collapse marks pre-edit digests, never deletes chain copies. Client validation continues after blind-router deployment to avoid explicit role/roster disclosure.

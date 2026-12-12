@@ -1,5 +1,32 @@
 import { describe, expect, it } from 'vitest';
-import { externalTarget, findLinks, networkExposure, splitLinks } from '@/lib/cryptLinks';
+import { externalTarget, findLinks, hasUnverifiedChatLinks, isAllowedChatLink, networkExposure, splitLinks } from '@/lib/cryptLinks';
+
+describe('ecosystem-only chat links', () => {
+  it('allows HTTPS Alcor, WAX AtomicHub, WAX and YouTube destinations', () => {
+    for (const url of ['https://alcor.exchange/', 'https://explorer.alcor.exchange/wax',
+      'https://wax.atomichub.io/explorer/asset/123', 'https://atomichub.io/', 'https://wax.io/',
+      'https://youtu.be/dQw4w9WgXcQ', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']) {
+      expect(isAllowedChatLink(url), url).toBe(true);
+    }
+  });
+  it('rejects arbitrary hosts, suffix tricks, subdomains, credentials and non-HTTPS URLs', () => {
+    for (const url of ['https://example.com/', 'https://alcor.exchange.evil.example/',
+      'https://evil.alcor.exchange/', 'https://аlcor.exchange/', 'https://alcor.exchange@evil.example/',
+      'https://user@alcor.exchange/', 'http://alcor.exchange/', 'https://alcor.exchange:8080/',
+      'javascript:alert(1)', 'https://file.onion/']) {
+      expect(isAllowedChatLink(url), url).toBe(false);
+    }
+  });
+  it('flags a mixed message without marking its links illegal or fetching them', () => {
+    expect(hasUnverifiedChatLinks('https://alcor.exchange/ and https://example.com/')).toBe(true);
+    expect(hasUnverifiedChatLinks('hello https://alcor.exchange/')).toBe(false);
+    expect(hasUnverifiedChatLinks('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe(false);
+    expect(hasUnverifiedChatLinks('ordinary message')).toBe(false);
+    expect(hasUnverifiedChatLinks('https://user@alcor.exchange/')).toBe(true);
+    for (const text of ['www.example.com', 'hidden.onion', 'magnet:?xt=abc', 'ipfs://abc'])
+      expect(hasUnverifiedChatLinks(text), text).toBe(true);
+  });
+});
 
 describe('chat link detection', () => {
   it('links web addresses and leaves sentence punctuation outside', () => {
