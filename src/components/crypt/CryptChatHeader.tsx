@@ -19,7 +19,7 @@ type Notice = { kind: 'joined' | 'leave' | 'friend' | 'friend-ok' | 'profile'; i
 /** Chat title bar: friend or group title, Members dropdown and per-chat actions. State lives in Messenger. */
 export function CryptChatHeader({
   account, active, activeGroup, activeInvite, keyAvatar, avatars, contacts, blocked, friendDeclines, setFriendDeclines,
-  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, onMarkRead, quantum, stealth,
+  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, onMarkRead, quantum, stealth, burner,
 }: {
   account: string; active: string | null; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined;
   keyAvatar?: CryptAvatar; avatars: Record<string, CryptAvatar>; contacts: Record<string, string>; blocked: string[];
@@ -47,6 +47,8 @@ export function CryptChatHeader({
   onMarkRead?: () => void;
   /** Quantum Shield for the open direct chat; `onStart` only when a handshake can be sent now. */
   quantum?: { on: boolean; onStart?: () => void };
+  /** Burner session for the open private chat (cryptBurner.ts); `onStart` only when a request can be sent now. */
+  burner?: { on: boolean; onStart?: () => void };
   /** Stealth delivery for the open private chat (cryptStealth.ts); absent for groups and rooms. */
   stealth?: { on: boolean; onChange: (on: boolean) => void };
 }) {
@@ -159,7 +161,7 @@ export function CryptChatHeader({
               <span className="break-words">Group</span>
               {membersDropdown(activeGroup.members, undefined, member => member !== account && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Edit nickname for ${member}`} title={`Edit nickname for ${member}`} onClick={() => setEditingFriend(member)}><Pencil className="h-3 w-3" /></Button>)}
               {searchButton && <span className="ml-auto flex items-center gap-1">{searchButton}</span>}
-            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{stealth?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Stealth delivery: your messages in this chat are addressed to eosio.null, not to this friend. Your account, the time and the size still show on chain.">👻 Stealth</span>}{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Experimental Quantum Shield: direct text uses a hybrid key; voice is unchanged. Not independently reviewed.">⚛️ Experimental</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
+            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{stealth?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Stealth delivery: your messages in this chat are addressed to eosio.null, not to this friend. Your account, the time and the size still show on chain.">👻 Stealth</span>}{burner?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Burner session: new text here is locked with a one-time key kept only in memory, and can't be opened once the session ends. The scrambled copies stay on chain.">🔥 Burner</span>}{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Experimental Quantum Shield: direct text uses a hybrid key; voice is unchanged. Not independently reviewed.">⚛️ Experimental</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
             {!activeGroup && !activeInvite && <span className="ml-auto flex items-center gap-1">
               {searchButton}
               <DropdownMenu>
@@ -172,6 +174,7 @@ export function CryptChatHeader({
                   {privacySub(active)}
                   {contacts[active] && onVerify && <DropdownMenuItem className={cn(verify === 'changed' && 'text-destructive focus:text-destructive')} onSelect={onVerify}
                     title="Compare safety numbers to confirm nobody swapped your keys">{verify === 'verified' ? '✅ Verified' : verify === 'changed' ? '⚠️ Key changed' : '🔐 Verify'}</DropdownMenuItem>}
+                  {burner?.onStart && <DropdownMenuItem title="Text you both send can be read only until the session ends. Both of you must be here to start it." onSelect={burner.onStart}>🔥 Start burner session</DropdownMenuItem>}
                   {quantum?.onStart && <DropdownMenuItem title="Experimental direct-chat testing; not independently reviewed" onSelect={quantum.onStart}>⚛️ Turn on Quantum Shield</DropdownMenuItem>}
                   {contacts[active] && <DropdownMenuItem onSelect={() => saveFriend(active, true)}>💾 Save to {FRIENDS_DIR}</DropdownMenuItem>}
                   <DropdownMenuSeparator />

@@ -89,13 +89,14 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       bare ? (m.from === account ? 'ml-auto py-1' : 'py-1') : m.from === account
         ? 'ml-auto rounded-lg px-3 py-2 bg-cheese/20 border border-cheese/30' : 'rounded-lg px-3 py-2 bg-muted',
       searchHit === 'match' && 'ring-1 ring-cheese/50', searchHit === 'current' && 'ring-2 ring-cheese bg-cheese/10',
+      m.burner && 'border border-dashed border-cheese/70',
       highlighted && 'ring-2 ring-reply bg-reply/10', reactionHighlighted && 'outline outline-2 outline-offset-2 outline-cheese', reportHighlighted && 'ring-2 ring-report bg-report/10', pinHighlighted && 'ring-2 ring-cheese bg-cheese/10')}>
       <div className="flex items-center gap-2 mb-1">
         {onOpenProfile ? <button type="button" onClick={() => onOpenProfile(m.from)} aria-label={`Open ${nameFor(m.from)}'s profile`} className="shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <PixelAvatar account={m.from} avatar={m.from === account ? keyAvatar : avatars[m.from]} className="h-6 w-6" />
         </button> : <PixelAvatar account={m.from} avatar={m.from === account ? keyAvatar : avatars[m.from]} className="h-6 w-6" />}
         <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-1 text-xs font-semibold leading-tight break-words">{onOpenProfile ? <button type="button" onClick={() => onOpenProfile(m.from)} title="Open profile" className="text-left hover:underline focus-visible:outline-none focus-visible:underline">{m.from === account ? `you · ${nameFor(account)}` : nameFor(m.from)}</button> : <span>{m.from === account ? `you · ${nameFor(account)}` : nameFor(m.from)}</span>}{badges && (badges.owner || badges.admin || badges.founder) && <span className="inline-flex items-center gap-1">
+        <p className="flex flex-wrap items-center gap-x-1 text-xs font-semibold leading-tight break-words">{onOpenProfile ? <button type="button" onClick={() => onOpenProfile(m.from)} title="Open profile" className="text-left hover:underline focus-visible:outline-none focus-visible:underline">{m.from === account ? `you · ${nameFor(account)}` : nameFor(m.from)}</button> : <span>{m.from === account ? `you · ${nameFor(account)}` : nameFor(m.from)}</span>}{m.burner && <span role="img" aria-label="Burner session message" title="Burner session: readable only until the session ends">🔥</span>}{badges && (badges.owner || badges.admin || badges.founder) && <span className="inline-flex items-center gap-1">
           {badges.owner && <RoleChip icon="👑" label="Owner" title="Room owner" />}
           {badges.admin && <RoleChip icon="🛡️" label="Admin" title="Room admin" />}
           {badges.founder && <RoleChip icon="⭐" label="Founder" title="Founding member" />}

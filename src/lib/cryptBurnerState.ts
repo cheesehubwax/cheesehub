@@ -1,0 +1,98 @@
+/**
+ * Burner sessions held by this tab: one-time secrets and session keys, in memory only.
+ *
+ * Nothing here is ever written to storage or sent anywhere. Every secret is a MaskedKey, so a lock
+ * (wipeAllMaskedKeys) overwrites them all at once; entries whose key was overwritten are treated as gone.
+ * A reload or a closed tab loses them, which is the point: the recorded ciphertext then stays closed.
+ */
+import { chainBefore, openBurnerMemo, newBurnerId, newBurnerKeyPair, BURNER_KEY_BYTES, type ChainPoint } from '@/lib/cryptBurner';
+import { wipeKey, type MaskedKey } from '@/lib/cryptMaskedKey';
+
+export interface BurnerPending { sid: string; ephPub: string; secret: MaskedKey; createdAt: number }
+export interface BurnerSession { sid: string; key: MaskedKey; /** Chain position of the request it grew from; the later request wins. */ request: ChainPoint; startedAt: number }
+
+const pending = new Map<string, BurnerPending>();
+const sessions = new Map<string, BurnerSession>();
+const listeners = new Set<() => void>();
+let version = 0;
+const id = (account: string, peer: string) => `${account}|${peer}`;
+const changed = () => { version++; for (const l of [...listeners]) l(); };
+
+export const burnerVersion = () => version;
+export function subscribeBurner(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** My waiting request to `peer`; null once its secret was overwritten. */
+export function burnerPending(account: string, peer: string): BurnerPending | null {
+  const p = pending.get(id(account, peer));
+  return p && !p.secret.wiped ? p : null;
+}
+/** The session this tab holds with `peer`; null once its key was overwritten. */
+export function burnerSession(account: string, peer: string): BurnerSession | null {
+  const s = sessions.get(id(account, peer));
+  return s && !s.key.wiped ? s : null;
+}
+
+/** Starts a request: a fresh one-time key pair, replacing (and overwriting) any earlier waiting request. */
+export function beginBurnerRequest(account: string, peer: string, now = Date.now()): BurnerPending {
+  const k = id(account, peer);
+  wipeKey(pending.get(k)?.secret);
+  const kp = newBurnerKeyPair();
+  const p: BurnerPending = { sid: newBurnerId(), ephPub: kp.publicKey, secret: kp.secret, createdAt: now };
+  pending.set(k, p);
+  changed();
+  return p;
+}
+
+/** Overwrites my waiting request (only the one named by `sid`, when given). */
+export function dropBurnerPending(account: string, peer: string, sid?: string): void {
+  const k = id(account, peer), p = pending.get(k);
+  if (!p || (sid && p.sid !== sid)) return;
+  wipeKey(p.secret); pending.delete(k);
+  changed();
+}
+
+/**
+ * Holds a new session key. When both friends asked at once there are two handshakes; both sides keep the one
+ * whose request is later on chain, so they always end up on the same key. Returns false (and overwrites the
+ * offered key) when the held session wins.
+ */
+export function establishBurnerSession(account: string, peer: string, s: BurnerSession): boolean {
+  if (!s.key || s.key.wiped || s.key.length !== BURNER_KEY_BYTES) return false;
+  const k = id(account, peer), held = burnerSession(account, peer);
+  if (held && held.sid === s.sid) { if (held.key !== s.key) wipeKey(s.key); return false; }
+  if (held && !chainBefore(held.request, s.request)) { wipeKey(s.key); return false; }
+  wipeKey(sessions.get(k)?.key);
+  sessions.set(k, s);
+  changed();
+  return true;
+}
+
+/** Overwrites the held session key (only the one named by `sid`, when given). Returns its id. */
+export function dropBurnerSession(account: string, peer: string, sid?: string): string | null {
+  const k = id(account, peer), s = sessions.get(k);
+  if (!s || (sid && s.sid !== sid)) return null;
+  wipeKey(s.key); sessions.delete(k);
+  changed();
+  return s.sid;
+}
+
+/** Overwrites every burner secret this tab holds (for one account, or all). */
+export function clearBurner(account?: string): void {
+  let any = false;
+  for (const m of [pending, sessions] as Map<string, BurnerPending | BurnerSession>[]) {
+    for (const [k, v] of m) {
+      if (account !== undefined && !k.startsWith(`${account}|`)) continue;
+      wipeKey('key' in v ? v.key : v.secret); m.delete(k); any = true;
+    }
+  }
+  if (any) changed();
+}
+
+/** Plain bytes of a memo sealed under the session this tab holds with `peer`; null otherwise. */
+export function openBurner(account: string, peer: string, memo: string): Uint8Array | null {
+  const s = sessions.get(id(account, peer));
+  return s ? openBurnerMemo(memo, s.key) : null;
+}

@@ -14,6 +14,7 @@
 import { cryptStorage } from '@/lib/cryptStorage';
 import { decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
+import { openBurner } from '@/lib/cryptBurnerState';
 
 /** Where stealth copies are addressed: the same account shared-key room copies use. */
 export const STEALTH_TO = KEY_PUBLISH_TO;
@@ -102,13 +103,15 @@ const rowId = (r: ChainMemo) => `${r.txId}:${r.from}:${r.memo}`;
  * friend (the account that authorised it on chain) and opens with that friend's current or earlier key; my
  * own copy is matched to the one friend whose key opens it. Room copies and other people's chats open with
  * none of these and are skipped. `cache` remembers the outcome per copy and must be replaced whenever the
- * key ring, the friends list or their earlier keys change.
+ * key ring, the friends list, their earlier keys or the held burner sessions change.
  */
 export function resolveStealthRows(rows: readonly ChainMemo[], key: MessagingKey, contacts: Record<string, string>,
   previous: Record<string, string[]> = {}, cache: Map<string, string> = new Map()): StealthResolved {
   const friends = Object.keys(contacts).filter(f => f !== key.account && contacts[f]);
   const opens = (memo: string, friend: string) =>
-    [contacts[friend], ...(previous[friend] ?? [])].some(pub => !!pub && decryptMemoBytesAny(memo, pub, key) !== null);
+    [contacts[friend], ...(previous[friend] ?? [])].some(pub => !!pub && decryptMemoBytesAny(memo, pub, key) !== null)
+    // Text of a burner session with this friend opens only with the session key held in this tab.
+    || openBurner(key.account, friend, memo) !== null;
   const out: ChainMemo[] = [];
   const incoming = new Set<string>();
   const seen = new Set<string>();

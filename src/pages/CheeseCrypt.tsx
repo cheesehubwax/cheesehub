@@ -119,6 +119,9 @@ import { fetchRoomMemos, loadPreviousKeys, applyContactRotation, senderKey, encr
 import { newPqcMaterial } from '@/lib/cryptPqcState';
 import { useCryptQuantum } from '@/hooks/useCryptQuantum';
 import { isPqcNotice } from '@/lib/cryptPqcHandshake';
+import { useBurnerVersion, useCryptBurner } from '@/hooks/useCryptBurner';
+import { sealBurnerMemo } from '@/lib/cryptBurner';
+import { BurnerBar, BurnerStartDialog } from '@/components/crypt/CryptBurner';
 import { QuantumOfferNotice, QuantumUpgradeBanner, QuantumUpgradeDialog } from '@/components/crypt/CryptQuantumUpgrade';
 import { isRotateNotice, loadRotation, markAnnounced, noticeMemos, pendingContactRotations, unannouncedFriends } from '@/lib/cryptKeyRing';
 import { PROFILE_RECIPIENTS_PER_TX } from '@/lib/cryptProfileNotes';
@@ -757,7 +760,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [persistRoomStream, privacyMode, roomStream, liveNulls, nullStream]);
   // Stealth private chats (cryptStealth.ts): my own eosio.null copies and friends' copies that open with a
   // friend's key become ordinary direct rows here, so every later step treats them like any private message.
-  const stealthCache = useMemo(() => new Map<string, string>(), [key, contacts, previousKeys]);
+  // Burner sessions (cryptBurner.ts): what this tab holds changes which copies open, so decoding follows it.
+  const burnerVersion = useBurnerVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stealthCache = useMemo(() => new Map<string, string>(), [key, contacts, previousKeys, burnerVersion]);
   const stealthSeen = useRef<StealthResolved>(NO_STEALTH);
   const stealth = useMemo(() => {
     if (!key || !hasFriends) return NO_STEALTH;
@@ -821,7 +827,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
 
   // Keys introduced by invite groups decrypt only that group's traffic (never DMs, never the Friends list).
   const scoped = useMemo(() => scopedKeys(inviteStore, account), [inviteStore, account]);
-  const decoded = useMemo(() => key ? decodeConversations(visibleMemos, key, contacts, clock, scoped, previousKeys) : [], [visibleMemos, key, contacts, clock, scoped, previousKeys]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const decodedAll = useMemo(() => key ? decodeConversations(visibleMemos, key, contacts, clock, scoped, previousKeys) : [], [visibleMemos, key, contacts, clock, scoped, previousKeys, burnerVersion]);
+  const burner = useCryptBurner({ account, key, entries: decodedAll, contacts, now: clock });
+  // Everything below sees neither the burner handshake notices nor session text that no longer opens.
+  const burnerVisible = burner.visible;
+  const decoded = useMemo(() => burnerVisible(decodedAll) as ConversationEntry[], [burnerVisible, decodedAll]);
   const cg2Events = useMemo<Cg2Event[]>(() => decoded.flatMap(c => c.control && c.usedKey && !c.voice
     ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []), [decoded]);
   // Creators of public rooms I asked to join: their listing key reads only their invite to that room.
@@ -1137,6 +1148,59 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return mine && theirs ? pq.roomKeyFor(theirs, mine) : null;
   };
   const [pqUpgradeOpen, setPqUpgradeOpen] = useState(false);
+  const [burnerStartOpen, setBurnerStartOpen] = useState(false);
+  /** One hidden burner notice (request, accept or end): an ordinary one-part private message. */
+  const sendBurnerNotice = async (peer: string, text: string): Promise<boolean> => {
+    if (!key || !contacts[peer]) return false;
+    const actions = buildSendMessageActions(account, isStealthChat(footprint, account, peer) ? ROOM_STREAM_TO : peer, [encryptDirectMemo(text, contacts[peer], key.secretKey)], [permission], false);
+    const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
+    if (r.success && r.txId) { [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms)); return true; }
+    setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
+    return false;
+  };
+  const burnerReady = (peer: string | null): peer is string => {
+    if (!key || !peer || !contacts[peer] || busy) return false;
+    if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return false; }
+    return true;
+  };
+  const startBurner = async () => {
+    const peer = active;
+    if (!burnerReady(peer)) return;
+    let request: ReturnType<typeof burner.begin>;
+    try { request = burner.begin(peer); } catch (e) { toast({ title: 'Burner session', description: (e as Error).message, variant: 'destructive' }); return; }
+    setBusy(true);
+    try {
+      // The one-time key is kept only once the request really went out.
+      if (await sendBurnerNotice(peer, request.text)) toast({ title: 'Burner session request sent', description: `It starts once ${nameFor(peer)} accepts. Keep this tab open until then.` });
+      else request.cancel();
+    } catch (e) { request.cancel(); setSendDeclined((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const acceptBurner = async () => {
+    const peer = active;
+    if (!burnerReady(peer)) return;
+    let answer: ReturnType<typeof burner.accept>;
+    try { answer = burner.accept(peer); } catch (e) { toast({ title: 'Burner session', description: (e as Error).message, variant: 'destructive' }); return; }
+    setBusy(true);
+    try {
+      if (await sendBurnerNotice(peer, answer.text)) { answer.commit(); toast({ title: 'Burner session on', description: 'New text in this chat can be read only until the session ends.' }); }
+      else answer.abort();
+    } catch (e) { answer.abort(); setSendDeclined((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  /** Overwrites this tab's key for the session first, then tells the friend so their side is overwritten too. */
+  const endBurner = async (sid: string, done: string) => {
+    const peer = active;
+    if (!key || !peer || !contacts[peer]) return;
+    const text = burner.end(peer, sid);
+    if (editingMessage?.burner) cancelEdit();
+    setBusy(true);
+    try {
+      if (await sendBurnerNotice(peer, text)) toast({ title: done });
+      else toast({ title: 'Your side is shredded, but your friend was not told', description: `${nameFor(peer)} still holds the key until they end it, lock, close the tab or 24 hours pass. Use "Tell ${nameFor(peer)} it ended" to try again.`, variant: 'destructive' });
+    } catch (e) { setSendDeclined((e as Error).message); }
+    finally { setBusy(false); }
+  };
   const pqFileRef = useRef<LockedKeyFile | null>(null);
   /** One-time Quantum Shield handshake notice: classical-encrypted, hidden from the chat, ordinary per-part fees. */
   const sendQuantumNotice = async (kind: 'offer' | 'accept') => {
@@ -1270,10 +1334,14 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const privateChat = !!active && !activeInvite && !activeGroup;
   const stealthHere = privateChat && isStealthChat(footprint, account, active);
   const directTo = stealthHere ? ROOM_STREAM_TO : active;
+  const burnerHere = privateChat && contacts[active] ? burner.statusFor(active) : null;
+  const burnerKey = burnerHere?.state.phase === 'active' ? burner.sendKey(active) : null;
   const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
   /** Sealed parts of one private-chat send plus its filler; `riding` counts notice parts already in the transaction. */
   const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
-    const seal = (t: string) => encryptDirectMemo(t, contacts[to], k.secretKey);
+    // A live burner session seals new text (and edits of its own messages); edits of ordinary messages stay ordinary.
+    const session = burnerKey && (!editingMessage || editingMessage.burner) ? burnerKey : null;
+    const seal = (t: string) => session ? sealBurnerMemo(t, session) : encryptDirectMemo(t, contacts[to], k.secretKey);
     const memos = splitMessage(textOut).map(seal);
     return [...memos, ...padMemos(fillerFor(memos.length + riding), seal)];
   };
@@ -1814,6 +1882,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       }
     }
     if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
+    if (editingMessage?.burner && !burnerKey) { toast({ title: 'That burner session has ended', description: 'Its messages can no longer be changed.', variant: 'destructive' }); return; }
     setBusy(true);
     try {
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
@@ -1841,6 +1910,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (!agreed) { toast({ title: 'Tick the Terms of Use box below the chat first', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can react once the shielded room key reaches you.', variant: 'destructive' }); return; }
+    // A reaction to a burner message is sealed with the same session key, so it goes when the message goes.
+    const burnerReact = privateChat && m.burner ? burnerKey : null;
+    if (privateChat && m.burner && !burnerReact) { toast({ title: 'That burner session has ended', variant: 'destructive' }); return; }
     const mine = !!pillsByTarget.get(targetRef(m.from, m.time))?.some(p => p.emoji === emoji && p.mine);
     const line = encodeReaction({ add: !mine, author: m.from, time: m.time, emoji, replace: true });
     setBusy(true);
@@ -1849,7 +1921,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, line), [permission], false)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, line), [permission], false)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, line, contacts, [permission], false)
-        : buildSendMessageActions(account, directTo, splitMessage(line).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
+        : buildSendMessageActions(account, directTo, splitMessage(line).map(p => burnerReact ? sealBurnerMemo(p, burnerReact) : encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
       const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
       actions.unshift(...notices.actions);
       const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
@@ -1863,6 +1935,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   /** Signs each batch of up to 30 parts in turn; parts already sent stay on chain if a later one fails. */
   const sendVoice = async () => {
     if (!key || !active || !voice || missingKeys.length || !agreed) return;
+    if (burnerKey) { toast({ title: 'Voice notes are off during a burner session', description: 'A voice note would be locked with your ordinary key and stay readable. End the burner session first if you want to send one.', variant: 'destructive' }); return; }
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
     setBusy(true);
@@ -2640,6 +2713,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         onReportRoom={activeListing && activeListing.creator !== account ? () => setReportingRoom(activeListing) : undefined}
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
         stealth={privateChat && active && contacts[active] ? { on: stealthHere, onChange: on => setFootprint(saveFootprint(setChatStealth(loadFootprint(), account, active, on))) } : undefined}
+        burner={burnerHere ? { on: burnerHere.state.phase === 'active',
+          onStart: (burnerHere.state.phase === 'none' || burnerHere.state.phase === 'lost') && !burnerHere.incoming ? () => { if (hiddenGuidance.includes('burner-start')) void startBurner(); else setBurnerStartOpen(true); } : undefined } : undefined}
         quantum={pqState ? { on: pqState.on, onStart: !pqState.on && !pqState.incoming && !pqState.outgoing ? () => { if (pq.upgraded) void sendQuantumNotice('offer'); else setPqUpgradeOpen(true); } : undefined } : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
@@ -2666,6 +2741,16 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         {pq.bannerVisible && !hiddenGuidance.includes('quantum-upgrade') && <QuantumUpgradeBanner onUpgrade={() => setPqUpgradeOpen(true)} onLater={pq.snooze} onNever={() => hideGuidance('quantum-upgrade')} />}
         {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
           cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
+        {burnerHere && active && (() => {
+          const st = burnerHere.state;
+          return <BurnerBar name={nameFor(active)} state={st} incoming={!!burnerHere.incoming} now={clock} busy={busy}
+            onAccept={() => void acceptBurner()} onIgnore={() => { if (burnerHere.incoming) burner.ignore(burnerHere.incoming.sid); }}
+            onEnd={() => { if (st.phase === 'active') void endBurner(st.sid, 'Burner session ended and keys shredded'); }}
+            onCancel={() => { if (st.phase === 'outgoing') void endBurner(st.sid, 'Burner session request cancelled'); }}
+            onTellEnded={() => { if (st.phase === 'lost') void endBurner(st.sid, `${nameFor(active)} was told the session ended`); }} />;
+        })()}
+        {active && <BurnerStartDialog open={burnerStartOpen && !!burnerHere} onOpenChange={setBurnerStartOpen} name={nameFor(active)} cost={messageCost(1)}
+          onStart={never => { setBurnerStartOpen(false); if (never) hideGuidance('burner-start'); void startBurner(); }} />}
         {activeInvite && activeQuantum && (() => {
           const plan = shieldPlan(activeInvite.invite.id);
           return plan ? <CryptRoomShieldBar view={plan.view} busy={busy} onUpgrade={() => setPqUpgradeOpen(true)} onAct={() => setPendingShield(activeInvite.invite.id)} /> : null;

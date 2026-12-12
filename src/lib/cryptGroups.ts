@@ -7,6 +7,7 @@ import {
 import { assembleVoice, parseVoicePart, type VoiceNote, type VoicePartMemo } from '@/lib/cryptVoice';
 import { isCg2, parseCg2, VOICE_REF_PREFIX, type Cg2, type ScopedKey } from '@/lib/cryptInviteGroups';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
+import { openBurner } from '@/lib/cryptBurnerState';
 
 export interface CryptGroup { id: string; members: string[] }
 const PREFIX = '\u0002CG1:';
@@ -86,7 +87,9 @@ export function buildGroupMessageActions(key: MessagingKey, group: CryptGroup, t
  * `igroup`: an invite (CG2) group id. `control`: a CG2 notice/invite (never shown as chat text).
  * `usedKey`: the partner public key that opened this entry, so invite groups can check the sender.
  */
-export type ConversationEntry = AssembledMessage & { group: CryptGroup | null; voice?: VoiceNote; igroup?: string; control?: Cg2; usedKey?: string };
+export type ConversationEntry = AssembledMessage & { group: CryptGroup | null; voice?: VoiceNote; igroup?: string; control?: Cg2; usedKey?: string;
+  /** Opened with a burner session key held only in this tab's memory (cryptBurner.ts). */
+  burner?: true };
 
 /** True only for genuine 1-on-1 traffic: never a CG1 group envelope or a CG2 invite-group copy. */
 export function isDirectMessage(m: ConversationEntry, account: string, other: string): boolean {
@@ -101,7 +104,7 @@ export function isDirectMessage(m: ConversationEntry, account: string, other: st
  */
 export function decodeConversations(memos: ChainMemo[], key: MessagingKey, contacts: Record<string, string>, now = Date.now(), scoped: ScopedKey[] = [], previous: Record<string, string[]> = {}): ConversationEntry[] {
   // Decrypt once; bucket by which key opened the memo ('' = the contact key).
-  const buckets = new Map<string, { usedKey: string | null; groupId: string | null; text: DecodedMemo[]; voice: VoicePartMemo[] }>();
+  const buckets = new Map<string, { usedKey: string | null; groupId: string | null; text: DecodedMemo[]; voice: VoicePartMemo[]; burner?: boolean }>();
   const bucket = (id: string, usedKey: string | null, groupId: string | null) => {
     let b = buckets.get(id);
     if (!b) { b = { usedKey, groupId, text: [], voice: [] }; buckets.set(id, b); }
@@ -113,6 +116,12 @@ export function decodeConversations(memos: ChainMemo[], key: MessagingKey, conta
     const partner = m.from === key.account ? m.to : m.from;
     let bytes = contacts[partner] ? decryptMemoBytesAny(m.memo, contacts[partner], key) : null;
     let b = bucket(`c:${partner}`, contacts[partner] ?? null, null);
+    // A burner session's text opens only with the session key this tab holds (cryptBurnerState.ts).
+    let burner = false;
+    if (!bytes && contacts[partner]) {
+      const opened = openBurner(key.account, partner, m.memo);
+      if (opened) { bytes = opened; burner = true; b = bucket(`b:${partner}`, contacts[partner], null); b.burner = true; }
+    }
     if (!bytes && contacts[partner]) {
       // A friend's keys from before their rotation still open past chats (bucketed by the key that opened them).
       for (const pub of previous[partner] ?? []) {
@@ -129,6 +138,7 @@ export function decodeConversations(memos: ChainMemo[], key: MessagingKey, conta
       }
     }
     const part = bytes ? parseVoicePart(bytes) : null;
+    if (part && burner) continue; // burner sessions carry text only
     if (part) b.voice.push({ txId: m.txId, time: m.time, from: m.from, to: m.to, part });
     else if (bytes || !b.groupId) b.text.push({ ...m, text: bytes ? bytesToText(bytes) : null });
   }
@@ -138,6 +148,7 @@ export function decodeConversations(memos: ChainMemo[], key: MessagingKey, conta
   for (const b of buckets.values()) {
     for (const m of assembleMessages(b.text)) {
       if (isCg2(m.text)) {
+        if (b.burner) continue; // filler and anything else room-shaped: a burner session never carries room controls
         if (m.missing || !b.usedKey) continue; // partial or unauthenticated CG2 data is never used
         const control = parseCg2(m.text);
         if (!control) continue;
@@ -153,7 +164,8 @@ export function decodeConversations(memos: ChainMemo[], key: MessagingKey, conta
         continue;
       }
       if (b.groupId) continue; // group-introduced keys never unlock direct or legacy-group messages
-      if (!m.text?.startsWith(PREFIX)) { texts.push({ ...m, group: null as CryptGroup | null, ...(b.usedKey ? { usedKey: b.usedKey } : {}) }); continue; }
+      if (!m.text?.startsWith(PREFIX)) { texts.push({ ...m, group: null as CryptGroup | null, ...(b.usedKey ? { usedKey: b.usedKey } : {}), ...(b.burner ? { burner: true as const } : {}) }); continue; }
+      if (b.burner) continue; // never a group envelope
       if (m.missing) continue; // partial metadata is never accepted as a group definition
       try {
         const raw = JSON.parse(m.text.slice(PREFIX.length));

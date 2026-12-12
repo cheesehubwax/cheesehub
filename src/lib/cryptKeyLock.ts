@@ -12,6 +12,7 @@ import { parseCryptBio, parseCryptName } from '@/lib/cryptNames';
 import { lockSessionKeys, type MessagingKey, type RetiredKey } from '@/lib/cheeseCrypt';
 import { openPqc, parseSealedPqc, sealPqc, wipePqc, type SealedPqc } from '@/lib/cryptPqcState';
 import { clearPqcMemo } from '@/lib/cryptPqcHandshake';
+import { clearBurner } from '@/lib/cryptBurnerState';
 import { domainSealKey, maskAndWipe, sameKey, wipeBytes, wipeKey, withUnmaskedKey, type MaskedKey } from '@/lib/cryptMaskedKey';
 
 export const LOCK_SCHEME = 'cheesecrypt-anchor-sig-v1';
@@ -39,6 +40,7 @@ export const clearVerifiedKeys = () => verifiedKeys.clear();
 export function wipeUnlockedSecrets(): void {
   verifiedKeys.clear();
   clearPqcMemo();
+  clearBurner();
   lockSessionKeys();
 }
 
