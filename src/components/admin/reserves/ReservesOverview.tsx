@@ -32,6 +32,7 @@ export function ReservesOverview(props: Props) {
   const gapDays = rows.filter((r) => r.gaps).length;
   const noLpDays = rows.filter((r) => r.noLp).length;
   const lpStart = liquidityStart(rows);
+  const includesLiquidity = metric === 'total' || metric === 'exOwn' || metric === 'pooled';
   const longSpan = rows.length > 366;
 
   return (
@@ -125,7 +126,7 @@ export function ReservesOverview(props: Props) {
                         {value != null && <div className="text-foreground/90">{fmtUsd(value, row.waxUsd)}</div>}
                         {since !== '—' && <div className="text-foreground/90">{since} since previous day</div>}
                         {row.rebuilt && <div className="text-muted-foreground">Rebuilt from chain history</div>}
-                        {row.noLp && <div className="text-muted-foreground">Liquidity positions were not recorded yet and are left out</div>}
+                        {includesLiquidity && row.noLp && <div className="text-muted-foreground">Liquidity positions were not recorded yet and are left out</div>}
                         {row.gaps && <div className="text-yellow-400 break-words">Not established, left off the line: {row.gaps}</div>}
                         <div className="text-muted-foreground">{fullDate(row.date)}</div>
                       </div>
@@ -138,7 +139,7 @@ export function ReservesOverview(props: Props) {
                     fill="hsl(var(--muted-foreground))" fillOpacity={0.08} strokeOpacity={0} ifOverflow="extendDomain"
                   />
                 )}
-                {lpStart && (
+                {includesLiquidity && lpStart && (
                   <ReferenceLine
                     x={lpStart} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4"
                     label={{ value: 'Liquidity recorded from here', position: 'insideTopRight', fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
@@ -160,7 +161,7 @@ export function ReservesOverview(props: Props) {
                 CHEESEAnal does not track, so they read slightly lower than days recorded live.
               </span>
             )}
-            {noLpDays > 0 && (
+            {includesLiquidity && noLpDays > 0 && (
               <span data-testid="reserves-no-liquidity-note">
                 Liquidity positions were not recorded {lpStart ? `before ${fullDate(lpStart)}` : 'on the days shown'}. Those days
                 count liquid tokens, staked WAX and RAM only{lpStart ? ', so the totals step up on that date' : ''}. Tokens
