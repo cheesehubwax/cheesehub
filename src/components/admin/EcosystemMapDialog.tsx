@@ -31,7 +31,7 @@ export function EcosystemMapDialog() {
       <DialogContent className="w-[calc(100%-1rem)] max-w-6xl max-h-[94dvh] overflow-hidden p-4 sm:p-6 flex flex-col gap-3">
         <DialogHeader className="pr-7 shrink-0">
           <DialogTitle className="text-cheese">CHEESE Ecosystem Map</DialogTitle>
-          <DialogDescription>Contract routes from the ecosystem guide · current allocations, not live balances.</DialogDescription>
+          <DialogDescription>Payments and protocol distributions · current allocations, not live balances.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
           <Tabs value={view} onValueChange={value => { setView(value); setSelected('all'); }}>
@@ -45,7 +45,7 @@ export function EcosystemMapDialog() {
         <div className="overflow-y-auto min-h-0 space-y-3">
           <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
             {FLOW_LEGEND.map(([kind, label]) => <span key={kind} className={`ecosystem-flow-${kind} flex items-center gap-1.5`}><span className="h-2 w-2 rounded-full bg-current" />{label}</span>)}
-            <span className="text-muted-foreground">Dashed → via a swap / NFT delivery contract</span>
+            <span className="text-muted-foreground">Dashed → via a swap</span>
           </div>
           <div className="overflow-x-auto rounded-md border bg-card">
             <svg viewBox="0 0 1110 710" className="block w-full min-w-[760px]" aria-label="Ecosystem contract flow map">
@@ -69,7 +69,6 @@ export function EcosystemMapDialog() {
             <ul className="divide-y divide-border text-xs">
               {visibleRoutes.map((route, i) => <li key={i} className="py-2 flex flex-col sm:flex-row gap-1 sm:gap-3"><span className={`ecosystem-flow-${route.kind} font-mono shrink-0 sm:w-64`}>{route.from} → {route.to}</span><span className="text-muted-foreground">{route.label}{route.via && <span className="font-medium"> · via {route.via}</span>}</span></li>)}
             </ul>
-            {selected === 'nft.hive' && <p className="text-xs text-muted-foreground">NFTHive ecosystem account. The guide does not specify a separate nft.hive allocation.</p>}
           </div>
           <p className="text-xs text-muted-foreground">Percentages apply to the named payment or proceeds, not total holdings. Free CHEESECrypt messages use the sponsor budget; tips transfer directly between users. Read-only apps have no dedicated contract or fee route.</p>
         </div>
