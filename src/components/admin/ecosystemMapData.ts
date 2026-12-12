@@ -15,7 +15,6 @@ export const FLOW_LEGEND: [FlowKind, string][] = [
 ];
 export const protocolNodes: MapNode[] = [
   { id: 'user', name: 'User', caption: 'Payment sender', x: 85, y: 355, kind: 'source' },
-  { id: 'sponsor', name: 'Funder', caption: 'Sponsor deposit', x: 85, y: 110, kind: 'source' },
   { id: 'cheesebannad', name: 'cheesebannad', caption: 'CHEESEAds', x: 315, y: 110, kind: 'source' },
   { id: 'cheeseburner', name: 'cheeseburner', caption: 'CHEESENull', x: 550, y: 110, kind: 'nulled' },
   { id: 'cheesepowerz', name: 'cheesepowerz', caption: 'CHEESEUp', x: 785, y: 110, kind: 'power' },
@@ -60,7 +59,6 @@ export const protocolRoutes: MapRoute[] = [
     { source: 'cheesebannad', label: '34% of bought CHEESE' },
     { source: 'cheeseburner', label: '15% of bought CHEESE' },
   ] },
-  { from: 'sponsor', to: 'crypt.cheese', label: 'CHEESE · sponsor deposit (funder only)', kind: 'source' },
   { from: 'user', to: 'crypt.cheese', label: 'Paid fees · voice, joins, keys, listings or paid fallback', kind: 'source' },
   { from: 'crypt.cheese', to: 'eosio.null', label: '80% of fee · sponsor pays free messages, sender pays paid fees', kind: 'nulled' },
   { from: 'crypt.cheese', to: 'xcheeseliqst', label: '20% of fee · sponsor pays free messages, sender pays paid fees', kind: 'liquidity' },
@@ -69,23 +67,4 @@ export const protocolRoutes: MapRoute[] = [
   { from: 'cheesefeefee', to: 'xcheeseliqst', label: '34% of CHEESE-path creation fee', kind: 'liquidity' },
   { from: 'cheesefeefee', to: 'cheeseburner', label: '50 WAX · WAX-path creation fee', kind: 'stake' },
   { from: 'cheesefeefee', to: 'swap.alcor', label: '215 WAX · buy WAXDAO for user (pool 1236)', kind: 'swap' },
-];
-export const partnerNodes: MapNode[] = [
-  { id: 'user', name: 'User', caption: 'Creator / sender', x: 85, y: 355, kind: 'source' },
-  { id: 'waxdaoescrow', name: 'waxdaoescrow', caption: 'CHEESEDrip', x: 320, y: 110, kind: 'source' },
-  { id: 'waxdaolocker', name: 'waxdaolocker', caption: 'CHEESELock', x: 550, y: 110, kind: 'source' },
-  { id: 'farms.waxdao', name: 'farms.waxdao', caption: 'CHEESEFarm', x: 320, y: 355, kind: 'stake' },
-  { id: 'dao.waxdao', name: 'dao.waxdao', caption: 'CHEESEDao', x: 550, y: 355, kind: 'source' },
-  { id: 'nfthivedrops', name: 'nfthivedrops', caption: 'CHEESEDrops', x: 320, y: 600, kind: 'source' },
-  { id: 'atomicassets', name: 'atomicassets', caption: 'NFT transfers', x: 785, y: 600, kind: 'neutral' },
-  { id: 'cheesefeefee', name: 'cheesefeefee', caption: 'Creation fees', x: 785, y: 355, kind: 'source' },
-];
-export const partnerRoutes: MapRoute[] = [
-  { from: 'user', to: 'waxdaoescrow', label: 'Tokens · scheduled drip deposit', kind: 'source' },
-  { from: 'user', to: 'waxdaolocker', label: 'Tokens / LP positions · timed lock', kind: 'source' },
-  { from: 'user', to: 'farms.waxdao', label: 'Reward tokens · farm funding; NFT stake registration (NFTs stay in wallet)', kind: 'stake' },
-  { from: 'user', to: 'dao.waxdao', label: 'DAO creation / proposals / votes (actions, not a fixed token split)', kind: 'neutral' },
-  { from: 'user', to: 'cheesefeefee', label: 'Farm / DAO creation · CHEESE or WAX fee', kind: 'source' },
-  { from: 'user', to: 'nfthivedrops', label: 'Purchase payment · drop terms', kind: 'source' },
-  { from: 'user', to: 'atomicassets', label: 'NFT transfer action · CHEESEAir / wallet', kind: 'neutral' },
 ];

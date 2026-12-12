@@ -2,8 +2,7 @@ import { useId, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { FLOW_LEGEND, protocolNodes, protocolRoutes, partnerNodes, partnerRoutes, selectMapRoutes, type MapNode, type MapRoute } from './ecosystemMapData';
+import { FLOW_LEGEND, protocolNodes, protocolRoutes, selectMapRoutes, type MapNode, type MapRoute } from './ecosystemMapData';
 import { cn } from '@/lib/utils';
 
 function routeLabel(route: MapRoute) {
@@ -20,27 +19,23 @@ function curve(from: MapNode, to: MapNode, offset: number) {
 }
 
 export function EcosystemMapDialog() {
-  const [view, setView] = useState('protocol');
   const [selected, setSelected] = useState('all');
   const markerId = useId().replace(/:/g, '');
-  const nodes = view === 'protocol' ? protocolNodes : partnerNodes;
-  const routes = view === 'protocol' ? protocolRoutes : partnerRoutes;
+  const nodes = protocolNodes;
+  const routes = protocolRoutes;
   const visibleRoutes = selectMapRoutes(routes, selected);
   const connected = new Set(visibleRoutes.flatMap(r => [r.from, r.to]));
   const selectedNode = nodes.find(n => n.id === selected);
 
   return (
-    <Dialog onOpenChange={open => { if (!open) { setSelected('all'); setView('protocol'); } }}>
+    <Dialog onOpenChange={open => { if (!open) setSelected('all'); }}>
       <DialogTrigger asChild><Button variant="outline" size="sm" className="text-cheese">🗺️ MAP</Button></DialogTrigger>
       <DialogContent className="w-[calc(100%-1rem)] max-w-6xl max-h-[94dvh] overflow-hidden p-4 sm:p-6 flex flex-col gap-3">
         <DialogHeader className="pr-7 shrink-0">
           <DialogTitle className="text-cheese">CHEESE Ecosystem Map</DialogTitle>
           <DialogDescription>Payments and protocol distributions · current allocations, not live balances.</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <Tabs value={view} onValueChange={value => { setView(value); setSelected('all'); }}>
-            <TabsList><TabsTrigger value="protocol">Protocol</TabsTrigger><TabsTrigger value="partners">Partners & tokens</TabsTrigger></TabsList>
-          </Tabs>
+        <div className="flex justify-end shrink-0">
           <Select value={selected} onValueChange={setSelected}>
             <SelectTrigger aria-label="Contract routes" className="w-full sm:w-56"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All routes</SelectItem>{nodes.map(n => <SelectItem key={n.id} value={n.id}>{n.name}</SelectItem>)}</SelectContent>

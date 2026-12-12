@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { partnerNodes, partnerRoutes, protocolNodes, protocolRoutes, selectMapRoutes } from '@/components/admin/ecosystemMapData';
+import { protocolNodes, protocolRoutes, selectMapRoutes } from '@/components/admin/ecosystemMapData';
 
 describe('ecosystem map route integrity', () => {
-  it('excludes returns to users, recipients and the sponsor from both maps', () => {
-    const routes = [...protocolRoutes, ...partnerRoutes];
-    expect(routes.filter(route => ['user', 'recipient', 'sponsor'].includes(route.to))).toEqual([]);
-    expect(protocolRoutes.some(route => route.from === 'sponsor' && route.to === 'crypt.cheese')).toBe(true);
+  it('excludes returns to users and recipients', () => {
+    expect(protocolRoutes.filter(route => ['user', 'recipient'].includes(route.to))).toEqual([]);
   });
 
   it('keeps protocol distributions to nulled assets and liquidity', () => {
@@ -46,7 +44,6 @@ describe('ecosystem map route integrity', () => {
 
   for (const [name, nodes, routes] of [
     ['protocol', protocolNodes, protocolRoutes],
-    ['partners', partnerNodes, partnerRoutes],
   ] as const) {
     it(`${name}: every route connects distinct known accounts`, () => {
       const ids = new Set(nodes.map(node => node.id));
