@@ -21,7 +21,7 @@ export const protocolNodes: MapNode[] = [
 ];
 export const protocolRoutes: MapRoute[] = [
   { from: 'user', to: 'cheesebannad', label: 'WAX · banner rental', kind: 'source' },
-  { from: 'cheesebannad', to: 'cheeseburner', label: '10% of rental WAX', kind: 'nulled' },
+  { from: 'cheesebannad', to: 'cheeseburner', label: '10% of rental WAX', kind: 'stake' },
   { from: 'cheesebannad', to: 'cheesepowerz', label: '20% of rental WAX', kind: 'power' },
   { from: 'cheesebannad', to: 'ram.chz', label: '20% of rental WAX · RAM reserve', kind: 'stake' },
   { from: 'cheesebannad', to: 'swap.alcor', label: '50% of rental WAX + rounding remainder · buy CHEESE', kind: 'swap' },
@@ -45,7 +45,7 @@ export const protocolRoutes: MapRoute[] = [
   { from: 'eosio', to: 'ram.chz', label: 'WAX · RAM sale proceeds / own vote rewards', kind: 'source' },
   { from: 'ram.chz', to: 'eosio', label: '25% of RAM-sale WAX · own CPU stake', kind: 'stake' },
   { from: 'ram.chz', to: 'cheesepowerz', label: '25% of RAM-sale WAX', kind: 'power' },
-  { from: 'ram.chz', to: 'cheeseburner', label: '25% of RAM-sale WAX', kind: 'nulled' },
+  { from: 'ram.chz', to: 'cheeseburner', label: '25% of RAM-sale WAX', kind: 'stake' },
   { from: 'ram.chz', to: 'swap.alcor', label: '25% of RAM-sale WAX · buy CHEESE', kind: 'swap' },
   { from: 'ram.chz', to: 'eosio.null', label: 'All CHEESE bought with that 25% RAM-sale WAX', kind: 'nulled', via: 'swap.alcor' },
   { from: 'sponsor', to: 'crypt.cheese', label: 'CHEESE · sponsor deposit (funder only)', kind: 'source' },
@@ -55,7 +55,7 @@ export const protocolRoutes: MapRoute[] = [
   { from: 'user', to: 'cheesefeefee', label: 'Creation fee · CHEESE path or 265 WAX path', kind: 'source' },
   { from: 'cheesefeefee', to: 'eosio.null', label: '66% of CHEESE-path creation fee', kind: 'nulled' },
   { from: 'cheesefeefee', to: 'xcheeseliqst', label: '34% of CHEESE-path creation fee', kind: 'liquidity' },
-  { from: 'cheesefeefee', to: 'cheeseburner', label: '50 WAX · WAX-path creation fee', kind: 'nulled' },
+  { from: 'cheesefeefee', to: 'cheeseburner', label: '50 WAX · WAX-path creation fee', kind: 'stake' },
   { from: 'cheesefeefee', to: 'swap.alcor', label: '215 WAX · buy WAXDAO for user (pool 1236)', kind: 'swap' },
 ];
 export const partnerNodes: MapNode[] = [
