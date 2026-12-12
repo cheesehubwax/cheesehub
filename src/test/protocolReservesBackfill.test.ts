@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { historyPoint, valueStored } from '@/lib/protocolReserves';
 import {
-  GIFTED_RAM_BYTES, OMITTED_ALCOR, compareWithLive, coversAccount, dayPrices, derivedPrices, holdingsFromRows,
-  isWritableRebuild, mergeDeltas, parseDelta, pickLpSlot, positionsFromLp, ramPriceAt, rebuildDay, rowsAsOf,
+  GIFTED_RAM_BYTES, LP_UNRECORDED, OMITTED_ALCOR, OMITTED_ALL_LP, compareWithLive, coversAccount, dayPrices, derivedPrices, holdingsFromRows,
+  isWritableRebuild, mergeDeltas, parseDelta, pickLpSlot, positionsFromLp, ramPriceAt, rebuildDay, rebuildMoment, rowsAsOf,
   type Delta, type LpSnapDay,
 } from '@/lib/protocolReservesBackfill';
 
@@ -174,6 +174,39 @@ describe('rebuilding past reserves from chain history', () => {
     expect(point.gaps).toEqual({ beta: ['account', 'cheese', 'tokens'], gamma: ['tokens', 'account'] });
     expect(point.omitted).toContain(OMITTED_ALCOR);
     expect(isWritableRebuild({ ...day, prices: {} })).toBe(false);
+  });
+
+  it('rebuilds a day before liquidity was recorded at midnight, and skips a later day without a snapshot', () => {
+    const slots = [{ date: '2026-09-12', t: 111 }, { date: '2026-09-14T00', t: 333 }];
+    expect(rebuildMoment(slots, '2026-09-12', '2026-09-12')).toEqual({ at: 111, slot: slots[0] });
+    expect(rebuildMoment(slots, '2025-03-01', '2026-09-12')).toEqual({ at: Date.UTC(2025, 2, 1), slot: null });
+    expect(rebuildMoment(slots, '2026-09-13', '2026-09-12')).toBeNull();
+  });
+
+  it('marks a day before liquidity was recorded instead of failing it or showing pooled as zero', () => {
+    const alpha = mergeDeltas([[
+      res(T - HOUR, 'alpha', 1000 - GIFTED_RAM_BYTES + 1000), stake(T - HOUR, 'alpha', 'alpha', 100),
+      bal(T - HOUR, 'cheeseburger', 'CHEESE', 50), bal(T - HOUR, 'eosio.token', 'WAX', 10), bal(T - HOUR, 'swap.taco', 'CHEHOL', 4),
+    ]]).deltas;
+    const day = rebuildDay({
+      at: T, accounts: [{ account: 'alpha', deltas: alpha, createdAt: T - 100 * HOUR, unreliable: [] }],
+      lp: LP_UNRECORDED, prices: { 'cheeseburger:CHEESE': 2 }, waxUsd: 0.01, ramPricePerByte: 0.5, nulledCheese: 1000,
+    });
+    expect(day.noLp).toBe(true);
+    expect(day.omitted).toEqual([OMITTED_ALL_LP]);
+    expect(day.accounts[0].failed).toEqual([]);
+    expect(day.accounts[0].positions).toEqual([]);
+    expect(JSON.stringify(day)).not.toMatch(/"(wax|total|totals|byAsset|usd|value|exOwn)"/);
+    const point = historyPoint('2025-03-01', JSON.parse(JSON.stringify(day)))!;
+    // 10 WAX + 50 CHEESE×2 + 100 staked + 2000 bytes×0.5; nothing pooled is counted.
+    expect(point).toMatchObject({ noLp: true, rebuilt: true, gaps: {}, total: 1210, pooled: 0 });
+    // A day with a snapshot is not marked.
+    const later = rebuildDay({
+      at: T, accounts: [{ account: 'alpha', deltas: alpha, createdAt: T - 100 * HOUR, unreliable: [] }],
+      lp: positionsFromLp(cheeseDay, holeDay, ['alpha']), prices: { 'cheeseburger:CHEESE': 2 }, waxUsd: 0.01, ramPricePerByte: 0.5, nulledCheese: 1000,
+    });
+    expect(later.noLp).toBeUndefined();
+    expect(historyPoint('2026-09-15', later)!.noLp).toBe(false);
   });
 
   it('passes the live check when any nearby instant matches and flags a real difference', () => {

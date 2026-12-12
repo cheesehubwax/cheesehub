@@ -40,6 +40,8 @@ export interface SeriesRow extends Record<MetricKey, number | null> {
   rebuilt: boolean;
   /** What could not be established that day; such a day is left off the lines. */
   gaps: string;
+  /** Liquidity positions were not recorded that day: `pooled` is null and the totals leave it out. */
+  noLp: boolean;
 }
 
 export function trimRange(points: ReservesHistoryPoint[], range: RangeKey): ReservesHistoryPoint[] {
@@ -49,13 +51,18 @@ export function trimRange(points: ReservesHistoryPoint[], range: RangeKey): Rese
 
 const EMPTY = { total: null, exOwn: null, pooled: null, staked: null, liquid: null, ram: null };
 
-/** All accounts combined. A day with any unestablished part is left off every line. */
+/**
+ * All accounts combined. A day with any unestablished part is left off every line.
+ * On a day before liquidity was recorded, pooled is unknown (never zero) and the
+ * totals are what is left: liquid tokens, staked WAX and RAM.
+ */
 export function overviewSeries(points: ReservesHistoryPoint[]): SeriesRow[] {
   return points.map((p) => {
     const gaps = gapText(p.gaps);
-    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps };
+    const noLp = Boolean(p.noLp);
+    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
-    return { ...base, total: p.total, exOwn: p.exOwn, pooled: p.pooled, staked: p.staked, liquid: p.liquid, ram: p.ram };
+    return { ...base, total: p.total, exOwn: p.exOwn, pooled: noLp ? null : p.pooled, staked: p.staked, liquid: p.liquid, ram: p.ram };
   });
 }
 
@@ -63,12 +70,19 @@ export function overviewSeries(points: ReservesHistoryPoint[]): SeriesRow[] {
 export function accountSeries(points: ReservesHistoryPoint[], account: string): SeriesRow[] {
   return points.map((p) => {
     const gaps = gapText(p.gaps, account);
-    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps };
+    const noLp = Boolean(p.noLp);
+    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
     const parts = p.parts?.[account];
-    if (parts) return { ...base, ...EMPTY, total: parts.total, pooled: parts.pooled, staked: parts.staked, liquid: parts.liquid, ram: parts.ram };
+    if (parts) return { ...base, ...EMPTY, total: parts.total, pooled: noLp ? null : parts.pooled, staked: parts.staked, liquid: parts.liquid, ram: parts.ram };
     return { ...base, ...EMPTY, total: p.accounts?.[account] ?? null };
   });
+}
+
+/** The first day in these rows with recorded liquidity that follows days without; null when there is no such change. */
+export function liquidityStart(rows: SeriesRow[]): string | null {
+  const index = rows.findIndex((r, i) => i > 0 && !r.noLp && rows[i - 1].noLp);
+  return index > 0 ? rows[index].date : null;
 }
 
 /** First and last known value of a line. */

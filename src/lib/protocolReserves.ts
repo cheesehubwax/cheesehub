@@ -254,6 +254,11 @@ export interface StoredSnapshot {
   src?: 'backfill';
   /** Rebuilt days only: holdings known to exist but not reconstructable, so left out. */
   omitted?: string[];
+  /**
+   * Rebuilt days from before liquidity positions were recorded anywhere: every
+   * `positions` list is empty because it is unknown, not because nothing was pooled.
+   */
+  noLp?: true;
 }
 
 /** Turns one account's raw readings into plain amounts. Pure. */
@@ -663,6 +668,8 @@ export interface ReservesHistoryPoint {
   gaps: Record<string, ReservePart[]>;
   /** Rebuilt days only: holdings left out because they cannot be reconstructed. */
   omitted: string[];
+  /** True for a day from before liquidity positions were recorded: `pooled` is unknown and the totals leave it out. */
+  noLp: boolean;
 }
 
 /** Values one logged day. Returns null for a file that is not a usable snapshot. Pure. */
@@ -684,5 +691,6 @@ export function historyPoint(date: string, stored: unknown): ReservesHistoryPoin
     rebuilt: s.src === 'backfill',
     gaps: Object.fromEntries(snap.accounts.filter((a) => a.failed.length > 0).map((a) => [a.account, a.failed])),
     omitted: Array.isArray(s.omitted) ? s.omitted.filter((o) => typeof o === 'string') : [],
+    noLp: s.noLp === true,
   };
 }

@@ -2,7 +2,9 @@
  * Protocol reserves: rebuild past days the daily logger never recorded.
  *
  * Run by hand (.github/workflows/protocol-history-backfill.yml). For each UTC
- * day it takes the moment CHEESEAnal recorded that day's liquidity snapshot and
+ * day it takes the moment CHEESEAnal recorded that day's liquidity snapshot (for
+ * days before the first snapshot: 00:00 UTC, without positions, marked `noLp` so
+ * the tab says liquidity was not recorded then instead of showing zero) and
  * rebuilds what the protocol accounts held then:
  *   - liquidity positions from that snapshot (lp-history-data);
  *   - balances, stake, unstaking WAX and RAM size from history-node table
@@ -17,7 +19,8 @@
  *
  * Env:
  *   PROTOCOL_HISTORY_DIR  data branch checkout (required unless VERIFY_ONLY=1)
- *   FROM, TO              YYYY-MM-DD, inclusive (default: first snapshot day → yesterday)
+ *   FROM, TO              YYYY-MM-DD, inclusive (default: the day the first protocol
+ *                         account was created → yesterday)
  *   VERIFY_ONLY=1         run the comparison with live data and write nothing
  *   DATA_BASE             override for https://raw.githubusercontent.com/<owner>/<repo>
  */
@@ -34,6 +37,7 @@ import {
   type StoredSnapshot,
 } from "../../src/lib/protocolReserves";
 import {
+  LP_UNRECORDED,
   compareWithLive,
   coversAccount,
   dayPrices,
@@ -42,10 +46,10 @@ import {
   isWritableRebuild,
   mergeDeltas,
   parseDelta,
-  pickLpSlot,
   positionsFromLp,
   ramPriceAt,
   rebuildDay,
+  rebuildMoment,
   rowsAsOf,
   type Delta,
   type LpSlot,
@@ -234,10 +238,8 @@ async function main() {
   const holeSlots = ((await dataFile<LpIndex>("lp-history-data/data/hole/lp-history-index.json"))?.days ?? []).filter((s) => typeof s?.date === "string");
   const firstDay = cheeseSlots.map((s) => s.date.slice(0, 10)).sort()[0];
 
-  const from = process.env.FROM || firstDay;
   const to = process.env.TO || addDay(utcDay(Date.now()), -1);
-  if (!DAY.test(from) || !DAY.test(to)) throw new Error("FROM and TO must be YYYY-MM-DD");
-  if (from < firstDay) console.warn(`Liquidity snapshots start on ${firstDay}; earlier days cannot be rebuilt.`);
+  if ((process.env.FROM && !DAY.test(process.env.FROM)) || !DAY.test(to)) throw new Error("FROM and TO must be YYYY-MM-DD");
 
   await prepareHosts();
   const trustedPrices = await io.prices();
@@ -302,15 +304,21 @@ async function main() {
   const indexJson = Bun.file(indexFile);
   let index: ReservesHistoryIndex = (await indexJson.exists()) ? ((await indexJson.json()) as ReservesHistoryIndex) : { updatedAt: 0, days: [] };
 
-  let written = 0, kept = 0, skipped = 0, flagged = 0;
+  // Nothing existed before the first protocol account, so that is the earliest day worth trying.
+  const earliest = utcDay(Math.min(...createdAt.values()));
+  const from = process.env.FROM && process.env.FROM > earliest ? process.env.FROM : earliest;
+  if (from < firstDay) console.log(`Liquidity snapshots start on ${firstDay}; earlier days are rebuilt without liquidity positions and marked as such.`);
+
+  let written = 0, kept = 0, skipped = 0, flagged = 0, withoutLp = 0, extraPrices = 0;
   for (let day = from; day <= to; day = addDay(day, 1)) {
     const dayFile = `${dir}/days/${day}.json`;
     if (await Bun.file(dayFile).exists()) { kept++; continue; }
-    const slot = pickLpSlot(cheeseSlots, day);
-    if (!slot) { skipped++; console.warn(`${day}: no liquidity snapshot was recorded — skipped.`); continue; }
-    const cheeseDay = await dataFile<LpSnapDay>(`lp-history-data/data/days/${slot.date}.json`);
-    if (!cheeseDay) { skipped++; console.warn(`${day}: liquidity snapshot ${slot.date} is missing — skipped.`); continue; }
-    const holeDay = holeSlots.some((s) => s.date === slot.date) ? await dataFile<LpSnapDay>(`lp-history-data/data/hole/days/${slot.date}.json`) : null;
+    const moment = rebuildMoment(cheeseSlots, day, firstDay);
+    if (!moment) { skipped++; console.warn(`${day}: no liquidity snapshot was recorded — skipped.`); continue; }
+    const slot = moment.slot;
+    const cheeseDay = slot ? await dataFile<LpSnapDay>(`lp-history-data/data/days/${slot.date}.json`) : null;
+    if (slot && !cheeseDay) { skipped++; console.warn(`${day}: liquidity snapshot ${slot.date} is missing — skipped.`); continue; }
+    const holeDay = slot && holeSlots.some((s) => s.date === slot.date) ? await dataFile<LpSnapDay>(`lp-history-data/data/hole/days/${slot.date}.json`) : null;
     const priceDay = await dataFile<PriceDay>(`token-price-data/data/days/${day}.json`);
 
     const saved = priceDay?.prices ?? null;
@@ -320,26 +328,30 @@ async function main() {
     const prices = dayPrices(trusted, saved, { ...derivedPrices(holeDay, holeWax), ...fromCheese });
 
     const snapshot = rebuildDay({
-      at: slot.t,
+      at: moment.at,
       accounts: PROTOCOL_ACCOUNTS.map((account) => ({
         account, deltas: series.get(account)!.deltas, createdAt: createdAt.get(account) ?? null,
         unreliable: [...(unreliable.get(account) ?? [])],
       })),
-      lp: positionsFromLp(cheeseDay, holeDay, PROTOCOL_ACCOUNTS),
+      lp: cheeseDay ? positionsFromLp(cheeseDay, holeDay, PROTOCOL_ACCOUNTS) : LP_UNRECORDED,
       prices,
       waxUsd: Number(priceDay?.waxUsd) > 0 ? Number(priceDay!.waxUsd) : null,
-      ramPricePerByte: ramPriceAt(ramSamples, slot.t),
-      nulledCheese: nulledOk ? nulledAt(slot.t) : null,
+      ramPricePerByte: ramPriceAt(ramSamples, moment.at),
+      nulledCheese: nulledOk ? nulledAt(moment.at) : null,
     });
+    if (snapshot.accounts.length === 0) { skipped++; console.log(`${day}: no protocol account existed yet at the start of the day — skipped.`); continue; }
     if (!isWritableRebuild(snapshot)) { skipped++; console.warn(`${day}: no CHEESE price saved for that day — skipped.`); continue; }
+    // RAM is part of every total; without its price the day would draw low, so it is left out.
+    if (snapshot.ramPricePerByte == null) { skipped++; console.warn(`${day}: no RAM price recorded within a day of it — skipped.`); continue; }
     if (snapshot.accounts.some((a) => a.failed.length > 0)) flagged++;
+    if (snapshot.noLp) { withoutLp++; if (Object.keys(snapshot.prices).length > 1) extraPrices++; }
 
     await Bun.write(dayFile, `${JSON.stringify({ date: day, ...snapshot })}\n`);
     index = mergeHistoryIndex(index, day, Date.now());
     await Bun.write(indexFile, `${JSON.stringify(index)}\n`);
     written++;
   }
-  console.log(`Rebuilt ${written} day(s) from ${from} to ${to}: ${kept} already recorded and left alone, ${skipped} skipped, ${flagged} with a flagged part (${index.days.length} days in index).`);
+  console.log(`Rebuilt ${written} day(s) from ${from} to ${to}: ${kept} already recorded and left alone, ${skipped} skipped, ${flagged} with a flagged part, ${withoutLp} from before liquidity was recorded (${extraPrices} of those price a token besides CHEESE) (${index.days.length} days in index).`);
 }
 
 main().catch((error) => {

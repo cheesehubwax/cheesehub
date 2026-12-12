@@ -45,6 +45,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
   const hasHistory = rows.some((r) => r.total != null);
   const total = ends(rows, 'total');
   const gapDays = rows.filter((r) => r.gaps).length;
+  const noLpDays = rows.filter((r) => r.noLp && r.total != null).length;
   // A chart is worth showing only where the account holds, or has held, something of that kind.
   const charts = CHARTS.filter((c) => c.key === 'total' || (t[c.key as 'liquid'] ?? 0) > 0 || rows.some((r) => (r[c.key] ?? 0) > 0));
   const id = account.account.replace(/[^a-z0-9]/gi, '_');
@@ -55,6 +56,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
     const since = changeText(previousKnown(rows, date, key), value, 2);
     if (since !== '—') lines.push(`${since} since previous day`);
     if (row?.rebuilt) lines.push('rebuilt from chain history');
+    if (row?.noLp && (key === 'total' || key === 'pooled')) lines.push('liquidity positions not recorded yet');
     return lines;
   };
 
@@ -116,6 +118,12 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
       ) : (
         <p className="text-xs text-muted-foreground">
           {historyLoading ? 'Loading recorded days…' : 'No history is recorded for this account yet, so there are no charts to show.'}
+        </p>
+      )}
+      {noLpDays > 0 && (
+        <p className="text-[11px] text-muted-foreground" data-testid="reserve-detail-no-liquidity-note">
+          Liquidity positions were not recorded on the earliest {noLpDays} day{noLpDays === 1 ? '' : 's'} shown. Those days leave pooled
+          liquidity out of this account's value, and value only WAX and CHEESE among its tokens.
         </p>
       )}
       {gapDays > 0 && (

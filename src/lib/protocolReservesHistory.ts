@@ -44,7 +44,7 @@ export async function fetchReservesHistory(): Promise<ReservesHistory> {
   const days = [...new Set((index?.days ?? []).filter((d) => typeof d === 'string' && DAY.test(d)))].sort();
   const today = new Date().toISOString().slice(0, 10);
   let missing = 0;
-  const points = await mapLimit(days, 6, async (date) => {
+  const points = await mapLimit(days, 12, async (date) => {
     const hit = settled.get(date);
     if (hit) return hit;
     try {

@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { ReservesHistoryPoint } from '@/lib/protocolReserves';
-import { accountSeries, ends, overviewSeries, previousKnown, trimRange } from '@/components/admin/reserves/series';
+import { accountSeries, ends, liquidityStart, overviewSeries, previousKnown, trimRange } from '@/components/admin/reserves/series';
 import { changeText } from '@/components/admin/reserves/format';
 
 const point = (date: string, total: number, over: Partial<ReservesHistoryPoint> = {}): ReservesHistoryPoint => ({
   date, total, exOwn: total / 2, liquid: 1, staked: 2, pooled: 3, ram: 4, waxUsd: 0.01,
   accounts: { alpha: total / 10 },
   parts: { alpha: { liquid: 5, staked: 6, pooled: 7, ram: 8, total: total / 10 } },
-  rebuilt: false, gaps: {}, omitted: [], ...over,
+  rebuilt: false, gaps: {}, omitted: [], noLp: false, ...over,
 });
 
 describe('reserves chart rows', () => {
@@ -33,6 +33,25 @@ describe('reserves chart rows', () => {
     expect(rows[0]).toMatchObject({ liquid: 5, staked: 6, pooled: 7, ram: 8, exOwn: null });
     // An account missing from a day is unknown, not zero.
     expect(accountSeries(points, 'beta').map((r) => r.total)).toEqual([null, null, null]);
+  });
+
+  it('keeps days from before liquidity was recorded on the lines, with pooled unknown rather than zero', () => {
+    const points = [
+      point('2025-03-01', 400, { noLp: true, pooled: 0, rebuilt: true }),
+      point('2026-09-11', 500, { noLp: true, pooled: 0, rebuilt: true }),
+      point('2026-09-12', 1000, { rebuilt: true }),
+    ];
+    const rows = overviewSeries(points);
+    expect(rows.map((r) => r.total)).toEqual([400, 500, 1000]);
+    expect(rows.map((r) => r.pooled)).toEqual([null, null, 3]);
+    expect(rows.map((r) => r.staked)).toEqual([2, 2, 2]);
+    expect(rows.map((r) => r.noLp)).toEqual([true, true, false]);
+    expect(liquidityStart(rows)).toBe('2026-09-12');
+    expect(liquidityStart(rows.slice(0, 2))).toBeNull();
+    expect(liquidityStart(rows.slice(2))).toBeNull();
+    const own = accountSeries(points, 'alpha');
+    expect(own.map((r) => r.pooled)).toEqual([null, null, 7]);
+    expect(own.map((r) => r.total)).toEqual([40, 50, 100]);
   });
 
   it('trims to the newest days of the chosen range', () => {

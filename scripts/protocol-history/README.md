@@ -30,8 +30,18 @@ extra contracts to look at.
 ## Rebuilding earlier days
 
 `backfill.ts` (workflow **Protocol Reserves History Rebuild**, manual) fills in
-days before the logger started, back to the first day CHEESEAnal recorded
-liquidity snapshots (12 Sep 2026). Logic: `src/lib/protocolReservesBackfill.ts`.
+days before the logger started, back to the day the first protocol account was
+created (late Dec 2024). Logic: `src/lib/protocolReservesBackfill.ts`.
+
+- **Before the first liquidity snapshot** (CHEESEAnal started on 12 Sep 2026)
+  no positions can be rebuilt. Those days are taken as of 00:00 UTC, written
+  with empty `positions`, `noLp: true` and `omitted: ["liquidity:not-recorded"]`.
+  The admin tab draws them from liquid tokens, staked WAX and RAM, shows pooled
+  liquidity as unknown (never zero) and says so under the chart. The saved
+  price files hold only CHEESE that far back, so other tokens are not valued.
+- A day **after** the first snapshot that has no snapshot is still skipped: its
+  positions existed and would be silently missing.
+- A day with no RAM price recorded within a day of it is skipped.
 
 - **Positions** come from CHEESEAnal's snapshot for that day
   (`lp-history-data`), and that snapshot's moment is the "as of" time.
@@ -51,6 +61,7 @@ liquidity snapshots (12 Sep 2026). Logic: `src/lib/protocolReservesBackfill.ts`.
 
 ```sh
 VERIFY_ONLY=1 bun run backfill.ts                       # only the check, writes nothing
-PROTOCOL_HISTORY_DIR=/tmp/protocol-data FROM=2026-09-12 bun run backfill.ts
+PROTOCOL_HISTORY_DIR=/tmp/protocol-data bun run backfill.ts                   # everything
+PROTOCOL_HISTORY_DIR=/tmp/protocol-data FROM=2026-09-12 bun run backfill.ts   # from one day on
 ```
 

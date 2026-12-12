@@ -1,9 +1,8 @@
 // Admin Reserves tab: selectable headline figures over one large history chart (CHEESEAnal layout).
-import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Skeleton } from '@/components/ui/skeleton';
-import { shortDate, tooltipDate } from '@/components/anal/format';
-import { METRICS, RANGES, ends, previousKnown, type MetricKey, type RangeKey, type SeriesRow } from './series';
-import { changeText, compact, fmtUsd, fmtWax } from './format';
+import { METRICS, RANGES, ends, liquidityStart, previousKnown, type MetricKey, type RangeKey, type SeriesRow } from './series';
+import { axisDate, changeText, compact, fmtUsd, fmtWax, fullDate } from './format';
 
 export interface OverviewCard { value: number; note?: string }
 
@@ -31,6 +30,9 @@ export function ReservesOverview(props: Props) {
   const dayChange = changeText(previous, last, 2);
   const rebuiltRows = rows.filter((r) => r.rebuilt);
   const gapDays = rows.filter((r) => r.gaps).length;
+  const noLpDays = rows.filter((r) => r.noLp).length;
+  const lpStart = liquidityStart(rows);
+  const longSpan = rows.length > 366;
 
   return (
     <div className="w-full rounded-xl bg-card border border-border/50 p-4 space-y-3">
@@ -109,7 +111,7 @@ export function ReservesOverview(props: Props) {
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} vertical={false} />
-                <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
+                <XAxis dataKey="date" tickFormatter={(d: string) => axisDate(d, longSpan)} minTickGap={24} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
                 <YAxis domain={['auto', 'auto']} tickFormatter={compact} width={56} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
                 <Tooltip
                   content={({ active: shown, payload }) => {
@@ -123,8 +125,9 @@ export function ReservesOverview(props: Props) {
                         {value != null && <div className="text-foreground/90">{fmtUsd(value, row.waxUsd)}</div>}
                         {since !== '—' && <div className="text-foreground/90">{since} since previous day</div>}
                         {row.rebuilt && <div className="text-muted-foreground">Rebuilt from chain history</div>}
+                        {row.noLp && <div className="text-muted-foreground">Liquidity positions were not recorded yet and are left out</div>}
                         {row.gaps && <div className="text-yellow-400 break-words">Not established, left off the line: {row.gaps}</div>}
-                        <div className="text-muted-foreground">{tooltipDate(row.date)}</div>
+                        <div className="text-muted-foreground">{fullDate(row.date)}</div>
                       </div>
                     );
                   }}
@@ -135,9 +138,15 @@ export function ReservesOverview(props: Props) {
                     fill="hsl(var(--muted-foreground))" fillOpacity={0.08} strokeOpacity={0} ifOverflow="extendDomain"
                   />
                 )}
+                {lpStart && (
+                  <ReferenceLine
+                    x={lpStart} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4"
+                    label={{ value: 'Liquidity recorded from here', position: 'insideTopRight', fontSize: 10, fill: 'hsl(var(--muted-foreground))' }}
+                  />
+                )}
                 <Area
                   type="monotone" dataKey={active.key} name={active.label} stroke={active.color} strokeWidth={2}
-                  fill="url(#reservesOverviewGradient)" dot={{ r: 3, fill: active.color, strokeWidth: 0 }} activeDot={{ r: 4 }}
+                  fill="url(#reservesOverviewGradient)" dot={rows.length <= 120 ? { r: 3, fill: active.color, strokeWidth: 0 } : false} activeDot={{ r: 4 }}
                   connectNulls isAnimationActive={false}
                 />
               </AreaChart>
@@ -149,6 +158,13 @@ export function ReservesOverview(props: Props) {
               <span data-testid="reserves-rebuilt-note">
                 Shaded days were rebuilt from chain history and CHEESEAnal's liquidity snapshots. They leave out liquidity in pools
                 CHEESEAnal does not track, so they read slightly lower than days recorded live.
+              </span>
+            )}
+            {noLpDays > 0 && (
+              <span data-testid="reserves-no-liquidity-note">
+                Liquidity positions were not recorded {lpStart ? `before ${fullDate(lpStart)}` : 'on the days shown'}. Those days
+                count liquid tokens, staked WAX and RAM only{lpStart ? ', so the totals step up on that date' : ''}; tokens other than WAX and
+                CHEESE have no saved price that far back and are not valued.
               </span>
             )}
             {gapDays > 0 && (

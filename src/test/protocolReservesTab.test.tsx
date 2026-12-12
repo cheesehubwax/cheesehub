@@ -147,6 +147,26 @@ describe('admin Reserves tab', () => {
     history = async () => ({ points: [], missing: 0 });
   });
 
+  it('keeps days from before liquidity was recorded and tells the viewer it is left out', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    const point = (date: string, total: number, noLp: boolean) => ({
+      date, total, exOwn: total / 2, liquid: 0, staked: 0, pooled: noLp ? 0 : 400, ram: 0, waxUsd: 0.01,
+      accounts: { alpha: total }, parts: { alpha: { liquid: total, staked: 0, pooled: 0, ram: 0, total } },
+      rebuilt: true, gaps: {}, omitted: [], noLp,
+    });
+    history = async () => ({ points: [point('2025-03-01', 500, true), point('2026-09-11', 600, true), point('2026-09-12', 1000, false)], missing: 0 });
+    show();
+    // The early days are on the line: the range starts from the first of them.
+    expect(await screen.findByText('3 days recorded (3 rebuilt) · +100.0% over the range shown')).toBeInTheDocument();
+    expect(screen.getByTestId('reserves-no-liquidity-note')).toHaveTextContent(/Liquidity positions were not recorded before 12 Sep 2026\./);
+    expect(screen.getByTestId('reserve-detail-no-liquidity-note')).toHaveTextContent('earliest 2 days shown');
+    // Pooled liquidity is unknown on those days, so its line starts at the first recorded day (no change yet), not at zero.
+    fireEvent.click(screen.getByRole('button', { name: /Pooled liquidity/ }));
+    expect(await screen.findByText('3 days recorded (3 rebuilt) · +0.0% over the range shown')).toBeInTheDocument();
+    history = async () => ({ points: [], missing: 0 });
+  });
+
   it('says so when nothing can be valued', async () => {
     read = async () => { throw new Error('no prices'); };
     show();

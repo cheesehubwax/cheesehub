@@ -1,13 +1,18 @@
 name: Protocol Reserves History Rebuild
 
 # Manual only. Rebuilds past days of protocol reserves from chain history and
-# CHEESEAnal's liquidity snapshots. Days that already exist are never changed,
-# so it is safe to run again.
+# CHEESEAnal's liquidity snapshots, back to the first protocol account. Days
+# before the first liquidity snapshot are rebuilt without liquidity positions
+# and marked as such. Days that already exist are never changed, so it is safe
+# to run again.
+#
+# Adding `noLp` days after an earlier run: the earlier run's days are kept and
+# only the missing earlier days are added.
 on:
   workflow_dispatch:
     inputs:
       from:
-        description: "First day to rebuild (YYYY-MM-DD). Empty = first day CHEESEAnal recorded."
+        description: "First day to rebuild (YYYY-MM-DD). Empty = the day the first protocol account was created."
         required: false
         default: ""
       to:
@@ -26,7 +31,7 @@ permissions:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 

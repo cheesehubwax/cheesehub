@@ -12,6 +12,9 @@
 //    today; a missing price leaves the token unvalued, never zero or today's.
 //  - A part that cannot be established is named in `failed`, so the tab drops
 //    that day from the combined line instead of drawing it low.
+//  - Days before the first liquidity snapshot are rebuilt without positions and
+//    marked `noLp`: the tab draws them, says pooled liquidity was not recorded
+//    then, and never shows pooled as zero.
 //
 // Pure functions only, relative imports only: scripts/protocol-history/backfill.ts
 // runs this file under Bun and does the network reads itself.
@@ -24,6 +27,10 @@ import {
 export const GIFTED_RAM_BYTES = 1400;
 /** Alcor positions outside the pools CHEESEAnal tracks: present today, not rebuildable. */
 export const OMITTED_ALCOR = 'alcor:pools-outside-cheeseanal';
+/** Days before the first liquidity snapshot: no position of any venue can be rebuilt. */
+export const OMITTED_ALL_LP = 'liquidity:not-recorded';
+/** Passed instead of positions for a day before liquidity snapshots began. */
+export const LP_UNRECORDED = 'unrecorded' as const;
 
 /* ------------------------------------------------------------------ deltas */
 
@@ -177,6 +184,19 @@ export function pickLpSlot(slots: LpSlot[], day: string): LpSlot | null {
   return null;
 }
 
+/**
+ * The moment to rebuild a UTC day at. With a liquidity snapshot it is that
+ * snapshot's moment. Before the first snapshot day it is the start of the day,
+ * with no positions (`slot: null`). A later day without a snapshot is not
+ * rebuilt at all (null): its positions existed and would be silently missing.
+ */
+export function rebuildMoment(slots: LpSlot[], day: string, firstSnapshotDay: string): { at: number; slot: LpSlot | null } | null {
+  const slot = pickLpSlot(slots, day);
+  if (slot) return { at: slot.t, slot };
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return day < firstSnapshotDay && Number.isFinite(at) ? { at, slot: null } : null;
+}
+
 const VENUES = ['alcor', 'taco', 'defibox'] as const;
 type Venue = (typeof VENUES)[number];
 const isVenue = (v: unknown): v is Venue => (VENUES as readonly string[]).includes(v as string);
@@ -285,7 +305,9 @@ export interface RebuildAccountInput {
 }
 
 /** One account on one past day. Pure. */
-export function rebuildAccount(input: RebuildAccountInput, at: number, lp: LpPositions | null): { stored: StoredAccount; omitted: string[] } | null {
+export function rebuildAccount(
+  input: RebuildAccountInput, at: number, lp: LpPositions | typeof LP_UNRECORDED | null,
+): { stored: StoredAccount; omitted: string[] } | null {
   const { account } = input;
   if (input.createdAt != null && at < input.createdAt) return null; // did not exist yet
   const failed = new Set<ReservePart>(input.unreliable);
@@ -297,7 +319,9 @@ export function rebuildAccount(input: RebuildAccountInput, at: number, lp: LpPos
     held = holdingsFromRows(account, rowsAsOf(input.deltas, at));
     if (!held.ram || !held.stake) failed.add('account');
   }
-  if (!lp) {
+  if (lp === LP_UNRECORDED) {
+    // Nothing was recorded for any account then; the day says so once (`noLp`).
+  } else if (!lp) {
     for (const part of ['alcor', 'taco', 'defibox'] as const) failed.add(part);
   } else {
     for (const venue of lp.unread) failed.add(venue);
@@ -307,7 +331,8 @@ export function rebuildAccount(input: RebuildAccountInput, at: number, lp: LpPos
   return {
     stored: {
       account, failed: [...failed], staleTokens: false,
-      liquid: held.liquid, stake: held.stake, ram: held.ram, positions: lp?.byAccount.get(account) ?? [],
+      liquid: held.liquid, stake: held.stake, ram: held.ram,
+      positions: lp && lp !== LP_UNRECORDED ? lp.byAccount.get(account) ?? [] : [],
     },
     omitted,
   };
@@ -316,7 +341,8 @@ export function rebuildAccount(input: RebuildAccountInput, at: number, lp: LpPos
 export interface RebuildDayInput {
   at: number;
   accounts: RebuildAccountInput[];
-  lp: LpPositions | null;
+  /** `LP_UNRECORDED` for a day before liquidity snapshots began; null when a snapshot should exist but could not be used. */
+  lp: LpPositions | typeof LP_UNRECORDED | null;
   prices: Record<string, number>;
   waxUsd: number | null;
   ramPricePerByte: number | null;
@@ -326,7 +352,8 @@ export interface RebuildDayInput {
 /** A whole rebuilt day in the logger's stored form: amounts and prices, no sums. Pure. */
 export function rebuildDay(input: RebuildDayInput): StoredSnapshot {
   const accounts: StoredAccount[] = [];
-  const omitted = new Set<string>([OMITTED_ALCOR]);
+  const noLp = input.lp === LP_UNRECORDED;
+  const omitted = new Set<string>([noLp ? OMITTED_ALL_LP : OMITTED_ALCOR]);
   for (const a of input.accounts) {
     const built = rebuildAccount(a, input.at, input.lp);
     if (!built) continue;
@@ -344,7 +371,7 @@ export function rebuildDay(input: RebuildDayInput): StoredSnapshot {
   return {
     v: 1, at: input.at, accounts, prices, waxUsd: input.waxUsd,
     ramPricePerByte: input.ramPricePerByte, nulledCheese: input.nulledCheese,
-    src: 'backfill', omitted: [...omitted].sort(),
+    src: 'backfill', omitted: [...omitted].sort(), ...(noLp ? { noLp: true as const } : {}),
   };
 }
 

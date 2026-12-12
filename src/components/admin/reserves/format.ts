@@ -38,3 +38,23 @@ export function changeText(from: number | null | undefined, to: number | null | 
   const pct = ((to - from) / from) * 100;
   return `${pct >= 0 ? '+' : ''}${pct.toFixed(digits)}%`;
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayParts = (date: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? { year: m[1], month, day: String(Number(m[3])) } : null;
+};
+
+/** A day with its year, e.g. "12 Sep 2026": the history spans more than one year. Same text in every browser. */
+export function fullDate(date: string): string {
+  const p = dayParts(date);
+  return p ? `${p.day} ${p.month} ${p.year}` : date;
+}
+
+/** Axis label: "12 Sep", or "Sep 26" when the chart spans more than a year. */
+export function axisDate(date: string, long: boolean): string {
+  const p = dayParts(date);
+  if (!p) return date;
+  return long ? `${p.month} ${p.year.slice(2)}` : `${p.day} ${p.month}`;
+}
