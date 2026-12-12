@@ -171,6 +171,8 @@ function AboutBody() {
           <><B>Auto-lock:</B> after your chosen idle time, CHEESECrypt alone locks the same way — your wallet stays connected to the rest of CHEESEHub. Unlock with one free Anchor signature.</>,
           <><B>Shared room key:</B> public room owners can send each text message once, to eosio.null, in the normal message format — the chain no longer shows who is in the room or how many. One normal part fee; the key changes when someone is removed.</>,
           <><B>Quantum Shield rooms (experimental):</B> new public rooms require it unless the owner unticks the box. The owner admits only keys that have Quantum Shield and sends each member the room key under a combined ML-KEM-768 + Curve25519 link, so text and reactions recorded today are much harder to open with a future quantum computer. Voice notes, member lists and moderation notices are not covered. Not independently reviewed.</>,
+          <><B>Stealth delivery:</B> per private chat, your messages go to eosio.null instead of your friend, so the chain stops naming who you write to. Your own account, the time and the size still show, and earlier direct messages stay public.</>,
+          <><B>Size padding:</B> optional filler parts round a text up to 1, 2, 4, 8, 16 or 20 parts and fill a voice note's last transaction, hiding the exact length. Filler parts cost the same as real ones.</>,
           <><B>Random send delay (jitter):</B> adds a cancellable pause within your chosen range to obscure reply timing — per chat or all chats.</>,
           <>Scheduled sends hold a message until a time you pick, once you confirm the delay.</>,
           <>Key rotation privately refreshes your messaging key and manages the old keys you keep.</>,

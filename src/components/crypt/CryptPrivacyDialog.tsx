@@ -1,3 +1,4 @@
+import { loadFootprint, saveFootprint, type FootprintSettings } from '@/lib/cryptStealth';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,8 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
   const [confirm, setConfirm] = useState<CryptConfirm | null>(null);
   const [copyNote, setCopyNote] = useState<string | null>(null);
   const [jitter, setJitterState] = useState<SendJitter>(() => loadSendJitter());
+  const [footprint, setFootprintState] = useState<FootprintSettings>(() => loadFootprint());
+  const stealthChats = Object.values(footprint.stealth).filter(v => v === 'on').length;
   const [minDraft, setMinDraft] = useState('');
   const [maxDraft, setMaxDraft] = useState('');
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -55,6 +58,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
     setExpanded([]);
     const c = loadCustomEndpoint();
     setSaved(c); setUrl(c ?? 'http://localhost:8088'); setOnly(loadCustomOnlyPreference()); setNote(null); setCopyNote(null);
+    setFootprintState(loadFootprint());
     const j = loadSendJitter(); setJitterState(j); setMinDraft(String(j.minSeconds)); setMaxDraft(String(j.maxSeconds));
   }, [open]);
 
@@ -144,6 +148,15 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               </div>
               <p className="text-xs">Applies to messages, voice notes and edits. While waiting you can press Send now or Cancel.</p>
             </div>}
+          </PrivacySection>
+          <PrivacySection value="footprint" title="👻 Chain footprint" description={`Stealth delivery in ${stealthChats} private chat${stealthChats === 1 ? '' : 's'} · Size padding ${footprint.pad ? 'on' : 'off'}`}>
+            <p><span className="text-foreground">Stealth delivery</span> is switched on per private chat, from the chat's ⋯ menu → 🛡️ Privacy. Messages, reactions, edits and voice notes in that chat are then addressed to eosio.null instead of your friend, the same way shared-key rooms send, so the chain no longer names who you are writing to. Your friend's CHEESECrypt finds them in the shared activity every user reads.</p>
+            <p className="text-xs">What still shows: your own account sends something, when, and how many parts. Earlier direct messages, tips, group and room traffic you share with that friend, and adding them as a friend remain public, so it works best from the first message. Tips are switched off in a stealth chat, and profile updates and bulk key-change notices skip those friends. A friend who writes to you this way switches your side on too. On a new device, stealth messages you received reach back only as far as the recent shared activity.</p>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={footprint.pad} onChange={e => setFootprintState(saveFootprint({ ...loadFootprint(), pad: e.target.checked }))} />
+              <span><span className="text-foreground">Pad message sizes</span>
+                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts and a voice note always fills its last transaction, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged. Voice notes can still be told apart from text, because voice is always paid and spans full transactions.</span></span>
+            </label>
           </PrivacySection>
           {quantumSlot && <PrivacySection value="quantum" title="⚛️ Quantum Shield" description="Post-quantum hybrid encryption for private chats.">{quantumSlot}</PrivacySection>}
           {rotationSlot && <PrivacySection value="rotation" title="🔄 Key rotation" description="Privately refresh your key and manage retained old keys.">{rotationSlot}</PrivacySection>}

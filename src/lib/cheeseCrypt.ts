@@ -884,7 +884,8 @@ export function streamRows(account: string, actions: any[]): ChainMemo[] {
   return rows.filter(r => !!msgPrefixOf(r.memo) && (r.from === account || r.to === account));
 }
 
-export interface StreamResult { rows: ChainMemo[]; cursor: number; complete: boolean }
+/** `nulls` are the eosio.null copies (shared-key rooms, stealth private chats) seen in the same pages. */
+export interface StreamResult { rows: ChainMemo[]; cursor: number; complete: boolean; nulls?: ChainMemo[] }
 
 /** New crypt.cheese actions since `cursor` (ms). `complete` is false when the page cap was hit. */
 export async function fetchContractStream(account: string, cursor: number, fetchPage: (q: string) => Promise<any[]> = hyperionActions): Promise<StreamResult> {
@@ -892,15 +893,18 @@ export async function fetchContractStream(account: string, cursor: number, fetch
   const after = Math.max(0, cursor - STREAM_OVERLAP_MS);
   let newest = cursor;
   const rows: ChainMemo[] = [];
+  // Same pages, no extra request: copies addressed to eosio.null are kept apart for the room and stealth readers.
+  const nulls: ChainMemo[] = [];
   for (let p = 0; p < STREAM_MAX_PAGES; p++) {
     const page = await fetchPage(`account=${CRYPT_ROUTER_ACCOUNT}&${STREAM_FILTER}&sort=asc&after=${encodeURIComponent(new Date(after).toISOString())}&limit=${STREAM_PAGE}&skip=${p * STREAM_PAGE}`);
     rows.push(...streamRows(account, page));
+    nulls.push(...roomStreamRows(page));
     if (page.some(a => !Number.isFinite(actionTime(a)))) throw new Error('History action has no valid timestamp');
     const times = page.map(actionTime).filter(Number.isFinite);
     if (times.length) newest = Math.max(newest, ...times);
-    if (page.length < STREAM_PAGE) return { rows, cursor: Math.max(newest, started), complete: true };
+    if (page.length < STREAM_PAGE) return { rows, cursor: Math.max(newest, started), complete: true, nulls };
   }
-  return { rows, cursor: newest, complete: false };
+  return { rows, cursor: newest, complete: false, nulls };
 }
 
 /** Recent contract history (newest first) without naming the account; used by Maximum privacy. */

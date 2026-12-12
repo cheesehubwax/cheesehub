@@ -15,13 +15,15 @@ import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/
 /** Message composer: reply bar, text box and footer (counter, NFT, voice, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
   account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText, voice, setVoice,
-  tooLong, bytes, maxBytes, parts, copies, voiceParts, voiceTxs, setAttachingNft, busy, listHidden, agreed, setAgreed,
+  tooLong, bytes, maxBytes, parts, copies, voiceParts, voiceTxs, fillerParts = 0, setAttachingNft, busy, listHidden, agreed, setAgreed,
   totalCost, send, sendVoice, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable,
 }: {
   account: string; active: string; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined; nameFor: (id: string) => string;
   replyingTo: ReplyRef | null; setReplyingTo: (r: ReplyRef | null) => void; composerRef: RefObject<HTMLTextAreaElement>;
   text: string; setText: (t: string) => void; voice: VoiceClip | null; setVoice: (v: VoiceClip | null) => void;
   tooLong: boolean; bytes: number; maxBytes: number; parts: number; copies: number; voiceParts: number; voiceTxs: number;
+  /** Filler parts added by size padding (charged like any other part). */
+  fillerParts?: number;
   setAttachingNft: (v: boolean) => void; busy: boolean; listHidden: boolean; agreed: boolean; setAgreed: (v: boolean) => void;
   totalCost: string; send: () => void; sendVoice: () => void;
   editing?: boolean; cancelEdit?: () => void; editExpired?: boolean; instantSlot?: ReactNode;
@@ -131,7 +133,7 @@ export function CryptComposer({
       {!voice && <YoutubeTitleHelper text={draft} setText={setText} disabled={busy} />}
       <div className="flex flex-wrap items-center gap-2 gap-y-1 text-xs">
         <span className={!voice && tooLong ? 'text-destructive' : 'text-muted-foreground'}>
-          {voice ? `${voiceParts} parts · ${voiceTxs} transaction${voiceTxs > 1 ? 's' : ''}` : `${bytes}/${maxBytes} · ${parts || 1} part${parts > 1 ? 's' : ''}`}{(activeGroup || activeInvite) && ` × ${copies} recipients`}
+          {voice ? `${voiceParts} parts · ${voiceTxs} transaction${voiceTxs > 1 ? 's' : ''}` : `${bytes}/${maxBytes} · ${parts || 1} part${parts > 1 ? 's' : ''}`}{fillerParts > 0 && ` + ${fillerParts} filler`}{(activeGroup || activeInvite) && ` × ${copies} recipients`}
         </span>
         {!voice && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAttachingNft(true); }}>🖼️ Attach NFT</Button>}
         {!draft.trim() && <VoiceRecorder clip={voice} onChange={setVoice} disabled={busy || !!delay} />}

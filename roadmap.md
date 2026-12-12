@@ -82,3 +82,5 @@ Open tasks only. Completed work lives in git history.
 
 - [ ] Protocol Reserves (admin Reserves tab): once the code reaches GitHub, run GitHub Actions → Protocol Reserves History once to create the `protocol-history-data` branch, then confirm the tab and its history chart with an admin wallet. Live figures, the logger (one real run) and the chart (with recorded files served locally) are checked here; the GitHub job and admin sign-in are not.
 - [ ] Protocol Reserves past history: after the daily job has run once on GitHub, run Actions → Protocol Reserves History Rebuild (leave both dates empty) to fill 12 Sep 2026 onward; waits on the owner, since it runs in their GitHub repo.
+
+- [ ] CHEESECrypt stealth delivery and size padding (security Stage 7): verify one real exchange between two wallets on WAX (stealth text both ways, a padded long message, a stealth voice note) and that an explorer shows only eosio.null as recipient. Resolver, padding, router/free-path shapes and the chat screen pass 25 automated tests; no real wallet signature was possible here.

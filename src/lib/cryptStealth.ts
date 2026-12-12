@@ -1,0 +1,131 @@
+/**
+ * Chain-footprint settings and helpers (device-local, never sent anywhere).
+ *
+ * Stealth delivery: a private chat's copies are addressed to eosio.null instead of the friend, exactly like
+ * shared-key room copies, so the chain no longer names the recipient. The friend finds them by reading the
+ * same account-blind crypt.cheese stream every user reads and trying only the keys of friends who sent a copy;
+ * nothing is looked up per account. The sender stays visible (they sign the transaction), and so does the
+ * time and the number of parts.
+ *
+ * Size padding: extra filler parts round a send up to a fixed size class, so the number of parts no longer
+ * tracks the exact length. A filler is an ordinary encrypted part whose text is an unknown CG2 control, which
+ * every decoder (current and earlier) already drops without showing it.
+ */
+import { cryptStorage } from '@/lib/cryptStorage';
+import { decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { isChainMemo } from '@/lib/cryptHistoryValidation';
+
+/** Where stealth copies are addressed: the same account shared-key room copies use. */
+export const STEALTH_TO = KEY_PUBLISH_TO;
+
+export type StealthChoice = 'on' | 'off';
+/** `stealth` holds `account|friend` keys. A missing key means "not chosen": off until that friend writes this way. */
+export interface FootprintSettings { stealth: Record<string, StealthChoice>; pad: boolean }
+export const FOOTPRINT_EVENT = 'cheesecrypt-footprint-changed';
+const FOOTPRINT_KEY = 'cheesecrypt-chain-footprint';
+const MAX_CHATS = 2000;
+export const DEFAULT_FOOTPRINT: FootprintSettings = { stealth: {}, pad: false };
+
+export function normalizeFootprint(raw: unknown): FootprintSettings {
+  const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { stealth?: unknown; pad?: unknown } : {};
+  const stealth: Record<string, StealthChoice> = {};
+  if (r.stealth && typeof r.stealth === 'object' && !Array.isArray(r.stealth)) {
+    for (const [k, v] of Object.entries(r.stealth as Record<string, unknown>).slice(0, MAX_CHATS))
+      if (/^[a-z1-5.]{1,12}\|[a-z1-5.]{1,12}$/.test(k) && (v === 'on' || v === 'off')) stealth[k] = v;
+  }
+  return { stealth, pad: r.pad === true };
+}
+export function loadFootprint(): FootprintSettings {
+  try { const raw = cryptStorage.getItem(FOOTPRINT_KEY); return raw ? normalizeFootprint(JSON.parse(raw)) : { stealth: {}, pad: false }; }
+  catch { return { stealth: {}, pad: false }; }
+}
+export function saveFootprint(s: FootprintSettings): FootprintSettings {
+  const n = normalizeFootprint(s);
+  try { cryptStorage.setItem(FOOTPRINT_KEY, JSON.stringify(n)); } catch { /* storage blocked */ }
+  try { window.dispatchEvent(new Event(FOOTPRINT_EVENT)); } catch { /* no window */ }
+  return n;
+}
+export const stealthChatKey = (account: string, friend: string) => `${account}|${friend}`;
+export const isStealthChat = (s: FootprintSettings, account: string, friend: string) => s.stealth[stealthChatKey(account, friend)] === 'on';
+export const setChatStealth = (s: FootprintSettings, account: string, friend: string, on: boolean): FootprintSettings =>
+  ({ ...s, stealth: { ...s.stealth, [stealthChatKey(account, friend)]: on ? 'on' : 'off' } });
+/** Friends whose chat with this account is set to stealth delivery. */
+export const stealthFriends = (s: FootprintSettings, account: string): string[] =>
+  Object.entries(s.stealth).flatMap(([k, v]) => v === 'on' && k.startsWith(`${account}|`) ? [k.slice(account.length + 1)] : []);
+/**
+ * A friend who writes with stealth delivery gets stealth replies, unless this device already chose for that
+ * chat (an explicit "off" is kept). Returns the same object when nothing changes.
+ */
+export function adoptStealth(s: FootprintSettings, account: string, friends: readonly string[]): FootprintSettings {
+  const fresh = friends.filter(f => s.stealth[stealthChatKey(account, f)] === undefined);
+  if (!fresh.length) return s;
+  const stealth = { ...s.stealth };
+  for (const f of fresh) stealth[stealthChatKey(account, f)] = 'on';
+  return { ...s, stealth };
+}
+
+/** Size classes for text sends, in parts. */
+export const PAD_BUCKETS = [1, 2, 4, 8, 16, MAX_PARTS] as const;
+/** Smallest size class that holds `parts`; a send already above every class is left as it is. */
+export function padTarget(parts: number): number {
+  if (!Number.isInteger(parts) || parts < 1) return parts;
+  return PAD_BUCKETS.find(b => b >= parts) ?? parts;
+}
+/** Filler parts that round `parts` up to its size class. */
+export const padCount = (parts: number): number => Math.max(0, padTarget(parts) - parts);
+/** Filler parts that fill a voice note's last transaction (each carries up to `perTx` parts). */
+export function voicePadCount(parts: number, perTx: number): number {
+  if (!Number.isInteger(parts) || parts < 1 || !Number.isInteger(perTx) || perTx < 1) return 0;
+  return (perTx - (parts % perTx)) % perTx;
+}
+/**
+ * Filler plaintext: CG2-prefixed with a kind no decoder knows and no room id, so parseCg2 rejects it and the
+ * conversation, room-stream and voice decoders all drop it silently. The prefix is spelled out here (it equals
+ * CG2_PREFIX in cryptInviteGroups, pinned by a test) so the voice and message builders can use it without
+ * depending on room code.
+ */
+export const PAD_TEXT = '\u0002CG2:pad:{}';
+/** `count` filler memos, each sealed by the same function that seals the real parts. */
+export const padMemos = (count: number, seal: (text: string) => string): string[] =>
+  Array.from({ length: Math.max(0, count) }, () => seal(PAD_TEXT));
+
+export interface StealthResolved {
+  /** Stealth copies that belong to my private chats, rewritten as ordinary direct rows (me ↔ friend). */
+  rows: ChainMemo[];
+  /** Friends who sent me at least one stealth copy. */
+  incoming: string[];
+}
+const rowId = (r: ChainMemo) => `${r.txId}:${r.from}:${r.memo}`;
+
+/**
+ * Finds my private-chat copies among eosio.null copies. An incoming copy counts only when it comes from a
+ * friend (the account that authorised it on chain) and opens with that friend's current or earlier key; my
+ * own copy is matched to the one friend whose key opens it. Room copies and other people's chats open with
+ * none of these and are skipped. `cache` remembers the outcome per copy and must be replaced whenever the
+ * key ring, the friends list or their earlier keys change.
+ */
+export function resolveStealthRows(rows: readonly ChainMemo[], key: MessagingKey, contacts: Record<string, string>,
+  previous: Record<string, string[]> = {}, cache: Map<string, string> = new Map()): StealthResolved {
+  const friends = Object.keys(contacts).filter(f => f !== key.account && contacts[f]);
+  const opens = (memo: string, friend: string) =>
+    [contacts[friend], ...(previous[friend] ?? [])].some(pub => !!pub && decryptMemoBytesAny(memo, pub, key) !== null);
+  const out: ChainMemo[] = [];
+  const incoming = new Set<string>();
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (!isChainMemo(r) || r.to !== STEALTH_TO || !r.memo.startsWith(MSG_PREFIX_V2)) continue;
+    const id = rowId(r);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    let friend = cache.get(id);
+    if (friend === undefined) {
+      friend = r.from === key.account ? friends.find(f => opens(r.memo, f)) ?? ''
+        : contacts[r.from] && opens(r.memo, r.from) ? r.from : '';
+      cache.set(id, friend);
+    }
+    if (!friend) continue;
+    if (r.from === key.account) out.push({ ...r, to: friend });
+    else { out.push({ ...r, to: key.account }); incoming.add(r.from); }
+  }
+  return { rows: out, incoming: [...incoming].sort() };
+}

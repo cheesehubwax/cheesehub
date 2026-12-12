@@ -8,7 +8,7 @@ import { explorerTx } from '@/lib/explorer';
 // CHEESECrypt — encrypted on-chain messages paid in CHEESE.
 // Intentionally not linked from the header or menus: reachable at /crypt only.
 import { deliveryState } from '@/lib/cryptDelivery';
-import { loadHistory, loadRoomStream, saveHistory, saveRoomStream } from '@/lib/cryptHistoryCache';
+import { loadHistory, loadRoomStream, ROOM_STREAM_CACHE_MAX, saveHistory, saveRoomStream } from '@/lib/cryptHistoryCache';
 import { fetchMessageDelta } from '@/lib/cheeseCrypt';
 import { useCryptLib } from '@/hooks/useCryptLib';
 import { loadVerified, setVerified, verifyState } from '@/lib/cryptSafety';
@@ -65,7 +65,7 @@ import { DeviceTransferSendDialog } from '@/components/crypt/DeviceTransferSendD
 import { DeviceTransferReceiveDialog } from '@/components/crypt/DeviceTransferReceiveDialog';
 import { loadPrivacyMode, savePrivacyMode, type PrivacyMode } from '@/lib/cryptNetworkPrivacy';
 import { fetchSponsorBudget, invalidateSponsorBudget, isSponsorRejection, sponsorCryptActions, sponsorRemaining, SPONSOR_PART_UNITS } from '@/lib/cryptSponsor';
-import { buildVoiceBatches, voiceNoteCost, voicePartCount, voiceTransactions, type VoiceClip } from '@/lib/cryptVoice';
+import { buildVoiceBatches, VOICE_PARTS_PER_TX, voiceNoteCost, voicePartCount, voiceTransactions, type VoiceClip } from '@/lib/cryptVoice';
 import { baselineMarks, defaultMark, firstUnreadIndex, firstVisitMarks, loadReadMarks, mergeMarks, sameMarks, saveReadMarks, unreadCounts, unreadReplies, type ReadMarks } from '@/lib/cryptUnread';
 import { readKeyFileJson } from '@/lib/cryptKeyFileText';
 import { wipeUnlockedSecrets, isVerifiedKey, isAnchorSession, loadLockedEnvelope, openLockedKey, parseLockedKeyFile, saveLockedEnvelope, sealKey, signLock, withProfile, ANCHOR_REQUIRED, type LockedKeyFile } from '@/lib/cryptKeyLock';
@@ -95,7 +95,8 @@ import { encodeAdmin, encodeFounder, encodeCollapse, encodeReport, encodeModerat
 import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collectReports, loadSeenReports, reportKey, saveSeenReports, deriveModeration, founderBadges, MAX_FOUNDERS, loadModerationMemos, mergeModerationMemos, moderateMessages, mutedUntil, restrictedAt, roomRole, saveModerationMemos } from '@/lib/cryptModeration';
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
-import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomText } from '@/lib/cryptRoomKey';
+import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
+import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, voicePadCount, type StealthResolved } from '@/lib/cryptStealth';
 import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
 import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
 import { CryptRoomShieldBar, QuantumVoiceNotice, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
@@ -140,6 +141,9 @@ import {
 const ACCOUNT_RE = /^[a-z1-5.]{1,12}$/;
 /** How often an open, visible messenger checks history for new messages. */
 const LIVE_POLL_MS = 6000;
+/** Full shared-stream read for accounts holding no room key; live checks cover the time in between. */
+const NULL_STREAM_SWEEP_MS = 60_000;
+const NO_STEALTH: StealthResolved = { rows: [], incoming: [] };
 
 const CheeseCrypt = () => {
   const { accountName, isConnected, login, logout, session } = useWax();
@@ -596,6 +600,19 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return () => { cancelled = true; clearTimeout(timer); };
   }, [vault, key, backupReady, account, inviteStore, decisions, roomRequests, savedControls, toast]);
 
+  // Chain-footprint choices (stealth delivery per private chat, size padding): device-local.
+  const [footprint, setFootprint] = useState(loadFootprint);
+  useEffect(() => {
+    const f = () => setFootprint(loadFootprint());
+    window.addEventListener(FOOTPRINT_EVENT, f); window.addEventListener('storage', f);
+    return () => { window.removeEventListener(FOOTPRINT_EVENT, f); window.removeEventListener('storage', f); };
+  }, []);
+  // eosio.null copies seen in the pages the live check already reads (public ciphertext, not tied to an account).
+  const [liveNulls, setLiveNulls] = useState<ChainMemo[]>([]);
+  const noteNulls = useCallback((rows: ChainMemo[] | undefined) => {
+    if (!rows?.length) return;
+    setLiveNulls(prev => { const next = mergeMemos(prev, rows); return next === prev ? prev : next.slice(0, ROOM_STREAM_CACHE_MAX); });
+  }, []);
   const inFlight = useRef(false);
   const historyScope = `${account}:${privacyMode}:${key?.publicKey ?? ''}`;
   const currentHistoryScope = useRef(historyScope);
@@ -657,13 +674,14 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
           : await fetchMessageDelta(account, streamCursor.current);
         if (!alive.current || currentHistoryScope.current !== scope) return;
         setMemos(prev => mergeMemos(prev, result.rows));
+        noteNulls(result.nulls);
         if (result.complete) { catchupPending.current = false; streamCursor.current = result.cursor; setCheckpoint(result.cursor); }
         else throw new Error('History catch-up is incomplete; its saved checkpoint was retained.');
       }
     }
     catch { toast({ title: 'Could not load messages', description: 'History servers did not answer. Try again shortly.', variant: 'destructive' }); }
     finally { if (alive.current && currentHistoryScope.current === scope) setLoading(false); inFlight.current = false; }
-  }, [key, account, depth, toast, fullRead, privacyMode, applyMemos]);
+  }, [key, account, depth, toast, fullRead, privacyMode, applyMemos, noteNulls]);
   const loadFullHistory = useCallback(async () => {
     if (!key || inFlight.current) return;
     const scope = currentHistoryScope.current;
@@ -690,13 +708,14 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const r = await fetchContractStream(account, streamCursor.current);
       if (!alive.current || currentHistoryScope.current !== scope) return;
       setMemos(prev => mergeMemos(prev, r.rows));
+      noteNulls(r.nulls);
       if (r.complete) { streamCursor.current = r.cursor; setCheckpoint(r.cursor); }
       else catchupPending.current = true;
       // Never skip an offline gap by replacing its cursor with a bounded recent-window read.
       // The explicit refresh catches up Standard history; Maximum retains its safe cursor.
     } catch { /* retry next tick */ }
     finally { inFlight.current = false; }
-  }, [account, key, depth, refresh, fullRead, privacyMode]);
+  }, [account, key, depth, refresh, fullRead, privacyMode, noteNulls]);
 
   useEffect(() => { if (key) refresh(); }, [key, refresh]);
   useEffect(() => {
@@ -713,8 +732,63 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const [pinHistory, setPinHistory] = useState(() => loadPinHistory(account, privacyMode));
   useEffect(() => { setPinHistory(loadPinHistory(account, privacyMode)); }, [account, privacyMode]);
   const visibleAll = useMemo(() => withoutBlocked(mergeModerationMemos(privacyMode === 'maximum' ? savedControls : mergeModerationMemos(savedControls, pinHistory), memos), account, blocked), [memos, savedControls, pinHistory, privacyMode, account, blocked]);
-  // Shared-key room copies go to eosio.null and are decoded only with room keys (cryptRoomKey.ts), never as a DM.
-  const visibleMemos = useMemo(() => visibleAll.some(m => m.to === ROOM_STREAM_TO) ? visibleAll.filter(m => m.to !== ROOM_STREAM_TO) : visibleAll, [visibleAll]);
+  // Copies addressed to eosio.null (shared-key rooms, stealth private chats) come from the account-blind
+  // crypt.cheese stream every user reads. The full read repeats on every check only while I hold a room key;
+  // otherwise it is an occasional sweep, and the live check's own pages supply new copies in between.
+  // Maximum privacy keeps nothing on disk; otherwise the last-good ciphertext shows instantly after reload.
+  const persistRoomStream = privacyMode !== 'maximum';
+  const [holdsRoomKey, setHoldsRoomKey] = useState(false);
+  const hasFriends = useMemo(() => Object.keys(contacts).some(c => c !== account), [contacts, account]);
+  const { data: roomStreamCache } = useQuery({
+    queryKey: ['crypt-room-stream-cache', privacyMode], enabled: !!key && persistRoomStream,
+    queryFn: () => loadRoomStream(privacyMode), staleTime: Infinity,
+  });
+  const { data: roomStream } = useQuery({
+    queryKey: ['crypt-room-stream', account], enabled: !!key && (holdsRoomKey || hasFriends), queryFn: () => fetchRoomStream(),
+    staleTime: 10_000, refetchInterval: () => (document.visibilityState === 'visible' ? (holdsRoomKey ? LIVE_POLL_MS : NULL_STREAM_SWEEP_MS) : false),
+    // Reads are idempotent; back off across slow history nodes instead of waiting for the next poll.
+    retry: 4, retryDelay: attempt => Math.min(1500 * 2 ** attempt, 15_000),
+  });
+  const nullStream = useMemo(() => mergeMemos(mergeMemos(persistRoomStream ? roomStreamCache ?? [] : [], roomStream ?? []), liveNulls),
+    [persistRoomStream, roomStreamCache, roomStream, liveNulls]);
+  useEffect(() => {
+    if (!persistRoomStream || (!roomStream?.length && !liveNulls.length)) return;
+    void saveRoomStream(privacyMode, nullStream);
+  }, [persistRoomStream, privacyMode, roomStream, liveNulls, nullStream]);
+  // Stealth private chats (cryptStealth.ts): my own eosio.null copies and friends' copies that open with a
+  // friend's key become ordinary direct rows here, so every later step treats them like any private message.
+  const stealthCache = useMemo(() => new Map<string, string>(), [key, contacts, previousKeys]);
+  const stealthSeen = useRef<StealthResolved>(NO_STEALTH);
+  const stealth = useMemo(() => {
+    if (!key || !hasFriends) return NO_STEALTH;
+    const own = visibleAll.filter(m => m.to === ROOM_STREAM_TO);
+    const found = resolveStealthRows(mergeMemos(own, nullStream.filter(m => !blocked.includes(m.from))), key, contacts, previousKeys, stealthCache);
+    const next: StealthResolved = { rows: withoutBlocked(found.rows, account, blocked), incoming: found.incoming.filter(f => !blocked.includes(f)) };
+    // Keep the previous object while nothing changed, so a quiet stream read never re-decodes every chat.
+    const sig = (r: StealthResolved) => `${r.rows.map(m => `${m.txId}:${m.to}:${m.memo.slice(7, 39)}`).join('|')}#${r.incoming.join(',')}`;
+    if (sig(next) === sig(stealthSeen.current)) return stealthSeen.current;
+    stealthSeen.current = next;
+    return next;
+  }, [key, hasFriends, visibleAll, nullStream, blocked, contacts, previousKeys, stealthCache, account]);
+  // Shared-key room copies also go to eosio.null; they are decoded only with room keys (cryptRoomKey.ts), never as a DM.
+  const visibleMemos = useMemo(() => {
+    const direct = visibleAll.some(m => m.to === ROOM_STREAM_TO) ? visibleAll.filter(m => m.to !== ROOM_STREAM_TO) : visibleAll;
+    return stealth.rows.length ? mergeMemos(direct, stealth.rows) : direct;
+  }, [visibleAll, stealth]);
+  // A friend's stealth copy is found only in the shared stream, which reaches back a limited distance, so it
+  // joins this account's saved ciphertext history once seen (as the direct row it stands for).
+  useEffect(() => {
+    if (!loaded) return;
+    const incoming = stealth.rows.filter(r => r.to === account);
+    if (incoming.length) setMemos(prev => mergeMemos(prev, incoming));
+  }, [stealth, account, loaded]);
+  // Reply the way a friend writes: their stealth copy switches this chat to stealth unless I already chose.
+  useEffect(() => {
+    if (!stealth.incoming.length) return;
+    const held = loadFootprint();
+    const next = adoptStealth(held, account, stealth.incoming);
+    if (next !== held) setFootprint(saveFootprint(next));
+  }, [stealth, account]);
 
   const restoreCandidates = useMemo(() => recoveryCandidates(visibleMemos, account,
     new Set([...Object.keys(contacts), ...blocked, ...removedContacts])), [visibleMemos, account, contacts, blocked, removedContacts]);
@@ -807,29 +881,14 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [listings, invites, account]);
   const roomKeyOffs = useMemo(() => collectRoomKeyOffs(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
   const roomKeysNow = useMemo(() => currentRoomKeys(roomKeyList, roomKeyOffs), [roomKeyList, roomKeyOffs]);
-  // Account-blind: reads the same crypt.cheese stream every user reads, only while I hold a room key.
-  // Maximum privacy keeps nothing on disk; otherwise the last-good ciphertext shows instantly after reload.
-  const persistRoomStream = privacyMode !== 'maximum';
-  const { data: roomStreamCache } = useQuery({
-    queryKey: ['crypt-room-stream-cache', privacyMode], enabled: !!key && persistRoomStream,
-    queryFn: () => loadRoomStream(privacyMode), staleTime: Infinity,
-  });
-  const { data: roomStream } = useQuery({
-    queryKey: ['crypt-room-stream', account], enabled: !!key && roomKeyList.length > 0, queryFn: () => fetchRoomStream(),
-    staleTime: 10_000, refetchInterval: () => (document.visibilityState === 'visible' ? LIVE_POLL_MS : false),
-    // Reads are idempotent; back off across slow history nodes instead of waiting for the next poll.
-    retry: 4, retryDelay: attempt => Math.min(1500 * 2 ** attempt, 15_000),
-  });
-  useEffect(() => {
-    if (!persistRoomStream || !roomStream?.length) return;
-    void saveRoomStream(privacyMode, mergeMemos(roomStreamCache ?? [], roomStream));
-  }, [persistRoomStream, privacyMode, roomStream, roomStreamCache]);
+  // The shared-stream reads above run on every live check only while I hold a room key.
+  useEffect(() => { setHoldsRoomKey(roomKeyList.length > 0); }, [roomKeyList]);
   const roomEntries = useMemo(() => {
     if (!roomKeyList.length) return [];
     const own = visibleAll.filter(m => m.to === ROOM_STREAM_TO);
-    const rows = mergeMemos(own, mergeMemos(persistRoomStream ? roomStreamCache ?? [] : [], roomStream ?? []).filter(m => !blocked.includes(m.from)));
+    const rows = mergeMemos(own, nullStream.filter(m => !blocked.includes(m.from)));
     return decodeRoomStream(rows, roomKeyList, invites, account);
-  }, [roomKeyList, visibleAll, roomStream, roomStreamCache, persistRoomStream, blocked, invites, account]);
+  }, [roomKeyList, visibleAll, nullStream, blocked, invites, account]);
   useEffect(() => {
     // Owners and members can both have admissions outside the fast first page.
     // Finish each read before increasing depth; failures must not skip recovery pages.
@@ -1029,11 +1088,15 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [decoded, contacts, previousKeys, account]);
   // My rotation: friends not yet told my new key get a notice (from my old key) inside their next message.
   const pendingFriends = useMemo(() => key ? unannouncedFriends(key, contacts, rotation, blocked) : [], [key, contacts, rotation, blocked]);
-  const rotationNotices = (to: string[]) => {
+  /** `stealth` (a private chat set to stealth delivery) addresses the notice to eosio.null like the message it rides with. */
+  const rotationNotices = (to: string[], stealth = false) => {
     const list = key ? to.filter(r => pendingFriends.includes(r) && contacts[r]) : [];
     const now = Date.now();
-    return { list, actions: key ? list.flatMap((r, i) => buildSendMessageActions(account, r, noticeMemos(key, contacts[r], now), [permission], false, i === 0)) : [] };
+    const memos = key ? list.map(r => noticeMemos(key, contacts[r], now)) : [];
+    return { list, parts: memos.reduce((n, m) => n + m.length, 0),
+      actions: list.flatMap((r, i) => buildSendMessageActions(account, stealth ? ROOM_STREAM_TO : r, memos[i] ?? [], [permission], false, i === 0)) };
   };
+  const bulkNoticeFriends = useMemo(() => { const hidden = stealthFriends(footprint, account); return hidden.length ? pendingFriends.filter(f => !hidden.includes(f)) : pendingFriends; }, [pendingFriends, footprint, account]);
   const noteAnnounced = (list: string[]) => {
     if (!key || !list.length) return;
     markAnnounced(account, key.publicKey, list); setRotation(loadRotation(account));
@@ -1048,7 +1111,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     }
     return out;
   }, [inviteViews, account]);
-  const rot = useCryptKeyRotation({ account, key, lockedFile, setKey, setLockedFile, signer, vault, contacts, pendingFriends, roomKeys,
+  // Friends in stealth chats are told inside their next stealth message, never by the direct bulk notice.
+  const rot = useCryptKeyRotation({ account, key, lockedFile, setKey, setLockedFile, signer, vault, contacts, pendingFriends: bulkNoticeFriends, roomKeys,
     setRotation, executeTransaction, permission, toast, clock });
   // Owner↔member links of rooms that require Quantum Shield: members of my rooms, requesters, and the owners of rooms I am in.
   const shieldPairs = useMemo<ShieldPair[]>(() => {
@@ -1085,7 +1149,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (!window.confirm(`${kind === 'offer' ? 'Test' : 'Accept'} experimental Quantum Shield with ${nameFor(active)}? Not independently reviewed: use non-sensitive test messages. This sends ${parts.length} message parts (${messageCost(parts.length)}). ${kind === 'offer' ? 'Your friend must accept before it turns on.' : 'Both devices must keep their updated key backups.'} Private groups and voice keep their current encryption.`)) return;
     setBusy(true);
     try {
-      const actions = buildSendMessageActions(account, active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
+      const actions = buildSendMessageActions(account, isStealthChat(footprint, account, active) ? ROOM_STREAM_TO : active, parts.map(p => encryptMemo(p, contacts[active], key.secretKey)), [permission], false);
       const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
       if (r.success && r.txId) {
         toast({ title: kind === 'offer' ? 'Quantum Shield request sent' : 'Quantum Shield accepted', description: kind === 'offer' ? `It turns on once ${nameFor(active)} accepts.` : 'It turns on once the handshake shows on-chain.' });
@@ -1201,6 +1265,22 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [editingMessage, key, visibleMemos, account, contacts, clock, scoped, previousKeys]);
   const recipients = (editingMessage ? originalRecipients : currentRecipients).filter(a => activeModeration?.bans[a] === undefined);
   const missingKeys = activeInvite ? [] : recipients.filter(m => !contacts[m]);
+  // Stealth delivery and size padding (cryptStealth.ts). Padding covers the single-copy sends only: private
+  // chats and shared-key rooms; per-member group copies are left as they are.
+  const privateChat = !!active && !activeInvite && !activeGroup;
+  const stealthHere = privateChat && isStealthChat(footprint, account, active);
+  const directTo = stealthHere ? ROOM_STREAM_TO : active;
+  const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
+  /** Sealed parts of one private-chat send plus its filler; `riding` counts notice parts already in the transaction. */
+  const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
+    const seal = (t: string) => encryptDirectMemo(t, contacts[to], k.secretKey);
+    const memos = splitMessage(textOut).map(seal);
+    return [...memos, ...padMemos(fillerFor(memos.length + riding), seal)];
+  };
+  const sealRoomSend = (rk: RoomKey, textOut: string) => {
+    const memos = sealRoomText(rk, account, textOut);
+    return [...memos, ...padMemos(fillerFor(memos.length), t => sealRoomPart(rk, account, t))];
+  };
   useEffect(() => { setReplyingTo(null); }, [active]);
   const inThread = (m: ConversationEntry) => activeInvite ? m.igroup === activeInvite.invite.id : activeGroup
     ? m.group?.id === activeGroup.id && m.group.members.join(',') === activeGroup.members.join(',')
@@ -1725,6 +1805,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       if (tipCommand.ok === false) { toast({ title: 'Invalid tip', description: tipCommand.error, variant: 'destructive' }); return; }
       if (!replyingTo) { toast({ title: 'Reply to a message to tip its author', description: 'Right-click a message → Reply, then type /tip 100 cheese great work!', variant: 'destructive' }); return; }
       if (replyingTo.author === account) { toast({ title: "You can't tip yourself", variant: 'destructive' }); return; }
+      if (stealthHere) { toast({ title: 'Tips are off in a stealth chat', description: 'A tip is a public wallet-to-wallet payment and would show who this chat is with. Turn off stealth delivery for this chat first if you want to tip.', variant: 'destructive' }); return; }
       if (!confirmedTip) {
         const tip = { recipient: replyingTo.author, amount: tipCommand.amount, note: tipCommand.note };
         setPendingTip({ tip, balance: null });
@@ -1736,12 +1817,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     setBusy(true);
     try {
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
-      const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, outgoing), [permission], hasNft)
+      const notices = activeInvite ? { list: [], parts: 0, actions: [] } : rotationNotices(recipients, stealthHere);
+      const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, outgoing), [permission], hasNft)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, outgoing), [permission], hasNft)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, outgoing, contacts, [permission], hasNft)
-        : buildSendMessageActions(account, active, splitMessage(outgoing).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], hasNft);
+        : buildSendMessageActions(account, directTo, sealDirectSend(key, active, outgoing, notices.parts), [permission], hasNft);
       // Tips stay wallet-to-wallet; only the encrypted card and its message fee go through crypt.cheese.
-      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients);
       actions.unshift(...notices.actions);
       if (confirmedTip) actions.unshift(buildTipTransfer(account, confirmedTip, [permission]));
       // Success is shown by the message appearing in the chat; only a failure gets a popup.
@@ -1768,8 +1849,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomText(roomKey, account, line), [permission], false)
         : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, line), [permission], false)
         : activeGroup ? buildGroupMessageActions(key, activeGroup, line, contacts, [permission], false)
-        : buildSendMessageActions(account, active, splitMessage(line).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
-      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients);
+        : buildSendMessageActions(account, directTo, splitMessage(line).map(p => encryptDirectMemo(p, contacts[active], key.secretKey)), [permission], false);
+      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
       actions.unshift(...notices.actions);
       const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false });
       if (r.success && r.txId) noteAnnounced(notices.list);
@@ -1787,9 +1868,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     setBusy(true);
     let sent = 0, total = 0;
     try {
-      const batches = buildVoiceBatches(key, recipients, activeInvite ? { id: `${VOICE_REF_PREFIX}${activeInvite.invite.id}`, members: ['-'] } : activeGroup ?? null, voice, activeInvite ? inviteKeys : contacts, [permission], undefined, editingMessage ? editTarget(editingMessage) : undefined);
+      const batches = buildVoiceBatches(key, recipients, activeInvite ? { id: `${VOICE_REF_PREFIX}${activeInvite.invite.id}`, members: ['-'] } : activeGroup ?? null, voice, activeInvite ? inviteKeys : contacts, [permission], undefined, editingMessage ? editTarget(editingMessage) : undefined,
+        privateChat ? { deliverTo: stealthHere ? ROOM_STREAM_TO : undefined, pad: footprint.pad } : {});
       total = batches.length;
-      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients);
+      const notices = activeInvite ? { list: [], actions: [] } : rotationNotices(recipients, stealthHere);
       if (batches.length) batches[0] = [...notices.actions, ...batches[0]];
       for (let i = 0; i < batches.length; i++) {
         if (activeInvite && restrictedAt(activeModeration, account, Date.now())) throw new Error('You are muted or removed from this room.');
@@ -2268,10 +2350,15 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const textCopies = activeInvite && roomKeysNow[activeInvite.invite.id] ? 1 : copies;
   const voiceParts = voice ? voicePartCount(voice) + (editingMessage ? 1 : 0) : 0;
   const voiceTxs = voiceTransactions(voiceParts);
+  // Filler parts (size padding) are charged like any other part: private chats and shared-key rooms only.
+  const fillerParts = !footprint.pad ? 0
+    : voice ? (privateChat ? voicePadCount(voiceParts, VOICE_PARTS_PER_TX) : 0)
+    : !tooLong && (privateChat || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
+  const billedParts = (parts || 1) + (voice ? 0 : fillerParts);
   const totalCost = voice
-    ? voiceNoteCost(voiceParts, copies)
-    : sponsorUnits >= (parts || 1) * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
-    : activeGroup || activeInvite ? groupMessageCost(parts || 1, textCopies, hasNft) : messageCost(parts || 1, hasNft);
+    ? voiceNoteCost(voiceParts + fillerParts, copies)
+    : sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
+    : activeGroup || activeInvite ? groupMessageCost(billedParts, textCopies, hasNft) : messageCost(billedParts, hasNft);
   const fileInput = (
     <input ref={fileRef} type="file" className="hidden"
       onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
@@ -2449,7 +2536,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         onDownload={() => { void sharePublicKey(); setShowSharePrompt(false); }}
         onPublish={async () => { if (await publish()) { setShowSharePrompt(false); setShowPublishPrompt(false); setPublishAgreed(true); } }} />}
       {sharingProfile && key && (() => {
-        const to = profileRecipients(account, contacts, groups.map(g => g.members), [...blocked, ...removedContacts]);
+        // Friends in stealth chats are skipped: a profile update is a direct copy that would name them on chain.
+        const to = profileRecipients(account, contacts, groups.map(g => g.members), [...blocked, ...removedContacts, ...stealthFriends(footprint, account)]);
         const parts = profileNoteParts(key);
         const rooms = inviteViews.filter(v => v.status === 'joined').flatMap(v => {
           const plan = noticePlan({ kind: 'profile', id: v.invite.id });
@@ -2551,6 +2639,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         admins={activeModeration?.admins ?? []}
         onReportRoom={activeListing && activeListing.creator !== account ? () => setReportingRoom(activeListing) : undefined}
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
+        stealth={privateChat && active && contacts[active] ? { on: stealthHere, onChange: on => setFootprint(saveFootprint(setChatStealth(loadFootprint(), account, active, on))) } : undefined}
         quantum={pqState ? { on: pqState.on, onStart: !pqState.on && !pqState.incoming && !pqState.outgoing ? () => { if (pq.upgraded) void sendQuantumNotice('offer'); else setPqUpgradeOpen(true); } : undefined } : undefined}
         onVerify={active && contacts[active] && !activeGroup && !activeInvite ? () => setSafetyOpen(true) : undefined}
         onOpenProfile={setProfileOf}
@@ -2728,7 +2817,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
               {activeQuantum && !hiddenGuidance.includes('quantum-room-voice') && <QuantumVoiceNotice onNever={() => hideGuidance('quantum-room-voice')} />}
               <CryptComposer account={account} active={active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
                 replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText} voice={voice} setVoice={setVoice}
-                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs}
+                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} voiceParts={voiceParts} voiceTxs={voiceTxs} fillerParts={fillerParts}
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}
                 totalCost={totalCost} send={() => void send()} sendVoice={sendVoice}
                 editing={!!editingMessage} cancelEdit={cancelEdit} editExpired={!!editingMessage && !canEdit(editingMessage, account, clock)}

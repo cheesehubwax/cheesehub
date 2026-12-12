@@ -9,6 +9,7 @@
  */
 import nacl from 'tweetnacl';
 import { buildCryptFeeActions, buildSendMessageActions, encryptBytesMemo, MAX_PLAINTEXT_BYTES, MESSAGE_FEE_QUANTITY, MESSAGE_RECIPIENT_QUANTITY, senderKey, type MessagingKey } from '@/lib/cheeseCrypt';
+import { PAD_TEXT, voicePadCount } from '@/lib/cryptStealth';
 
 export const VOICE_MARK = 0x03;
 export const VOICE_HEADER_BYTES = 12;
@@ -173,26 +174,40 @@ export function voiceNoteCost(parts: number, recipients = 1): string {
   return `${((parts * (units(VOICE_FEE_QUANTITY) + units(MESSAGE_RECIPIENT_QUANTITY) * recipients)) / 10000).toFixed(4)} CHEESE`;
 }
 
+export interface VoiceSendOptions {
+  /** Stealth delivery (private chats only): address every copy to this account instead of the friend. */
+  deliverTo?: string;
+  /** Add filler parts so the last transaction is full (cryptStealth.ts). Each filler pays the normal part price. */
+  pad?: boolean;
+}
+
 /**
  * Transactions to sign, in order. Each carries up to 30 parts; every recipient gets its own encrypted
  * copy of each part paid 0.0001 CHEESE. Every part pays the ordinary shared platform split in its own batch.
  */
 export function buildVoiceBatches(ringKey: MessagingKey, recipients: string[], group: VoiceGroupRef | null, clip: VoiceClip,
-  contacts: Record<string, string>, auth: unknown[], id?: string, editTarget?: string): unknown[][] {
+  contacts: Record<string, string>, auth: unknown[], id?: string, editTarget?: string, opts: VoiceSendOptions = {}): unknown[][] {
+  if (opts.deliverTo !== undefined && (recipients.length !== 1 || group)) throw new Error('Stealth delivery is only for a private chat.');
   // Room rosters include my pinned key; room notes must come from that (possibly retired) pair.
   const key = senderKey(ringKey, contacts[ringKey.account]);
   if (!recipients.length) throw new Error('No recipients');
   if (new Set(recipients).size !== recipients.length || recipients.includes(key.account)) throw new Error('Invalid recipients');
   if (recipients.some(r => !contacts[r])) throw new Error('Load every recipient’s public key before sending.');
   const plain = splitVoice(clip, group, id, editTarget);
-  const encrypted = recipients.map(to => plain.map(p => encryptBytesMemo(p, contacts[to], key.secretKey)));
+  // Filler parts fill the last transaction, so its size no longer tracks the clip's exact length.
+  const filler = opts.pad ? voicePadCount(plain.length, VOICE_PARTS_PER_TX) : 0;
+  const fillerBytes = new TextEncoder().encode(PAD_TEXT);
+  const encrypted = recipients.map(to => [
+    ...plain.map(p => encryptBytesMemo(p, contacts[to], key.secretKey)),
+    ...Array.from({ length: filler }, () => encryptBytesMemo(fillerBytes, contacts[to], key.secretKey)),
+  ]);
+  const total = plain.length + filler;
   const batches: unknown[][] = [];
-  for (let s = 0; s < plain.length; s += VOICE_PARTS_PER_TX) {
+  for (let s = 0; s < total; s += VOICE_PARTS_PER_TX) {
+    const count = Math.min(VOICE_PARTS_PER_TX, total - s);
     const payments = recipients.flatMap((to, ri) =>
-      buildSendMessageActions(key.account, to, encrypted[ri].slice(s, s + VOICE_PARTS_PER_TX), auth, false, false));
-    for (const _part of plain.slice(s, s + VOICE_PARTS_PER_TX)) {
-      payments.push(...buildCryptFeeActions(key.account, VOICE_FEE_QUANTITY, auth));
-    }
+      buildSendMessageActions(key.account, opts.deliverTo ?? to, encrypted[ri].slice(s, s + count), auth, false, false));
+    for (let i = 0; i < count; i++) payments.push(...buildCryptFeeActions(key.account, VOICE_FEE_QUANTITY, auth));
     batches.push(payments);
   }
   return batches;

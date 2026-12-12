@@ -19,7 +19,7 @@ type Notice = { kind: 'joined' | 'leave' | 'friend' | 'friend-ok' | 'profile'; i
 /** Chat title bar: friend or group title, Members dropdown and per-chat actions. State lives in Messenger. */
 export function CryptChatHeader({
   account, active, activeGroup, activeInvite, keyAvatar, avatars, contacts, blocked, friendDeclines, setFriendDeclines,
-  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, onMarkRead, quantum,
+  nameFor, membersOpen, setMembersOpen, setPendingNotice, setEditingInvite, setEditingFriend, saveFriend, blockAccount, admins = [], onReportRoom, verify, onVerify, onOpenProfile, lockSlot, instantReady = false, sharedKey, onSearch, onMarkRead, quantum, stealth,
 }: {
   account: string; active: string | null; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined;
   keyAvatar?: CryptAvatar; avatars: Record<string, CryptAvatar>; contacts: Record<string, string>; blocked: string[];
@@ -47,6 +47,8 @@ export function CryptChatHeader({
   onMarkRead?: () => void;
   /** Quantum Shield for the open direct chat; `onStart` only when a handshake can be sent now. */
   quantum?: { on: boolean; onStart?: () => void };
+  /** Stealth delivery for the open private chat (cryptStealth.ts); absent for groups and rooms. */
+  stealth?: { on: boolean; onChange: (on: boolean) => void };
 }) {
   // Per-chat random send delay; the master mode and delay range live in Privacy settings.
   const [jitter, setJitter] = useState(loadSendJitter);
@@ -62,6 +64,10 @@ export function CryptChatHeader({
           <span>⏱️ Random send delay (jitter){jitter.mode === 'all' && <span className="block text-[10px] text-muted-foreground">On for all chats in Privacy settings</span>}
             {jitter.mode !== 'all' && isJitterOnForChat(jitter, account, chat) && <span className="block text-[10px] text-muted-foreground">{jitter.minSeconds}–{jitter.maxSeconds}s, set in Privacy settings</span>}</span>
         </DropdownMenuCheckboxItem>
+        {stealth && <DropdownMenuCheckboxItem checked={stealth.on} onSelect={e => e.preventDefault()} onCheckedChange={on => stealth.onChange(on === true)}>
+          <span>👻 Stealth delivery
+            <span className="block text-[10px] text-muted-foreground">Your messages here go to eosio.null instead of this friend, so the chain no longer names who you write to. Your own account, the time and the size still show, and earlier direct messages stay public. Turns on by itself when this friend writes to you this way.</span></span>
+        </DropdownMenuCheckboxItem>}
         {!instantReady && <p className="px-2 py-1.5 text-[10px] text-muted-foreground">Recommended: turn on ⚡ Instant Messaging so delayed messages sign by themselves when the wait ends. Without it your wallet asks to approve each one.</p>}
       </DropdownMenuSubContent>
     </DropdownMenuSub>;
@@ -153,7 +159,7 @@ export function CryptChatHeader({
               <span className="break-words">Group</span>
               {membersDropdown(activeGroup.members, undefined, member => member !== account && <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={`Edit nickname for ${member}`} title={`Edit nickname for ${member}`} onClick={() => setEditingFriend(member)}><Pencil className="h-3 w-3" /></Button>)}
               {searchButton && <span className="ml-auto flex items-center gap-1">{searchButton}</span>}
-            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Experimental Quantum Shield: direct text uses a hybrid key; voice is unchanged. Not independently reviewed.">⚛️ Experimental</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
+            </span> : <><PixelAvatar account={active} avatar={avatars[active]} /><span className="min-w-0 break-words">{nameFor(active)}{nameFor(active) !== active && <span className="block text-xs text-muted-foreground">{active}</span>}</span>{stealth?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Stealth delivery: your messages in this chat are addressed to eosio.null, not to this friend. Your account, the time and the size still show on chain.">👻 Stealth</span>}{quantum?.on && <span className="shrink-0 text-xs font-normal text-cheese" title="Experimental Quantum Shield: direct text uses a hybrid key; voice is unchanged. Not independently reviewed.">⚛️ Experimental</span>}{!contacts[active] && <CryptTrustBadge account={active} />}</>}
             {!activeGroup && !activeInvite && <span className="ml-auto flex items-center gap-1">
               {searchButton}
               <DropdownMenu>
