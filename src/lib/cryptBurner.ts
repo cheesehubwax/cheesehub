@@ -14,19 +14,22 @@
  * every stranger's key against the shared stream), and to eosio.null from then on.
  *
  * Session key = HKDF-SHA256 over (X25519 of the two one-time keys ‖ the long-term pair key), bound to the
- * session id, both accounts, both long-term public keys and both one-time public keys. The one-time secrets
- * are never written anywhere, so once both sides overwrite them and the session key, the recorded
- * ciphertext cannot be opened even with the long-term keys. Not independently reviewed; never describe it
- * as guaranteed erasure (see cryptMaskedKey.ts for what a browser cannot overwrite).
+ * session id, both accounts, both long-term public keys and both one-time public keys. It is never used on
+ * a message: it only starts the two one-use key chains of cryptBurnerRatchet.ts and is overwritten there,
+ * so every message has its own key that is overwritten once used. The one-time secrets are never written
+ * anywhere, so once both sides overwrite what they hold, the recorded ciphertext cannot be opened even
+ * with the long-term keys. Not independently reviewed; never describe it as guaranteed erasure (see
+ * cryptMaskedKey.ts for what a browser cannot overwrite).
  *
- * Pure functions: no storage, no network.
+ * No storage, no network. Reading a session message uses up its key (the ratchet remembers the text).
  */
 import nacl from 'tweetnacl';
-import { decodeBase64, decodeUTF8, encodeBase64 } from 'tweetnacl-util';
+import { decodeBase64, encodeBase64 } from 'tweetnacl-util';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PLAINTEXT_BYTES, MSG_PREFIX_V2, padPlaintext, unpadPlaintext, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PLAINTEXT_BYTES, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { BurnerRatchet } from '@/lib/cryptBurnerRatchet';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
 import { maskAndWipe, withUnmaskedKey, wipeBytes, type MaskedKey } from '@/lib/cryptMaskedKey';
 
@@ -37,7 +40,6 @@ export const BURNER_REQUEST_TTL_MS = 15 * 60_000;
 export const BURNER_ACCEPT_MARGIN_MS = 60_000;
 /** A session ends by itself this long after it was accepted. */
 export const BURNER_MAX_SESSION_MS = 24 * 3600_000;
-export const BURNER_KEY_BYTES = 32;
 const TAG_BYTES = 16;
 const SID_RE = /^[0-9a-f]{16}$/;
 const ACCOUNT_RE = /^[a-z1-5.]{1,12}$/;
@@ -100,10 +102,10 @@ export interface BurnerKeyInput {
 }
 
 /**
- * Session key and confirmation tag. Throws on malformed input or a degenerate one-time key; the two sides
- * get the same result only when they agree on every bound value.
+ * The session's one-use key chains and its confirmation tag. Throws on malformed input or a degenerate
+ * one-time key; the two sides can read each other only when they agree on every bound value.
  */
-export function deriveBurnerSession(i: BurnerKeyInput): { key: MaskedKey; tag: Uint8Array } {
+export function deriveBurnerSession(i: BurnerKeyInput): { ratchet: BurnerRatchet; tag: Uint8Array } {
   const { sid, initiator, responder } = i;
   const pubs = [initiator.publicKey, responder.publicKey, initiator.ephPub, responder.ephPub].map(p => b64(p, 32));
   if (!SID_RE.test(sid) || pubs.some(p => !p) || !ACCOUNT_RE.test(initiator.account) || !ACCOUNT_RE.test(responder.account)
@@ -122,10 +124,11 @@ export function deriveBurnerSession(i: BurnerKeyInput): { key: MaskedKey; tag: U
     const head = enc.encode(`EPH1\0${sid}\0${initiator.account}\0${responder.account}\0`);
     const info = new Uint8Array(head.length + 128);
     info.set(head); info.set(iPub, head.length); info.set(rPub, head.length + 32); info.set(iEph, head.length + 64); info.set(rEph, head.length + 96);
-    okm = hkdf(sha256, ikm, enc.encode('CHEESECrypt burner v1'), info, 64);
+    // v2: sessions use one-use message keys; an older build's tag no longer matches, so the two never pair up.
+    okm = hkdf(sha256, ikm, enc.encode('CHEESECrypt burner v2'), info, 64);
     confirm = okm.slice(32);
     const tag = hmac(sha256, confirm, enc.encode('EPH1 confirm')).slice(0, TAG_BYTES);
-    return { key: maskAndWipe(okm.slice(0, 32)), tag };
+    return { ratchet: new BurnerRatchet(maskAndWipe(okm.slice(0, 32)), i.iAmInitiator), tag };
   } finally { wipeBytes(oneTime, longTerm, ikm, okm, confirm); }
 }
 
@@ -137,27 +140,15 @@ export function sameTag(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-/** Seals text under a session key in the same padded CRYPT2 shape and length as every other memo. */
-export function sealBurnerMemo(text: string, key: MaskedKey, size = MAX_PLAINTEXT_BYTES): string {
-  if (!text) throw new Error('Message is empty');
-  if (!key || key.wiped || key.length !== BURNER_KEY_BYTES) throw new Error('This ephemeral chat has ended.');
-  const bytes = decodeUTF8(text);
-  if (bytes.length > size) throw new Error(`Message is longer than ${size} bytes`);
-  const nonce = nacl.randomBytes(24);
-  const padded = padPlaintext(bytes, size);
-  return `${MSG_PREFIX_V2}${encodeBase64(nonce)}:${encodeBase64(withUnmaskedKey(key, k => nacl.secretbox(padded, nonce, k)))}`;
+/** Seals text with the session's next one-use key, in the same padded CRYPT2 shape and length as every other memo. */
+export function sealBurnerMemo(text: string, session: BurnerRatchet, size = MAX_PLAINTEXT_BYTES): string {
+  if (!session || session.wiped) throw new Error('This ephemeral chat has ended.');
+  return session.seal(text, size);
 }
 
-/** Plain bytes of a memo sealed under this session key; null for anything else (including an overwritten key). */
-export function openBurnerMemo(memo: string, key: MaskedKey | null | undefined): Uint8Array | null {
-  if (!key || key.wiped || key.length !== BURNER_KEY_BYTES || typeof memo !== 'string' || !memo.startsWith(MSG_PREFIX_V2)) return null;
-  const [n, c] = memo.slice(MSG_PREFIX_V2.length).split(':');
-  try {
-    const cipher = decodeBase64(c), nonce = decodeBase64(n);
-    if (nonce.length !== 24) return null;
-    const opened = withUnmaskedKey(key, k => nacl.secretbox.open(cipher, nonce, k));
-    return opened ? unpadPlaintext(opened) : null;
-  } catch { return null; }
+/** Plain bytes of a memo the other side sealed in this session; null for anything else (including an ended session). */
+export function openBurnerMemo(memo: string, session: BurnerRatchet | null | undefined): Uint8Array | null {
+  return session ? session.open(memo) : null;
 }
 
 // ---- Finding ephemeral-chat traffic among chain rows ----
@@ -167,8 +158,8 @@ export interface BurnerPeer {
   account: string;
   /** The long-term public key the handshake with them is bound to. */
   publicKey: string;
-  /** The session key, once there is one. */
-  session: MaskedKey | null;
+  /** The session's one-use keys, once there is a session. */
+  session: BurnerRatchet | null;
   /** Read their handshake notices here (accounts that are not friends; a friend's are read with their chat). */
   notices: boolean;
 }
@@ -183,7 +174,8 @@ export type BurnerCache = Map<string, BurnerHit>;
 /**
  * Reads ephemeral-chat traffic from my history rows and the shared eosio.null copies.
  * - Session text counts only from eosio.null copies (it is never sent any other way): a peer's copy with
- *   that peer's session key, my own copy with whichever held session key opens it.
+ *   that peer's next one-use key (used up by this read; the session remembers the text), my own copy from
+ *   what the session that sealed it remembers.
  * - Notices of peers that are not friends: from eosio.null copies and from rows between the two accounts.
  * - `strangers` (published keys, passed only when proposals from anyone are allowed): a notice addressed to me.
  * `cache` remembers the outcome per row and must be replaced whenever the key ring, `peers` or `strangers` change.
@@ -198,18 +190,18 @@ export function readBurnerTraffic(rows: readonly ChainMemo[], key: MessagingKey,
     const text = bytes && bytes[0] === 2 ? bytesToText(bytes) : null;
     return text !== null && isBurnerNotice(text) ? { peer, text, usedKey: pub } : null;
   };
-  const read = (memo: string, p: BurnerPeer, session: boolean): BurnerHit => {
-    const bytes = session ? openBurnerMemo(memo, p.session) : null;
+  const read = (memo: string, p: BurnerPeer, session: boolean, mine: boolean): BurnerHit => {
+    const bytes = session && p.session ? (mine ? p.session.own(memo) : p.session.open(memo)) : null;
     return bytes ? { peer: p.account, bytes } : p.notices ? notice(memo, p.publicKey, p.account) : null;
   };
   const find = (r: ChainMemo): BurnerHit => {
     if (r.to === KEY_PUBLISH_TO) {
-      if (r.from !== me) return read(r.memo, byAccount.get(r.from)!, true);
-      for (const p of list) { const hit = read(r.memo, p, true); if (hit) return hit; }
+      if (r.from !== me) return read(r.memo, byAccount.get(r.from)!, true, false);
+      for (const p of list) { const hit = read(r.memo, p, true, true); if (hit) return hit; }
       return null;
     }
     const p = byAccount.get(r.from === me ? r.to : r.from);
-    return p ? read(r.memo, p, false) : notice(r.memo, strangers[r.from], r.from);
+    return p ? read(r.memo, p, false, r.from === me) : notice(r.memo, strangers[r.from], r.from);
   };
   const out: BurnerTraffic = { notices: [], parts: [] };
   const seen = new Set<string>();

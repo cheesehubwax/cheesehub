@@ -111,7 +111,7 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
       </div>}
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
         <li>{who} must accept within 15 minutes, and you must keep this tab open until then.</li>
-        <li>Its messages are locked with a one-time key that is kept only in memory, never saved, and are never shown in an ordinary chat. The key is overwritten when either of you ends the chat, locks CHEESECrypt, reloads or closes the tab, and after 24 hours at the latest.</li>
+        <li>Every message is locked with its own one-use key, held only in memory and overwritten as soon as the message is sent or read. Messages are never saved and never shown in an ordinary chat. Everything still held is overwritten when either of you ends the chat, locks CHEESECrypt, reloads or closes the tab, and after 24 hours at the latest.</li>
         <li>After that this app can no longer open them, even with your key backup. They are gone for both of you.</li>
         <li>Messages always use stealth delivery, so the chain does not name who you are writing to. Your own account, the time and the size still show, and the scrambled copies stay on chain for good.</li>
         <li>A proposal to someone who isn't your friend is one ordinary message addressed to them, so that first step does show the two accounts.</li>

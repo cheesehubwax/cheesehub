@@ -7,7 +7,7 @@ import { generateKey, encryptMemo, decryptMemo, loadContacts, saveContact, type 
 import { deriveBurnerSession, encodeBurnerAccept, encodeBurnerRequest, newBurnerKeyPair, openBurnerMemo, parseBurnerNotice, sealBurnerMemo } from '@/lib/cryptBurner';
 import { burnerPending, burnerSession, clearBurner } from '@/lib/cryptBurnerState';
 import { saveBurnerStrangers } from '@/lib/cryptBurnerSettings';
-import type { MaskedKey } from '@/lib/cryptMaskedKey';
+import type { BurnerRatchet } from '@/lib/cryptBurnerRatchet';
 import { saveKey } from './cryptLockedFixture';
 import { Messenger } from '@/pages/CheeseCrypt';
 
@@ -59,14 +59,14 @@ beforeEach(async () => {
 });
 
 /** The other side of the handshake for the proposal Alice just sent, answered through eosio.null. */
-function accepts(who: MessagingKey): MaskedKey {
+function accepts(who: MessagingKey): BurnerRatchet {
   const request = parseBurnerNotice(reads(who));
   if (request?.kind !== 'request') throw new Error('No proposal');
   const eph = newBurnerKeyPair();
   const made = deriveBurnerSession({ sid: request.sid, iAmInitiator: false, myEphSecret: eph.secret, mySecret: who.secretKey,
     initiator: { account: 'alice', publicKey: alice.publicKey, ephPub: request.ephPub }, responder: { account: who.account, publicKey: who.publicKey, ephPub: eph.publicKey } });
   stream.push(row(who.account, NULL, encryptMemo(encodeBurnerAccept(request.sid, eph.publicKey, made.tag), alice.publicKey, who.secretKey)));
-  return made.key;
+  return made.ratchet;
 }
 const type = (text: string) => fireEvent.change(screen.getByPlaceholderText('Message bob'), { target: { value: text } });
 
@@ -166,7 +166,7 @@ it('accepts a friend\u2019s proposal only on click, answers through eosio.null a
   await user.click(screen.getByRole('button', { name: /^Send$/ }));
   await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
   expect(lastSent().to).toBe(NULL);
-  expect(new TextDecoder().decode(openBurnerMemo(lastSent().memo, bobSide.key)!)).toBe('for this chat only');
+  expect(new TextDecoder().decode(openBurnerMemo(lastSent().memo, bobSide.ratchet)!)).toBe('for this chat only');
 });
 
 it('ignores a proposal from an account that is not a friend unless this device allows them', async () => {
@@ -221,7 +221,7 @@ it('offers to tell a friend when their thread is still open but this tab no long
     initiator: { account: 'alice', publicKey: alice.publicKey, ephPub: a.publicKey }, responder: { account: 'bob', publicKey: bob.publicKey, ephPub: b.publicKey } });
   history.push(row('alice', NULL, encryptMemo(encodeBurnerRequest(sid, a.publicKey), bob.publicKey, alice.secretKey)));
   stream.push(row('bob', NULL, encryptMemo(encodeBurnerAccept(sid, b.publicKey, made.tag), alice.publicKey, bob.secretKey)));
-  stream.push(row('bob', NULL, sealBurnerMemo('written after the reload', made.key)));
+  stream.push(row('bob', NULL, sealBurnerMemo('written after the reload', made.ratchet)));
   history.push(row('bob', 'alice', encryptMemo('ordinary hello', alice.publicKey, bob.secretKey)));
   const user = userEvent.setup(); mount();
   await user.click(await screen.findByRole('button', { name: /^bob/ }));

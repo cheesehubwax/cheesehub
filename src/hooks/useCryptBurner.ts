@@ -8,7 +8,8 @@ import {
 import {
   beginBurnerRequest, burnerPeers, burnerPending, burnerSession, burnerVersion, dropBurnerPending, dropBurnerSession, establishBurnerSession, subscribeBurner,
 } from '@/lib/cryptBurnerState';
-import { wipeKey, type MaskedKey } from '@/lib/cryptMaskedKey';
+import type { BurnerRatchet } from '@/lib/cryptBurnerRatchet';
+import { wipeKey } from '@/lib/cryptMaskedKey';
 
 type Entry = { from: string; to: string; time: number; txId: string; text: string | null; missing: number; igroup?: string; group?: unknown; usedKey?: string };
 
@@ -25,7 +26,7 @@ export interface BurnerThread { peer: string; friend: boolean; status: BurnerSta
 /**
  * Ephemeral chats for the Messenger. Handshake notices come from three places: a friend's direct chat
  * (`entries`), a friend's eosio.null copies (`stealthNotices`) and, for accounts that are not friends, the
- * rows read here. The one-time secrets and session keys live only in cryptBurnerState (memory).
+ * rows read here. The one-time secrets and each session's one-use keys live only in cryptBurnerState (memory).
  * `strangerKeys` must be empty unless this device allows proposals from accounts that are not friends.
  */
 export function useCryptBurner(o: {
@@ -43,7 +44,7 @@ export function useCryptBurner(o: {
   const held = useMemo<BurnerPeer[]>(() => burnerPeers(account).flatMap(peer => {
     const s = burnerSession(account, peer), p = burnerPending(account, peer);
     const publicKey = s?.peerPub ?? p?.peerPub;
-    return publicKey ? [{ account: peer, publicKey, session: s?.key ?? null, notices: !contacts[peer] }] : [];
+    return publicKey ? [{ account: peer, publicKey, session: s?.ratchet ?? null, notices: !contacts[peer] }] : [];
   }), [account, contacts, version]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cache = useMemo<BurnerCache>(() => new Map(), [key, held, strangerKeys]);
@@ -101,8 +102,8 @@ export function useCryptBurner(o: {
           responder: { account: peer, publicKey: p.peerPub, ephPub: h.accept.ephPub },
         });
         // A wrong tag means the two sides do not share a key: nothing is held and the request is spent.
-        if (sameTag(made.tag, h.accept.tag)) establishBurnerSession(account, peer, { sid: p.sid, key: made.key, request: { time: h.request.time, txId: h.request.txId }, startedAt: h.accept.time, peerPub: p.peerPub });
-        else wipeKey(made.key);
+        if (sameTag(made.tag, h.accept.tag)) establishBurnerSession(account, peer, { sid: p.sid, ratchet: made.ratchet, request: { time: h.request.time, txId: h.request.txId }, startedAt: h.accept.time, peerPub: p.peerPub });
+        else made.ratchet.wipe();
       } catch { /* malformed handshake: the request is simply dropped */ }
       dropBurnerPending(account, peer, p.sid);
     }
@@ -123,10 +124,10 @@ export function useCryptBurner(o: {
     .map(peer => ({ peer, friend: !!contacts[peer], status: statusFor(peer) }))
     .filter(t => t.status.state.phase !== 'none' || !!t.status.incoming), [views, held, contacts, statusFor]);
 
-  /** Session key to seal with, only while the session is live. */
-  const sendKey = useCallback((peer: string | null): MaskedKey | null => {
+  /** The session's one-use keys to seal with, only while the session is live. */
+  const sendKey = useCallback((peer: string | null): BurnerRatchet | null => {
     if (!peer || statusFor(peer).state.phase !== 'active') return null;
-    return burnerSession(account, peer)?.key ?? null;
+    return burnerSession(account, peer)?.ratchet ?? null;
   }, [account, statusFor]);
 
   /** Starts my request to `peer` under their long-term key; the caller sends `text` and calls `cancel` if it could not be sent. */
@@ -149,8 +150,8 @@ export function useCryptBurner(o: {
       });
       return {
         sid: h.sid, peerPub, text: encodeBurnerAccept(h.sid, eph.publicKey, made.tag),
-        commit: () => { establishBurnerSession(account, peer, { sid: h.sid, key: made.key, request: { time: h.request.time, txId: h.request.txId }, startedAt: Date.now(), peerPub }); },
-        abort: () => wipeKey(made.key),
+        commit: () => { establishBurnerSession(account, peer, { sid: h.sid, ratchet: made.ratchet, request: { time: h.request.time, txId: h.request.txId }, startedAt: Date.now(), peerPub }); },
+        abort: () => made.ratchet.wipe(),
       };
     } finally { wipeKey(eph.secret); }
   }, [account, key, statusFor, pubOf]);

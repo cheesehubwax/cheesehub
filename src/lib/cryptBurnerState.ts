@@ -1,16 +1,17 @@
 /**
- * Burner sessions held by this tab: one-time secrets and session keys, in memory only.
+ * Burner sessions held by this tab: one-time secrets and each session's one-use key chains, in memory only.
  *
  * Nothing here is ever written to storage or sent anywhere. Every secret is a MaskedKey, so a lock
  * (wipeAllMaskedKeys) overwrites them all at once; entries whose key was overwritten are treated as gone.
  * A reload or a closed tab loses them, which is the point: the recorded ciphertext then stays closed.
  */
-import { chainBefore, newBurnerId, newBurnerKeyPair, BURNER_KEY_BYTES, type ChainPoint } from '@/lib/cryptBurner';
+import { chainBefore, newBurnerId, newBurnerKeyPair, type ChainPoint } from '@/lib/cryptBurner';
+import type { BurnerRatchet } from '@/lib/cryptBurnerRatchet';
 import { wipeKey, type MaskedKey } from '@/lib/cryptMaskedKey';
 
 /** `peerPub`: the other account's long-term public key the handshake is bound to (a friend's key or a published one). */
 export interface BurnerPending { sid: string; ephPub: string; secret: MaskedKey; createdAt: number; peerPub: string }
-export interface BurnerSession { sid: string; key: MaskedKey; /** Chain position of the request it grew from; the later request wins. */ request: ChainPoint; startedAt: number; peerPub: string }
+export interface BurnerSession { sid: string; /** One-use message keys; the agreed session key itself is no longer held. */ ratchet: BurnerRatchet; /** Chain position of the request it grew from; the later request wins. */ request: ChainPoint; startedAt: number; peerPub: string }
 
 const pending = new Map<string, BurnerPending>();
 const sessions = new Map<string, BurnerSession>();
@@ -33,7 +34,11 @@ export function burnerPending(account: string, peer: string): BurnerPending | nu
 /** The session this tab holds with `peer`; null once its key was overwritten. */
 export function burnerSession(account: string, peer: string): BurnerSession | null {
   const s = sessions.get(id(account, peer));
-  return s && !s.key.wiped ? s : null;
+  if (!s) return null;
+  if (!s.ratchet.wiped) return s;
+  // A lock overwrote its keys: drop the text it remembered too.
+  s.ratchet.wipe();
+  return null;
 }
 
 /** Starts a request: a fresh one-time key pair, replacing (and overwriting) any earlier waiting request. */
@@ -56,26 +61,26 @@ export function dropBurnerPending(account: string, peer: string, sid?: string): 
 }
 
 /**
- * Holds a new session key. When both friends asked at once there are two handshakes; both sides keep the one
- * whose request is later on chain, so they always end up on the same key. Returns false (and overwrites the
- * offered key) when the held session wins.
+ * Holds a new session. When both friends asked at once there are two handshakes; both sides keep the one
+ * whose request is later on chain, so they always end up on the same keys. Returns false (and overwrites the
+ * offered keys) when the held session wins.
  */
 export function establishBurnerSession(account: string, peer: string, s: BurnerSession): boolean {
-  if (!s.key || s.key.wiped || s.key.length !== BURNER_KEY_BYTES) return false;
+  if (!s.ratchet || s.ratchet.wiped) return false;
   const k = id(account, peer), held = burnerSession(account, peer);
-  if (held && held.sid === s.sid) { if (held.key !== s.key) wipeKey(s.key); return false; }
-  if (held && !chainBefore(held.request, s.request)) { wipeKey(s.key); return false; }
-  wipeKey(sessions.get(k)?.key);
+  if (held && held.sid === s.sid) { if (held.ratchet !== s.ratchet) s.ratchet.wipe(); return false; }
+  if (held && !chainBefore(held.request, s.request)) { s.ratchet.wipe(); return false; }
+  sessions.get(k)?.ratchet.wipe();
   sessions.set(k, s);
   changed();
   return true;
 }
 
-/** Overwrites the held session key (only the one named by `sid`, when given). Returns its id. */
+/** Overwrites the held session's keys and remembered text (only the one named by `sid`, when given). Returns its id. */
 export function dropBurnerSession(account: string, peer: string, sid?: string): string | null {
   const k = id(account, peer), s = sessions.get(k);
   if (!s || (sid && s.sid !== sid)) return null;
-  wipeKey(s.key); sessions.delete(k);
+  s.ratchet.wipe(); sessions.delete(k);
   changed();
   return s.sid;
 }
@@ -86,7 +91,8 @@ export function clearBurner(account?: string): void {
   for (const m of [pending, sessions] as Map<string, BurnerPending | BurnerSession>[]) {
     for (const [k, v] of m) {
       if (account !== undefined && !k.startsWith(`${account}|`)) continue;
-      wipeKey('key' in v ? v.key : v.secret); m.delete(k); any = true;
+      if ('ratchet' in v) v.ratchet.wipe(); else wipeKey(v.secret);
+      m.delete(k); any = true;
     }
   }
   if (any) changed();
@@ -97,7 +103,7 @@ export function burnerPeers(account: string): string[] {
   const out = new Set<string>();
   for (const m of [pending, sessions] as Map<string, BurnerPending | BurnerSession>[]) {
     for (const [k, v] of m) {
-      if (!k.startsWith(`${account}|`) || ('key' in v ? v.key : v.secret).wiped) continue;
+      if (!k.startsWith(`${account}|`) || ('ratchet' in v ? v.ratchet : v.secret).wiped) continue;
       out.add(k.slice(account.length + 1));
     }
   }
