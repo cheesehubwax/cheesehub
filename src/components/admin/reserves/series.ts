@@ -37,6 +37,8 @@ export function gapText(gaps: Record<string, ReservePart[]> | undefined, account
 export interface SeriesRow extends Record<MetricKey, number | null> {
   date: string;
   waxUsd: number | null;
+  /** WAX per CHEESE that day. */
+  cheeseWax: number | null;
   rebuilt: boolean;
   /** What could not be established that day; such a day is left off the lines. */
   gaps: string;
@@ -60,7 +62,7 @@ export function overviewSeries(points: ReservesHistoryPoint[]): SeriesRow[] {
   return points.map((p) => {
     const gaps = gapText(p.gaps);
     const noLp = Boolean(p.noLp);
-    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
+    const base = { date: p.date, waxUsd: p.waxUsd ?? null, cheeseWax: p.cheeseWax ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
     return { ...base, total: p.total, exOwn: p.exOwn, pooled: noLp ? null : p.pooled, staked: p.staked, liquid: p.liquid, ram: p.ram };
   });
@@ -71,7 +73,7 @@ export function accountSeries(points: ReservesHistoryPoint[], account: string): 
   return points.map((p) => {
     const gaps = gapText(p.gaps, account);
     const noLp = Boolean(p.noLp);
-    const base = { date: p.date, waxUsd: p.waxUsd ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
+    const base = { date: p.date, waxUsd: p.waxUsd ?? null, cheeseWax: p.cheeseWax ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
     const parts = p.parts?.[account];
     if (parts) return { ...base, ...EMPTY, total: parts.total, pooled: noLp ? null : parts.pooled, staked: parts.staked, liquid: parts.liquid, ram: parts.ram };

@@ -2,8 +2,9 @@
 import { AnalChartCard } from '@/components/anal/AnalChartCard';
 import { Badge } from '@/components/ui/badge';
 import type { AccountReserves, ReservePart } from '@/lib/protocolReserves';
-import { ends, previousKnown, type MetricKey, type SeriesRow } from './series';
-import { changeText, compact, fmtBytes, fmtPct, fmtQty, fmtUsd, fmtWax } from './format';
+import { ends, previousKnown, type MetricKey } from './series';
+import { fmtAmount, rowSecondary, type CurrencyRow, type Money } from './currency';
+import { axisNumber, changeText, fmtBytes, fmtPct, fmtQty } from './format';
 
 const PART_LABEL: Record<ReservePart, string> = {
   account: 'stake and RAM',
@@ -31,13 +32,13 @@ interface Props {
   accounts: AccountReserves[];
   onSelect: (account: string) => void;
   grandTotal: number;
-  waxUsd: number | null;
-  /** This account's history, already trimmed to the selected range. */
-  rows: SeriesRow[];
+  money: Money;
+  /** This account's history, trimmed to the selected range and in the chosen currency. */
+  rows: CurrencyRow[];
   historyLoading: boolean;
 }
 
-export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, waxUsd, rows, historyLoading }: Props) {
+export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, money, rows, historyLoading }: Props) {
   const t = account.totals;
   const incomplete = account.failed.length > 0;
   const priced = account.liquid.filter((l) => l.wax != null);
@@ -46,13 +47,14 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
   const total = ends(rows, 'total');
   const gapDays = rows.filter((r) => r.gaps).length;
   const noLpDays = rows.filter((r) => r.noLp && r.total != null).length;
+  const noRateDays = rows.filter((r) => r.noRate).length;
   // A chart is worth showing only where the account holds, or has held, something of that kind.
   const charts = CHARTS.filter((c) => c.key === 'total' || (t[c.key as 'liquid'] ?? 0) > 0 || rows.some((r) => (r[c.key] ?? 0) > 0));
   const id = account.account.replace(/[^a-z0-9]/gi, '_');
 
   const extras = (key: MetricKey) => (date: string, value: number): string[] => {
     const row = rows.find((r) => r.date === date);
-    const lines = [fmtUsd(value, row?.waxUsd ?? null)].filter((line) => line !== '—');
+    const lines = [rowSecondary(money.code, row, value)].filter((line) => line !== '—');
     const since = changeText(previousKnown(rows, date, key), value, 2);
     if (since !== '—') lines.push(`${since} since previous day`);
     if (row?.rebuilt) lines.push('rebuilt from chain history');
@@ -77,7 +79,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
         </div>
         <div className="text-right">
           <p className="text-sm font-mono font-semibold text-foreground">
-            {fmtWax(t.total)} <span className="font-normal text-muted-foreground">· {fmtUsd(t.total, waxUsd)}</span>
+            {money.primary(t.total)} <span className="font-normal text-muted-foreground">· {money.secondary(t.total)}</span>
           </p>
           <p className="text-[11px] text-muted-foreground">
             {fmtPct(t.total, grandTotal)} of reserves{hasHistory ? ` · ${changeText(total.first, total.last)} over the range shown` : ''}
@@ -99,16 +101,16 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
           {charts.map((c) => (
             <AnalChartCard
               key={c.key}
-              title={`${account.account} · ${c.label} (WAX)`}
+              title={`${account.account} · ${c.label} (${money.code})`}
               label={c.label}
-              value={fmtWax(t[c.key as 'total'])}
+              value={money.primary(t[c.key as 'total'])}
               data={rows as unknown as Record<string, unknown>[]}
               dataKey={c.key}
               type={c.type}
               gradientId={`reserve_${id}_${c.key}`}
               color={c.color}
-              format={(v) => fmtWax(v)}
-              yFormat={compact}
+              format={(v) => fmtAmount(v, money.code)}
+              yFormat={axisNumber}
               valueClass="text-cheese"
               extras={extras(c.key)}
               connectNulls
@@ -126,6 +128,11 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
           liquidity out of this account's value; its tokens are valued at Alcor's market price of each day.
         </p>
       )}
+      {noRateDays > 0 && (
+        <p className="text-[11px] text-muted-foreground">
+          {noRateDays} day{noRateDays === 1 ? '' : 's'} shown {noRateDays === 1 ? 'has' : 'have'} no saved {money.code} price and {noRateDays === 1 ? 'is' : 'are'} left off these charts.
+        </p>
+      )}
       {gapDays > 0 && (
         <p className="text-[11px] text-yellow-400">
           {gapDays} day{gapDays === 1 ? '' : 's'} in this range {gapDays === 1 ? 'has' : 'have'} a part of this account that could not be established and {gapDays === 1 ? 'is' : 'are'} left off its charts.
@@ -139,7 +146,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
           {priced.map((l) => (
             <div key={l.key} className="flex justify-between gap-2">
               <span className="text-foreground">{fmtQty(l.qty)} {l.symbol}</span>
-              <span className="text-muted-foreground tabular-nums">{fmtWax(l.wax)}</span>
+              <span className="text-muted-foreground tabular-nums">{money.primary(l.wax)}</span>
             </div>
           ))}
           {unpriced.length > 0 && (
@@ -153,20 +160,20 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
           <h4 className="font-semibold text-foreground">Staked WAX and RAM</h4>
           {account.stake ? (
             <>
-              <div className="flex justify-between gap-2"><span>CPU</span><span className="tabular-nums text-muted-foreground">{fmtWax(account.stake.cpu)}</span></div>
-              <div className="flex justify-between gap-2"><span>NET</span><span className="tabular-nums text-muted-foreground">{fmtWax(account.stake.net)}</span></div>
+              <div className="flex justify-between gap-2"><span>CPU</span><span className="tabular-nums text-muted-foreground">{money.primary(account.stake.cpu)}</span></div>
+              <div className="flex justify-between gap-2"><span>NET</span><span className="tabular-nums text-muted-foreground">{money.primary(account.stake.net)}</span></div>
               {account.stake.toOthers > 0 && (
-                <div className="flex justify-between gap-2"><span>of which staked to other accounts</span><span className="tabular-nums text-muted-foreground">{fmtWax(account.stake.toOthers)}</span></div>
+                <div className="flex justify-between gap-2"><span>of which staked to other accounts</span><span className="tabular-nums text-muted-foreground">{money.primary(account.stake.toOthers)}</span></div>
               )}
               {account.stake.unstaking > 0 && (
-                <div className="flex justify-between gap-2"><span>Unstaking</span><span className="tabular-nums text-muted-foreground">{fmtWax(account.stake.unstaking)}</span></div>
+                <div className="flex justify-between gap-2"><span>Unstaking</span><span className="tabular-nums text-muted-foreground">{money.primary(account.stake.unstaking)}</span></div>
               )}
             </>
           ) : <p className="text-muted-foreground">Unknown.</p>}
           {account.ram && (
             <div className="flex justify-between gap-2 pt-1">
               <span>RAM {fmtBytes(account.ram.quota)}{account.ram.usage != null && ` (${fmtBytes(account.ram.usage)} in use)`}</span>
-              <span className="tabular-nums text-muted-foreground">{fmtWax(account.ram.wax)}</span>
+              <span className="tabular-nums text-muted-foreground">{money.primary(account.ram.wax)}</span>
             </div>
           )}
         </div>
@@ -183,7 +190,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
                   {p.pair}
                   <span className="text-muted-foreground"> · {VENUE_LABEL[p.venue]}{p.feePct != null ? ` ${p.feePct}%` : ''}</span>
                 </span>
-                <span className="tabular-nums text-muted-foreground">{fmtWax(p.wax)}</span>
+                <span className="tabular-nums text-muted-foreground">{money.primary(p.wax)}</span>
               </div>
               <div className="flex items-center justify-between gap-2 text-muted-foreground">
                 <span>{fmtQty(p.a.qty)} {p.a.symbol} + {fmtQty(p.b.qty)} {p.b.symbol}</span>

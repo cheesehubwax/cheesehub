@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { buildAccount, summarize, pricesFromAlcor, type RawAccount } from '@/lib/protocolReserves';
 
@@ -12,6 +12,11 @@ vi.mock('@/lib/protocolReserves', async (orig) => ({
 
 let history: () => Promise<unknown> = async () => ({ points: [], missing: 0 });
 vi.mock('@/lib/protocolReservesHistory', () => ({ fetchReservesHistory: () => history() }));
+
+// BTC/ETH prices come from CHEESEFolio's saved file and a live source; neither is called for real here.
+let fxFile: () => Promise<unknown> = async () => null;
+let livePrice: () => Promise<number | null> = async () => null;
+vi.mock('@/lib/folio/fx', () => ({ fetchFxHistory: () => fxFile(), fetchLiveCryptoUsd: () => livePrice() }));
 
 import { MemoryRouter } from 'react-router-dom';
 import { ProtocolReservesTab } from '@/components/admin/reserves/ProtocolReservesTab';
@@ -165,6 +170,43 @@ describe('admin Reserves tab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Pooled liquidity/ }));
     expect(await screen.findByText('3 days recorded (3 rebuilt) · +0.0% over the range shown')).toBeInTheDocument();
     history = async () => ({ points: [], missing: 0 });
+  });
+
+  it('shows every figure in the currency that is picked', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 1000, 1);
+    read = async () => snap;
+    livePrice = async () => 50_000; // USD per BTC
+    show();
+    // alpha: 10 liquid WAX + 100 CHEESE-worth + 100 staked + 500 RAM = 710 WAX; WAX is $0.01, CHEESE is 2 WAX.
+    const totalCard = () => screen.getByRole('button', { name: /Total reserves/ });
+    await screen.findByTestId('reserve-row-alpha');
+    expect(totalCard()).toHaveTextContent('710 WAX');
+    const pick = within(screen.getByRole('group', { name: 'Show values in' }));
+
+    fireEvent.click(pick.getByRole('button', { name: 'USD' }));
+    expect(totalCard()).toHaveTextContent('$7.10');
+    expect(totalCard()).toHaveTextContent('710 WAX');
+    expect(within(screen.getByTestId('reserve-row-alpha')).getByText('$5.00')).toBeInTheDocument();
+
+    fireEvent.click(pick.getByRole('button', { name: 'CHEESE' }));
+    expect(totalCard()).toHaveTextContent('355 CHEESE');
+    expect(screen.getByText(/Permanently out of circulation/).parentElement).toHaveTextContent('1,000 CHEESE, worth 1,000 CHEESE (2,000 WAX)');
+
+    // 710 WAX × $0.01 ÷ $50,000 per BTC
+    fireEvent.click(pick.getByRole('button', { name: 'BTC' }));
+    await waitFor(() => expect(totalCard()).toHaveTextContent('0.000142 BTC'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    livePrice = async () => null;
+  });
+
+  it('falls back to WAX and says so when a coin price cannot be loaded', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    show();
+    await screen.findByTestId('reserve-row-alpha');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show values in' })).getByRole('button', { name: 'ETH' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent("The ETH price couldn't be loaded right now, so figures are shown in WAX.");
+    expect(screen.getByRole('button', { name: /Total reserves/ })).toHaveTextContent('710 WAX');
   });
 
   it('says so when nothing can be valued', async () => {

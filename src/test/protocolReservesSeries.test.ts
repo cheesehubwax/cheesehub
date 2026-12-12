@@ -4,7 +4,7 @@ import { accountSeries, ends, liquidityStart, overviewSeries, previousKnown, tri
 import { changeText } from '@/components/admin/reserves/format';
 
 const point = (date: string, total: number, over: Partial<ReservesHistoryPoint> = {}): ReservesHistoryPoint => ({
-  date, total, exOwn: total / 2, liquid: 1, staked: 2, pooled: 3, ram: 4, waxUsd: 0.01,
+  date, total, exOwn: total / 2, liquid: 1, staked: 2, pooled: 3, ram: 4, waxUsd: 0.01, cheeseWax: 2,
   accounts: { alpha: total / 10 },
   parts: { alpha: { liquid: 5, staked: 6, pooled: 7, ram: 8, total: total / 10 } },
   rebuilt: false, gaps: {}, omitted: [], noLp: false, ...over,

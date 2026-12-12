@@ -160,6 +160,8 @@ export interface ReservesSnapshot {
   /** True when any read failed, so the totals are a lower bound. */
   partial: boolean;
   waxUsd: number | null;
+  /** WAX per CHEESE, or null without a trusted price. */
+  cheeseWax: number | null;
   ramPricePerByte: number | null;
   /** CHEESE in eosio.null: out of circulation, never part of the totals. */
   nulled: { cheese: number | null; wax: number | null };
@@ -426,6 +428,7 @@ export function summarize(
     ramBytes,
     partial: ramPricePerByte == null || accounts.some((a) => a.failed.length > 0),
     waxUsd: prices.waxUsd,
+    cheeseWax: prices.waxPer.get(CHEESE_KEY) ?? null,
     ramPricePerByte,
     nulled: { cheese: nulledCheese, wax: nulledCheese == null ? null : waxValue(prices, CHEESE_KEY, nulledCheese) },
   };
@@ -658,6 +661,8 @@ export interface ReservesHistoryPoint {
   pooled: number;
   ram: number;
   waxUsd: number | null;
+  /** WAX per CHEESE that day, or null when the day has no CHEESE price. */
+  cheeseWax: number | null;
   /** Total per account on that day. */
   accounts: Record<string, number>;
   /** Liquid, staked, pooled, RAM and total per account on that day. */
@@ -686,6 +691,7 @@ export function historyPoint(date: string, stored: unknown): ReservesHistoryPoin
     pooled: snap.totals.pooled,
     ram: snap.totals.ram,
     waxUsd: snap.waxUsd,
+    cheeseWax: snap.cheeseWax,
     accounts: Object.fromEntries(snap.accounts.map((a) => [a.account, a.totals.total])),
     parts: Object.fromEntries(snap.accounts.map((a) => [a.account, { ...a.totals }])),
     rebuilt: s.src === 'backfill',

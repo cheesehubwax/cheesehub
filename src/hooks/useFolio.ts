@@ -9,7 +9,7 @@ import { fetchWaxUsdDaily, loadPriceLookup, waxUsdLookup } from '@/lib/folio/pri
 import { syncFolio, type ScanProgress } from '@/lib/folio/scanner';
 import { clearFolio, FOLIO_SCHEMA, loadFolio, saveFolio, type StoredFolio } from '@/lib/folio/storage';
 import { WAX_KEY } from '@/lib/folio/types';
-import { fetchFxHistory } from '@/lib/folio/fx';
+import { fetchFxHistory, fetchLiveCryptoUsd } from '@/lib/folio/fx';
 import { combineWaxFiat, fxLookup, isCrypto, type DisplayCode } from '@/lib/folio/fxCore';
 import { downloadFolioFile, exportFolio, mergeFolio, parseFolioFile, PortableError, type MergeResult } from '@/lib/folio/portable';
 import { validPortfolios, type FolioPortfolio } from '@/lib/folio/portfolios';
@@ -220,17 +220,7 @@ export function useFolio(account: string | null, fiat: DisplayCode = 'USD') {
   // BTC/ETH move intraday, so "now" uses the live price; the last recorded day is the fallback.
   const { data: liveCryptoUsd } = useQuery({
     queryKey: ['folio-crypto-live', effectiveFiat],
-    queryFn: async ({ signal }) => {
-      for (const host of ['https://data-api.binance.vision', 'https://api.binance.com']) {
-        try {
-          const res = await fetch(`${host}/api/v3/ticker/price?symbol=${effectiveFiat}USDT`, { signal });
-          if (!res.ok) continue;
-          const px = parseFloat(((await res.json()) as { price?: string }).price ?? '');
-          if (px > 0) return px;
-        } catch { /* next host */ }
-      }
-      return null;
-    },
+    queryFn: ({ signal }) => fetchLiveCryptoUsd(effectiveFiat, signal),
     enabled: isCrypto(effectiveFiat),
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,

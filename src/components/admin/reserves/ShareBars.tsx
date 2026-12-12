@@ -1,9 +1,10 @@
-import { fmtPct, fmtWax } from './format';
+import type { Money } from './currency';
+import { fmtPct } from './format';
 
 export interface ShareBarItem { key: string; label: string; wax: number; note?: string }
 
 /** Horizontal bars showing how a total splits up. */
-export function ShareBars({ title, items, total }: { title: string; items: ShareBarItem[]; total: number }) {
+export function ShareBars({ title, items, total, money }: { title: string; items: ShareBarItem[]; total: number; money: Money }) {
   return (
     <div className="rounded-lg border border-border/50 p-4 space-y-3">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
@@ -19,7 +20,7 @@ export function ShareBars({ title, items, total }: { title: string; items: Share
                   {item.note && <span className="text-muted-foreground"> · {item.note}</span>}
                 </span>
                 <span className="text-muted-foreground whitespace-nowrap tabular-nums">
-                  {fmtWax(item.wax)} · {fmtPct(item.wax, total)}
+                  {money.primary(item.wax)} · {fmtPct(item.wax, total)}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">

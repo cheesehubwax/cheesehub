@@ -32,6 +32,15 @@ export function compact(value: number): string {
   return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value);
 }
 
+/** Axis tick that stays readable for figures far below 1 (an account's value in BTC). */
+export function axisNumber(value: number): string {
+  const size = Math.abs(value);
+  if (!Number.isFinite(value) || size === 0) return '0';
+  if (size >= 1) return compact(value);
+  const digits = Math.min(10, Math.ceil(-Math.log10(size)) + 2);
+  return String(Number(value.toFixed(digits)));
+}
+
 /** Signed percentage change, or "—" when there is no basis. */
 export function changeText(from: number | null | undefined, to: number | null | undefined, digits = 1): string {
   if (from == null || to == null || !(from > 0) || !Number.isFinite(to)) return '—';

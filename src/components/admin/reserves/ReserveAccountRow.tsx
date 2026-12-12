@@ -1,17 +1,18 @@
 import { Warning } from '@phosphor-icons/react';
 import type { AccountReserves } from '@/lib/protocolReserves';
-import { fmtPct, fmtUsd, fmtWax } from './format';
+import type { Money } from './currency';
+import { fmtPct } from './format';
 
 interface Props {
   account: AccountReserves;
   grandTotal: number;
-  waxUsd: number | null;
+  money: Money;
   selected: boolean;
   onSelect: (account: string) => void;
 }
 
 /** One protocol account in the list; choosing it opens its details below the table. */
-export function ReserveAccountRow({ account, grandTotal, waxUsd, selected, onSelect }: Props) {
+export function ReserveAccountRow({ account, grandTotal, money, selected, onSelect }: Props) {
   const t = account.totals;
   return (
     <tr
@@ -31,13 +32,13 @@ export function ReserveAccountRow({ account, grandTotal, waxUsd, selected, onSel
           {account.failed.length > 0 && <Warning className="h-3.5 w-3.5 text-yellow-400" aria-label="Incomplete" />}
         </button>
       </td>
-      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{fmtWax(t.liquid)}</td>
-      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{fmtWax(t.staked)}</td>
-      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{fmtWax(t.pooled)}</td>
-      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{fmtWax(t.ram)}</td>
+      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{money.primary(t.liquid)}</td>
+      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{money.primary(t.staked)}</td>
+      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{money.primary(t.pooled)}</td>
+      <td className="py-2 px-2 text-right tabular-nums hidden md:table-cell">{money.primary(t.ram)}</td>
       <td className="py-2 px-2 text-right tabular-nums font-semibold text-foreground">
-        {fmtWax(t.total)}
-        <span className="block text-[11px] font-normal text-muted-foreground">{fmtUsd(t.total, waxUsd)}</span>
+        {money.primary(t.total)}
+        <span className="block text-[11px] font-normal text-muted-foreground">{money.secondary(t.total)}</span>
       </td>
       <td className="py-2 pl-2 pr-3 text-right tabular-nums text-muted-foreground">{fmtPct(t.total, grandTotal)}</td>
     </tr>

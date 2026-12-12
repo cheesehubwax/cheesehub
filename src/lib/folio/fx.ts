@@ -14,3 +14,16 @@ export async function fetchFxHistory(signal?: AbortSignal): Promise<FxHistory | 
     return null;
   }
 }
+
+/** Live USD price of one BTC or ETH, or null when no source answers. */
+export async function fetchLiveCryptoUsd(code: string, signal?: AbortSignal): Promise<number | null> {
+  for (const host of ['https://data-api.binance.vision', 'https://api.binance.com']) {
+    try {
+      const res = await fetch(`${host}/api/v3/ticker/price?symbol=${code}USDT`, { signal });
+      if (!res.ok) continue;
+      const px = parseFloat(((await res.json()) as { price?: string }).price ?? '');
+      if (px > 0) return px;
+    } catch { /* next host */ }
+  }
+  return null;
+}

@@ -1,17 +1,19 @@
 // Admin Reserves tab: selectable headline figures over one large history chart (CHEESEAnal layout).
 import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Skeleton } from '@/components/ui/skeleton';
-import { METRICS, RANGES, ends, liquidityStart, previousKnown, type MetricKey, type RangeKey, type SeriesRow } from './series';
-import { axisDate, changeText, compact, fmtUsd, fmtWax, fullDate } from './format';
+import { METRICS, RANGES, ends, liquidityStart, previousKnown, type MetricKey, type RangeKey } from './series';
+import { fmtAmount, rowSecondary, type CurrencyRow, type Money } from './currency';
+import { axisDate, axisNumber, changeText, fullDate } from './format';
 
 export interface OverviewCard { value: number; note?: string }
 
 interface Props {
   /** Live figures for the cards. */
   cards: Record<MetricKey, OverviewCard>;
-  waxUsd: number | null;
-  /** Combined history, already trimmed to the selected range. */
-  rows: SeriesRow[];
+  /** Formats the live figures in the chosen currency. */
+  money: Money;
+  /** Combined history, trimmed to the selected range and in the chosen currency. */
+  rows: CurrencyRow[];
   recordedDays: number;
   rebuiltDays: number;
   missing: number;
@@ -24,13 +26,14 @@ interface Props {
 }
 
 export function ReservesOverview(props: Props) {
-  const { cards, waxUsd, rows, recordedDays, rebuiltDays, missing, loading, failed, metric, onMetric, range, onRange } = props;
+  const { cards, money, rows, recordedDays, rebuiltDays, missing, loading, failed, metric, onMetric, range, onRange } = props;
   const active = METRICS.find((m) => m.key === metric) ?? METRICS[0];
   const { first, last, previous } = ends(rows, active.key);
   const dayChange = changeText(previous, last, 2);
   const rebuiltRows = rows.filter((r) => r.rebuilt);
   const gapDays = rows.filter((r) => r.gaps).length;
   const noLpDays = rows.filter((r) => r.noLp).length;
+  const noRateDays = rows.filter((r) => r.noRate).length;
   const lpStart = liquidityStart(rows);
   const includesLiquidity = metric === 'total' || metric === 'exOwn' || metric === 'pooled';
   const longSpan = rows.length > 366;
@@ -82,9 +85,9 @@ export function ReservesOverview(props: Props) {
               style={selected ? { backgroundColor: `${m.color}33`, borderColor: `${m.color}99`, boxShadow: `0 0 0 1px ${m.color}66` } : undefined}
             >
               <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{m.label}</div>
-              <div className="text-sm font-mono font-semibold text-foreground leading-tight">{fmtWax(card.value)}</div>
+              <div className="text-sm font-mono font-semibold text-foreground leading-tight">{money.primary(card.value)}</div>
               <div className="text-[11px] font-mono text-muted-foreground">
-                <span>{fmtUsd(card.value, waxUsd)}</span>
+                <span>{money.secondary(card.value)}</span>
                 {card.note && <span> · {card.note}</span>}
               </div>
             </button>
@@ -113,17 +116,18 @@ export function ReservesOverview(props: Props) {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} vertical={false} />
                 <XAxis dataKey="date" tickFormatter={(d: string) => axisDate(d, longSpan)} minTickGap={24} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
-                <YAxis domain={['auto', 'auto']} tickFormatter={compact} width={56} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
+                <YAxis domain={['auto', 'auto']} tickFormatter={axisNumber} width={56} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
                 <Tooltip
                   content={({ active: shown, payload }) => {
                     if (!shown || !payload?.length) return null;
-                    const row = payload[0].payload as SeriesRow;
+                    const row = payload[0].payload as CurrencyRow;
                     const value = row[active.key];
                     const since = changeText(previousKnown(rows, row.date, active.key), value, 2);
                     return (
                       <div className="bg-background/95 border border-border px-2 py-1 rounded text-xs font-mono max-w-[280px] space-y-0.5">
-                        <div className="text-cheese">{fmtWax(value)}</div>
-                        {value != null && <div className="text-foreground/90">{fmtUsd(value, row.waxUsd)}</div>}
+                        <div className="text-cheese">{fmtAmount(value, money.code)}</div>
+                        {value != null && <div className="text-foreground/90">{rowSecondary(money.code, row, value)}</div>}
+                        {row.noRate && <div className="text-muted-foreground">No saved {money.code} price for this day</div>}
                         {since !== '—' && <div className="text-foreground/90">{since} since previous day</div>}
                         {row.rebuilt && <div className="text-muted-foreground">Rebuilt from chain history</div>}
                         {includesLiquidity && row.noLp && <div className="text-muted-foreground">Liquidity positions were not recorded yet and are left out</div>}
@@ -154,7 +158,12 @@ export function ReservesOverview(props: Props) {
             </ResponsiveContainer>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            <span>Values in WAX, at each day's prices.</span>
+            <span>Values in {money.code}, at each day's prices.</span>
+            {noRateDays > 0 && (
+              <span data-testid="reserves-no-rate-note">
+                {noRateDays} day{noRateDays === 1 ? '' : 's'} in this range {noRateDays === 1 ? 'has' : 'have'} no saved {money.code} price and {noRateDays === 1 ? 'is' : 'are'} left off the line.
+              </span>
+            )}
             {rebuiltRows.length > 0 && (
               <span data-testid="reserves-rebuilt-note">
                 Shaded days were rebuilt from chain history and CHEESEAnal's liquidity snapshots. They leave out liquidity in pools
