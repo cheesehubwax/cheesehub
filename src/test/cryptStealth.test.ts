@@ -116,7 +116,7 @@ describe('stealth private chats', () => {
     expect(decodeConversations(found.rows, a, { 'bob.wam': b.publicKey })[0]).toMatchObject({ from: 'alice.wam', to: 'bob.wam', text: 'meet at nine' });
   });
   it('nobody else can tell whose chat it is', () => {
-    expect(resolveStealthRows(sent, c, { 'alice.wam': a.publicKey, 'bob.wam': b.publicKey })).toEqual({ rows: [], incoming: [] });
+    expect(resolveStealthRows(sent, c, { 'alice.wam': a.publicKey, 'bob.wam': b.publicKey })).toEqual({ rows: [], incoming: [], notices: [] });
   });
   it('a copy counts only from the account that signed it, and only from a friend', () => {
     // Carol replays Alice's ciphertext under her own account: it does not open with Carol's key.
