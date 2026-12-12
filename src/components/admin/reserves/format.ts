@@ -1,0 +1,29 @@
+// Display helpers for the admin Reserves tab. Unknown values print as "—".
+
+export function fmtWax(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  const digits = Math.abs(value) >= 100 ? 0 : 2;
+  return `${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })} WAX`;
+}
+
+export function fmtUsd(wax: number | null | undefined, waxUsd: number | null): string {
+  if (wax == null || waxUsd == null || !Number.isFinite(wax)) return '—';
+  return `$${(wax * waxUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function fmtQty(qty: number): string {
+  const max = Math.abs(qty) >= 1000 ? 2 : Math.abs(qty) >= 1 ? 4 : 8;
+  return qty.toLocaleString('en-US', { maximumFractionDigits: max });
+}
+
+export function fmtBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} bytes`;
+}
+
+export function fmtPct(part: number, whole: number): string {
+  if (!(whole > 0)) return '—';
+  const pct = (part / whole) * 100;
+  return pct > 0 && pct < 0.1 ? '<0.1%' : `${pct.toFixed(1)}%`;
+}

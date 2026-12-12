@@ -19,13 +19,23 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ProtocolReservesTab } from '@/components/admin/reserves/ProtocolReservesTab';
 import { cryptPendingWarn, cryptBalanceWarn, cryptSponsorLowWarn, cryptSponsorToday, powerzReserveWarn, nextClaimAt, claimOverdue, missingCompoundLinks, POWERZ_RESERVE_WAX } from '@/lib/adminAutomation';
 import { Button } from '@/components/ui/button';
 
 export default function Admin() {
   const { isWhitelisted, isLoading: accessLoading, isConnected } = useAdminAccess();
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'reserves' ? 'reserves' : 'monitor';
+  const setTab = (value: string) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (value === 'reserves') next.set('tab', 'reserves');
+    else next.delete('tab');
+    return next;
+  }, { replace: true });
 
   const { data, isLoading: configsLoading } = useContractConfigs(isWhitelisted && autoRefresh);
   const { data: failedTxs, isLoading: txsLoading } = useFailedTransactions(isWhitelisted);
@@ -138,6 +148,19 @@ export default function Admin() {
           </div>
         </div>
 
+        <Tabs value={tab} onValueChange={setTab} className="space-y-6">
+          <div className="flex justify-center">
+            <TabsList className="bg-card/80 border border-border/50 h-10">
+              <TabsTrigger value="monitor" className="gap-1.5 text-sm px-4">🩺 Contracts</TabsTrigger>
+              <TabsTrigger value="reserves" className="gap-1.5 text-sm px-4">🏛️ Reserves</TabsTrigger>
+            </TabsList>
+          </div>
+
+          <TabsContent value="reserves" className="mt-0">
+            <ProtocolReservesTab autoRefresh={autoRefresh} />
+          </TabsContent>
+
+          <TabsContent value="monitor" className="mt-0 space-y-8">
         {configsLoading ? (
           <div className="space-y-4">
             <Skeleton className="h-32 w-full" />
@@ -374,6 +397,8 @@ export default function Admin() {
             <NodeHealthPanel />
           </>
         ) : null}
+          </TabsContent>
+        </Tabs>
       </div>
     </Layout>
   );
