@@ -41,11 +41,20 @@ export function canPinMessage(state: RoomModeration | undefined, g: InviteGroup,
 export function deriveModeration(events: Cg2Event[], invites: Record<string, InviteGroup>, me: string, pins?: Record<string, RoomPin[]>): Record<string, RoomModeration> {
   const out: Record<string, RoomModeration> = {};
   const seen = new Set<string>();
+  // Only a fresh explicit appointment may restore a role relinquished on departure.
+  const relinquished = new Map<string, Set<string>>();
   const priority = (e: Cg2Event) => e.control.kind === 'policy' ? 0 : e.control.kind === 'room' ? 1 : 2;
   for (const e of [...events].sort((a, b) => a.time - b.time || a.txId.localeCompare(b.txId) || priority(a) - priority(b))) {
     const g = eventFromMember(e, invites, me);
     if (!g) continue;
     const c = e.control;
+    if (c.kind === 'leave') {
+      const gone = relinquished.get(g.id) ?? new Set<string>();
+      gone.add(e.from);
+      relinquished.set(g.id, gone);
+      if (out[g.id]) out[g.id].admins = out[g.id].admins.filter(a => a !== e.from);
+      continue;
+    }
     if (c.kind !== 'room' && c.kind !== 'mute' && c.kind !== 'ban' && c.kind !== 'policy' && c.kind !== 'admin' && c.kind !== 'collapse' && c.kind !== 'founder' && c.kind !== 'pin') continue;
     // Only mutes and collapses may come from an admin; everything else is owner-only.
     if (e.from !== g.creator && c.kind !== 'mute' && c.kind !== 'collapse' && c.kind !== 'pin') continue;
@@ -68,15 +77,21 @@ export function deriveModeration(events: Cg2Event[], invites: Record<string, Inv
       if (!myInvites.some(x => x.txId === e.txId) || !policySnapshotValid(c, g, e.time)) continue;
       if (state || myInvites.some(x => x.time < e.time)) {
         if (!readmission || (state && !roomPolicyValid({ kind: 'room', id: g.id, listed: true, protected: c.protected }, g, state.protected))) continue;
+      }
+      const gone = relinquished.get(g.id) ?? new Set<string>();
+      for (const a of c.left) gone.add(a);
+      relinquished.set(g.id, gone);
+      const admins = c.admins.filter(a => !gone.has(a));
+      if (state || myInvites.some(x => x.time < e.time)) {
         if (state) {
           for (const a of c.protected) if (!state.protected.includes(a) && state.bans[a] === undefined && !c.bans.includes(a)) state.protected.push(a);
-          state.admins = [...c.admins];
+          state.admins = admins;
           for (const a of c.bans) state.bans[a] ??= e.time;
           for (const [a, from, until] of c.mutes) if (!state.mutes[a]?.some(m => m.from === from && m.until === until)) state.mutes[a] = [...(state.mutes[a] ?? []), { from, until }];
           continue;
         }
       }
-      state = { listed: true, protected: [...c.protected], bans: Object.fromEntries(c.bans.map(a => [a, e.time])), mutes: {}, admins: [...c.admins], collapses: {} };
+      state = { listed: true, protected: [...c.protected], bans: Object.fromEntries(c.bans.map(a => [a, e.time])), mutes: {}, admins, collapses: {} };
       for (const [a, from, until] of c.mutes) state.mutes[a] = [...(state.mutes[a] ?? []), { from, until }];
       out[g.id] = state;
       continue;
@@ -108,7 +123,10 @@ export function deriveModeration(events: Cg2Event[], invites: Record<string, Inv
       continue;
     }
     if (c.kind === 'admin') {
-      if (c.on && state.bans[c.member] === undefined && !state.admins.includes(c.member)) state.admins.push(c.member);
+      if (c.on && state.bans[c.member] === undefined) {
+        relinquished.get(g.id)?.delete(c.member);
+        if (!state.admins.includes(c.member)) state.admins.push(c.member);
+      }
       if (!c.on) state.admins = state.admins.filter(a => a !== c.member);
       continue;
     }

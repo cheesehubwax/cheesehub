@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKey } from '@/lib/cheeseCrypt';
-import { encodeAdmin, encodeCollapse, encodeModeration, encodePolicySnapshot, encodeRoomPolicy, parseCg2, type Cg2Event, type InviteGroup } from '@/lib/cryptInviteGroups';
+import { encodeAdmin, encodeCollapse, encodeModeration, encodeNotice, encodeReadmit, encodePolicySnapshot, encodeRoomPolicy, parseCg2, type Cg2Event, type InviteGroup } from '@/lib/cryptInviteGroups';
 import { applyCollapses, collapsedKeys, deriveModeration, restrictedAt, roomRole } from '@/lib/cryptModeration';
 import { editTarget } from '@/lib/cryptEdits';
 import { encodeReply, parseReply } from '@/lib/cryptReply';
@@ -48,6 +48,52 @@ describe('public-room admins', () => {
   });
   it('a removed admin loses the role', () => {
     expect(derive(appoint, ev(encodeModeration(id, 'dave'), 2000)).admins).toEqual([]);
+  });
+  it('leaving relinquishes admin authority without undoing earlier moderation', () => {
+    const s = derive(appoint,
+      ev(encodeModeration(id, 'carol', 15), 1800, 'dave'),
+      ev(encodeNotice('leave', id), 2000, 'dave'),
+      ev(encodeModeration(id, 'erin', 15), 2100, 'dave'));
+    expect(roomRole(s, g, 'dave', 2200)).toBe('member');
+    expect(restrictedAt(s, 'carol', 2200)).toBe(true);
+    expect(s.mutes.erin).toBeUndefined();
+  });
+  it('readmission and joining never restore a departed admin; fresh promotion does', () => {
+    const events = [appoint, ev(encodeNotice('leave', id), 2000, 'dave'),
+      ev(encodeReadmit(id, 'dave'), 2500), ev(encodeNotice('joined', id), 2600, 'dave')];
+    expect(derive(...events).admins).toEqual([]);
+    expect(derive(...events, ev(encodeAdmin(id, 'dave', true), 3000)).admins).toEqual(['dave']);
+    expect(derive(...events, ev(encodeAdmin(id, 'dave', true), 3000), ev(encodeNotice('leave', id), 3100, 'dave')).admins).toEqual([]);
+  });
+  it('a founder keeps permanent protection across repeated departures and rejoins, not admin status', () => {
+    const s = derive(ev(encodeAdmin(id, 'bob', true), 1500),
+      { ...ev(encodeNotice('leave', id), 2000, 'bob'), to: 'alice', usedKey: keys.alice.publicKey },
+      ev(encodeReadmit(id, 'bob'), 2500),
+      { ...ev(encodeNotice('joined', id), 2600, 'bob'), to: 'alice', usedKey: keys.alice.publicKey },
+      { ...ev(encodeNotice('leave', id), 3000, 'bob'), to: 'alice', usedKey: keys.alice.publicKey },
+      ev(encodeReadmit(id, 'bob'), 3500));
+    expect(s.protected).toEqual(['alice', 'bob']);
+    expect(roomRole(s, g, 'bob', 4000)).toBe('member');
+  });
+  it('ignores a leave opened with an untrusted member key', () => {
+    const leave = { ...ev(encodeNotice('leave', id), 2000, 'dave'), usedKey: keys.erin.publicKey };
+    expect(derive(appoint, leave).admins).toEqual(['dave']);
+  });
+  it('readmission policy cannot resurrect an appointment from before departure', () => {
+    const invite: Cg2Event = { ...ev(encodeAdmin(id, 'dave', true), 4000), txId: 'readmission', control: { kind: 'invite', invite: g } };
+    const snap = { ...ev(encodePolicySnapshot(id, ['alice', 'bob'], [], [], ['dave']), 4000), txId: 'readmission' };
+    const readmit = { ...ev(encodeReadmit(id, ME), 4000), txId: 'readmission' };
+    const original = { ...invite, time: 500, txId: 'original' };
+    const events = [original, appoint, ev(encodeNotice('leave', id), 2000, 'dave'), invite, snap, readmit];
+    expect(derive(...events).admins).toEqual([]);
+    expect(derive(...events, ev(encodeAdmin(id, 'dave', true), 5000)).admins).toEqual(['dave']);
+  });
+  it('newcomer policy excludes departed admins while retaining founder protection', () => {
+    const invite: Cg2Event = { ...ev(encodeAdmin(id, 'bob', true), 4000), txId: 'join', control: { kind: 'invite', invite: g } };
+    const snap = { ...ev(encodePolicySnapshot(id, ['alice', 'bob'], [], [], ['bob'], ['bob']), 4000), txId: 'join' };
+    const s = deriveModeration([invite, snap], { [id]: g }, ME)[id];
+    expect(s.admins).toEqual([]);
+    expect(s.protected).toEqual(['alice', 'bob']);
   });
 });
 
