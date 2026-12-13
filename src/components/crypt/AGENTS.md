@@ -1,5 +1,7 @@
 # Crypt components
 
+- The Windows Tor launcher starts only the version-matched local helper after a manual Tor reminder; never install/start/stop Tor or retry the helper, because Tor startup stays under the user's control.
+
 - Clipboard menus capture selection before focus moves and paste via the composer's draft updater; lib/cryptClipboard reads the system clipboard without retaining plaintext, so copied messages never create a second app cache.
 
 - Paid setup uses useCryptSetupGuide to gate each unchanged Anchor lock signature behind explicit approval; failed free signatures retry only on click, retaining the same key/checkpoint. Desktop/mobile instructions are user-selectable because browser size does not identify the wallet device.
