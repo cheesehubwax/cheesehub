@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,6 +9,7 @@ import { PixelAvatar } from '@/components/crypt/PixelAvatar';
 import type { BurnerThread } from '@/hooks/useCryptBurner';
 import type { CryptAvatar } from '@/lib/cryptAvatar';
 import { cn } from '@/lib/utils';
+import { hideGuidance, parseHiddenGuidance, readHiddenGuidanceRaw, subscribeGuidance } from '@/lib/cryptGuidance';
 
 const cheeseButton = 'h-7 bg-cheese text-primary-foreground hover:bg-cheese/90';
 const ACCOUNT = /^[a-z1-5.]{1,12}$/;
@@ -34,12 +35,20 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
   onOpen: (peer: string) => void; onNew: () => void; onAccept: (peer: string) => void; onDecline: (sid: string) => void;
   onBlock: (peer: string) => void; onCancel: (peer: string, sid: string) => void; onTellEnded: (peer: string, sid: string) => void;
 }) {
+  const hidden = useSyncExternalStore(subscribeGuidance, readHiddenGuidanceRaw, () => null);
+  const showRequestWarning = threads.some(t => t.status.incoming) && !parseHiddenGuidance(hidden).includes('burner-request');
   return <section aria-label="Ephemeral chats" className="space-y-2 rounded-md border border-cheese/30 bg-cheese/5 p-2">
     <div className="flex items-center justify-between px-1">
       <h2 className="text-[10px] font-bold uppercase tracking-wider text-cheese">🔥 Ephemeral chats</h2>
       <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[11px] text-cheese hover:text-cheese" aria-label="New ephemeral chat" title="Propose a temporary chat to a friend or any account with a CHEESECrypt key" onClick={onNew}><Plus className="h-3 w-3" /> New</Button>
     </div>
     {!threads.length && <p className="px-1 text-[11px] text-muted-foreground">Temporary chats that vanish when they end. None open.</p>}
+    {showRequestWarning && <aside aria-label="Ephemeral request safety" className="space-y-2 rounded-md border border-cheese/50 bg-cheese/10 p-2 text-xs">
+      <p className="font-semibold text-cheese">⚠️ Only accept ephemeral requests from friends you know and trust.</p>
+      <p>A stranger may impersonate someone, scam you, pressure you or send unwanted content. Encryption and Respect badges do not prove who they are or make them trustworthy. Never share private keys, recovery phrases or sensitive information, and do not send money or open links at their request.</p>
+      <p>The other person can copy or screenshot your messages. When the chat ends, this app cannot recover its readable history—even from a key backup—so you may lose records of abuse or a scam. Encrypted copies and public transaction metadata still remain on chain. Decline or block anyone you do not trust.</p>
+      <CryptDontShowAgain checked={false} onChange={checked => { if (checked) hideGuidance('burner-request'); }} />
+    </aside>}
     {threads.map(({ peer, friend, status }) => {
       const st = status.state, name = nameFor(peer), u = unread[peer] ?? 0;
       return <div key={peer} className="space-y-1.5 px-1">

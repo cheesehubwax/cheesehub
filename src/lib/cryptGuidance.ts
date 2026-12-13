@@ -10,6 +10,7 @@ export const CRYPT_GUIDANCE = {
   'key-age': '🔄 Reminder to rotate an old key',
   'quantum-upgrade': '⚛️ Quantum Shield upgrade tip',
   'burner-start': '🔥 Explanation before proposing an ephemeral chat to a friend',
+  'burner-request': '⚠️ Safety warning for incoming ephemeral chat requests',
 } as const;
 export type CryptGuidanceId = keyof typeof CRYPT_GUIDANCE;
 
