@@ -146,7 +146,7 @@ function AboutBody() {
       <Section title="✨ Messaging features">
         <Bullets items={[
           <><B>Replies & edits:</B> quote any message; edit your own for 24 hours. The blue @ jumps to unseen replies.</>,
-          <><B>Reactions:</B> 👍 ❤️ 🔥 😂 🧀 🚀 💩, encrypted so only the chat sees them.</>,
+          <><B>Reactions:</B> 👍 👎 ❤️ 🔥 😂 🧀 🚀 💩, encrypted so only the chat sees them.</>,
           <><B>Text only:</B> no voice notes, audio recordings, file uploads, photos, screenshots or video files. Pictures are existing WAX NFTs and video is a YouTube link, both hosted by third parties.</>,
           <><B>NFTs:</B> share pictures, music and sound effects from your own WAX wallet.</>,
           <><B>YouTube:</B> links stay encrypted; videos load only when you press ▶️ Play, through private mirrors first.</>,

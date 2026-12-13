@@ -4,6 +4,7 @@
 - CryptTorRecovery is shared by privacy/setup/unlock gates: downloads are available before key verification; Open anyway removes the custom server only after an IP-exposure confirmation and reloads locked views, so routing caches reset without bypassing wallet unlock.
 
 - Clipboard menus capture selection before focus moves and paste via the composer's draft updater; lib/cryptClipboard reads the system clipboard without retaining plaintext, so copied messages never create a second app cache.
+- Keep Copy and Paste as the final message/composer context-menu items; use the shared reaction palette for picker and wire validation so offered emojis remain decodable.
 
 - Paid setup uses useCryptSetupGuide to gate each unchanged Anchor lock signature behind explicit approval; failed free signatures retry only on click, retaining the same key/checkpoint. Desktop/mobile instructions are user-selectable because browser size does not identify the wallet device.
 

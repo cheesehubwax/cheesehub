@@ -165,10 +165,10 @@ export function CryptComposer({
             aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={inputDisabled} placeholder={activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
         </ContextMenuTrigger>
         <ContextMenuContent onCloseAutoFocus={e => { e.preventDefault(); ++menuGeneration.current; menuSelection.current.text = ''; composerRef.current?.focus(); }}>
+          <ContextMenuItem disabled={inputDisabled || !draft} onSelect={() => { const el = composerRef.current; el?.focus(); el?.select(); }}>Select all</ContextMenuItem>
+          <ContextMenuSeparator />
           <ContextMenuItem disabled={!copyAvailable} onSelect={() => { void copyChatText(menuSelection.current.text).catch(clipboardError); }}>Copy</ContextMenuItem>
           <ContextMenuItem disabled={!pasteAvailable || inputDisabled} onSelect={() => { void paste(); }}>Paste</ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem disabled={inputDisabled || !draft} onSelect={() => { const el = composerRef.current; el?.focus(); el?.select(); }}>Select all</ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       </div>

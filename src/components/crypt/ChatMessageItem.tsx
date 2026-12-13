@@ -146,11 +146,6 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
     </li>
     </ContextMenuTrigger>
     <ContextMenuContent onCloseAutoFocus={() => { selectedText.current = ''; }}>
-      <ContextMenuItem disabled={!canCopy} onSelect={() => {
-        void copyChatText(selectedText.current).catch(() => toast({ title: 'Copy unavailable', description: 'Allow clipboard access in your browser, or use Ctrl/Cmd+C.', variant: 'destructive' }));
-      }}>Copy</ContextMenuItem>
-      <ContextMenuItem disabled>Paste</ContextMenuItem>
-      <ContextMenuSeparator />
       {canReply && onReact && <div role="group" aria-label="React" className="flex gap-0.5 px-1 py-1">
         {REACTION_EMOJIS.map(e => <ContextMenuItem key={e} aria-label={`${reactions?.some(r => r.emoji === e && r.mine) ? 'Remove' : 'React'} ${e}`} className={cn('px-1.5 text-base', reactions?.some(r => r.emoji === e && r.mine) && 'bg-cheese/20 text-cheese')} onSelect={() => onReact(e)}>{e}</ContextMenuItem>)}
       </div>}
@@ -178,6 +173,11 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       </ContextMenuItem>}
       {adminToggle && <ContextMenuItem onSelect={adminToggle.onToggle}>🛡️ {adminToggle.isAdmin ? 'Remove admin' : 'Make admin'}</ContextMenuItem>}
       {founderGrant && <ContextMenuItem onSelect={founderGrant.onGrant}>⭐ Make founder</ContextMenuItem>}
+      {(canReply || editable && onEdit && !hidden || pin || onCollapse && !m.collapsed || report || friend || onMute || ban || adminToggle || founderGrant) && <ContextMenuSeparator />}
+      <ContextMenuItem disabled={!canCopy} onSelect={() => {
+        void copyChatText(selectedText.current).catch(() => toast({ title: 'Copy unavailable', description: 'Allow clipboard access in your browser, or use Ctrl/Cmd+C.', variant: 'destructive' }));
+      }}>Copy</ContextMenuItem>
+      <ContextMenuItem disabled>Paste</ContextMenuItem>
     </ContextMenuContent>
     </ContextMenu>
   );

@@ -7,7 +7,7 @@ import { EDIT_WINDOW_MS } from '@/lib/cryptEdits';
 
 export const REACTION_MARK = '\u0006R1:';
 const REACTION_SET_MARK = '\u0006R2:';
-export const REACTION_EMOJIS = ['👍', '❤️', '🔥', '😂', '🧀', '🚀', '💩'] as const;
+export const REACTION_EMOJIS = ['👍', '👎', '❤️', '🔥', '😂', '🧀', '🚀', '💩'] as const;
 export type ReactionEmoji = typeof REACTION_EMOJIS[number];
 const LINE = /^\u0006R([12]):([+-]):([a-z1-5.]{1,12}):([0-9a-z]{1,12}):(.+)$/;
 

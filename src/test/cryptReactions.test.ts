@@ -7,6 +7,15 @@ const r = (key: string, from: string, time: number, add: boolean, author: string
   row(key, from, time, encodeReaction({ add, author, time: at, emoji }));
 
 describe('reactions', () => {
+  it('round-trips thumbs down and aggregates it through the existing reaction controls', () => {
+    const reaction = { add: true, author: 'alice', time: 100, emoji: '👎' as const, replace: true as const };
+    const text = encodeReaction(reaction);
+    expect(parseReaction(text)).toEqual(reaction);
+    const active = activeReactions([row('down', 'bob', 200, text)], new Set(['alice:100']));
+    expect(reactionPills(active, 'bob').get('alice:100')).toEqual([{ emoji: '👎', count: 1, mine: true, from: ['bob'] }]);
+    const remove = encodeReaction({ ...reaction, add: false });
+    expect(activeReactions([row('down', 'bob', 200, text), row('remove', 'bob', 201, remove)], new Set(['alice:100']))).toEqual([]);
+  });
   it('measures the inclusive 24-hour change window from when the reaction was placed', () => {
     const time = 1000;
     expect(canChangeReaction(time, time + 24 * 60 * 60 * 1000)).toBe(true);
