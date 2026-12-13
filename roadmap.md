@@ -2,6 +2,12 @@
 
 Open tasks only. Completed work lives in git history.
 
+## Planned features
+
+- [ ] CHEESECrypt on-device translation: let each reader choose a preferred language and translate decrypted messages locally (for example German or Mandarin → English, with English replies translated on the other reader's device). Send only the original encrypted message; keep the original available alongside a clearly labelled translation. Offer manual translation and optional auto-translation. Never send decrypted text to a remote translation service. First verify browser/device support, language coverage, model downloads and performance; unsupported devices keep showing the original, with no cloud fallback. Translation can be inaccurate and is not suitable as the sole basis for financial or safety decisions. This is a planned feature, not implemented.
+
+## Existing verification and activation tasks
+
 - [ ] Tor helper Windows launcher: verify double-click startup on the user's Windows PC with Node.js and manually connected Tor. Download integrity, prerequisite/single-launch safeguards and privacy instructions pass seven tests plus Chromium checks; Windows execution and the user's local Tor connection are unavailable here.
 
 - [ ] RAM/CHEESE Trader: live on rambo.chz@ramtrader; first real vote claim and 100 CHEESE buy (337,370 bytes) confirmed on chain 2026-12-10. Open: no real CPU top-up or sale has happened yet, so the top-up readback and whether the contract's 3% pool buffer refuses floor-level sales are unverified; verify the dropped-connection update on the user's Windows PC (151 tests and an offline live CLI ECONNRESET check pass with unchanged ledger and released lock). Real Windows key/connection unavailable here.
