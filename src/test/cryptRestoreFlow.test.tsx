@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
 import { encryptMemo, generateKey, loadContacts, saveContact } from '@/lib/cheeseCrypt';
-import { buildCg2Actions, encodeAdmission, encodeGroupText, encodeNotice, encodePolicySnapshot, loadInvites, type InviteGroup } from '@/lib/cryptInviteGroups';
+import { buildCg2Actions, encodeAdmission, encodeGroupText, encodeNotice, encodePolicySnapshot, loadDecisions, loadInvites, type InviteGroup } from '@/lib/cryptInviteGroups';
 import { encodeJoinMemo, encodeListing } from '@/lib/cryptRooms';
 import { Messenger } from '@/pages/CheeseCrypt';
 import { writeGroupBackup, readGroupBackup } from '@/lib/cryptGroupBackup';
@@ -98,11 +98,13 @@ describe('recovery through the messenger', () => {
     calls.vault.mockResolvedValue(root); calls.fetch.mockResolvedValue([]); calls.rooms.mockResolvedValue([]);
     const first = mount();
     await waitFor(() => expect(loadInvites('bob')[id]?.members).toHaveLength(2));
-    expect(await screen.findByRole('button', { name: /Recovery club.*left/ })).toBeInTheDocument();
     await waitFor(() => expect(writes).toBeGreaterThan(1));
+    // A room I left stays out of Groups; its roster and my decision are still kept for an owner-approved return.
+    expect(screen.queryByRole('button', { name: /Recovery club/ })).not.toBeInTheDocument();
     await waitFor(async () => expect((await readGroupBackup(root, me))?.decisions[id]).toEqual({ status: 'left', at: 100 }));
     first.unmount(); localStorage.clear(); await saveKey(me); mount();
-    expect(await screen.findByRole('button', { name: /Recovery club.*left/ })).toBeInTheDocument();
+    await waitFor(() => expect(loadDecisions('bob')[id]).toEqual({ status: 'left', at: 100 }));
+    expect(screen.queryByRole('button', { name: /Recovery club/ })).not.toBeInTheDocument();
     expect(calls.transact).not.toHaveBeenCalled();
   });
   it('restores an owner from carried join keys and its own authenticated admission after reset', async () => {

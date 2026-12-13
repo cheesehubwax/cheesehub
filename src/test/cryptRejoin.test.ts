@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canRequestRejoin } from '@/lib/cryptRejoin';
+import { canRequestRejoin, departedRoom, leftSinceRoomKey } from '@/lib/cryptRejoin';
 import { deriveInviteGroups, type InviteGroup } from '@/lib/cryptInviteGroups';
 import type { RoomModeration } from '@/lib/cryptModeration';
 import { roomRequestOutcomes } from '@/lib/cryptRooms';
@@ -34,4 +34,22 @@ describe('requests across a departure', () => {
   it('does not consume another room’s pending request', () => {
     expect(roomRequestOutcomes({ [invite.id]: request }, [], 'bob', new Set(), { other: 1000 })).toEqual({ [invite.id]: 'pending' });
   });
+});
+describe('rooms I left or was removed from', () => {
+  it('hides a room I left', () => expect(departedRoom(view, 'bob', state)).toBe(true));
+  it('hides a room I was removed from, even while still joined', () => expect(departedRoom({ ...view, status: 'joined' }, 'bob', { ...state, bans: { bob: 500 } })).toBe(true));
+  it('keeps joined, invited and merely muted rooms', () => {
+    expect(departedRoom({ ...view, status: 'joined' }, 'bob', state)).toBe(false);
+    expect(departedRoom({ ...view, status: 'invited' }, 'bob', state)).toBe(false);
+    expect(departedRoom({ ...view, status: 'joined' }, 'bob', { ...state, mutes: { bob: [{ from: 0, until: 9e15 }] } })).toBe(false);
+  });
+});
+
+describe('owner room key change after a departure', () => {
+  const leaves = [{ from: 'bob', time: 1000 }, { from: 'carol', time: 400 }];
+  it('names a member who left after the current key was issued', () => expect(leftSinceRoomKey(leaves, ['bob', 'carol'], 500)).toEqual(['bob']));
+  it('counts a departure at the moment the key was issued', () => expect(leftSinceRoomKey(leaves, ['bob'], 1000)).toEqual(['bob']));
+  it('is settled once a newer key exists', () => expect(leftSinceRoomKey(leaves, ['bob', 'carol'], 1001)).toEqual([]));
+  it('ignores a member who has since been readmitted', () => expect(leftSinceRoomKey(leaves, ['carol'], 500)).toEqual([]));
+  it('names each member once', () => expect(leftSinceRoomKey([...leaves, { from: 'bob', time: 1200 }], ['bob'], 500)).toEqual(['bob']));
 });

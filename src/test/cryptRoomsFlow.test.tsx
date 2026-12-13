@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
 import { decryptMemo, encryptMemo, generateKey, partCount, saveContact } from '@/lib/cheeseCrypt';
-import { encodeNotice, encodeAdmission, encodeMemberAdd, loadDecisions, loadInvites, saveDecision, saveInvites, type InviteGroup } from '@/lib/cryptInviteGroups';
+import { buildCg2Actions, encodeNotice, encodeAdmission, encodeMemberAdd, encodeGroupText, encodeModeration, encodePolicySnapshot, loadDecisions, loadInvites, saveDecision, saveInvites, type InviteGroup } from '@/lib/cryptInviteGroups';
 import { encodeListing, saveRoomRequest } from '@/lib/cryptRooms';
 import { Messenger } from '@/pages/CheeseCrypt';
 import { loadRoomProfiles } from '@/lib/cryptRoomProfiles';
@@ -66,7 +66,7 @@ describe('public rooms', () => {
     expect(screen.getByRole('button', { name: /Updated cheese club/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Members \(2\)/ })).toBeInTheDocument();
   });
-  it.each(['chat', 'listing', 'restored chat'])('consumes an old request and requests fresh owner approval from its %s', async entry => {
+  it.each(['listing', 'restored chat'])('hides a left room from Groups and requests fresh owner approval only from its %s', async entry => {
     const leftAt = Date.now() - 1000;
     localStorage.clear(); await saveKey(bob); saveInvites('bob', { [ID]: invite }); saveDecision('bob', ID, 'left', leftAt);
     saveRoomRequest('bob', { id: ID, creator: 'alice', publicKey: alice.publicKey, name: 'Cheese club' }, leftAt - 1000);
@@ -76,13 +76,14 @@ describe('public rooms', () => {
       calls.fetch.mockResolvedValue([{ txId: 'departed', time: leftAt, from: 'bob', to: 'alice', quantity: '0.0001 CHEESE', memo: encryptMemo(encodeNotice('leave', ID), alice.publicKey, bob.secretKey) }]);
     }
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="bob" session={{ actor: 'bob', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'bob', permission: 'active' } } as unknown as Session} /></QueryClientProvider>);
-    await screen.findByRole('button', { name: /Cheese club/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Public rooms' }));
+    await screen.findByRole('list', { name: 'Listed rooms' });
+    const ask = await screen.findByRole('button', { name: /Ask to rejoin/ });
+    // The room is gone from Groups and its conversation cannot be opened; the search is the only way back.
+    expect(screen.queryByRole('button', { name: /^Cheese club/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('You left')).not.toBeInTheDocument();
     expect(screen.queryByText(/Request pending · waiting for/)).not.toBeInTheDocument();
-    if (entry === 'listing') {
-      fireEvent.click(await screen.findByRole('button', { name: 'Public rooms' }));
-      await screen.findByRole('list', { name: 'Listed rooms' });
-    } else fireEvent.click(await screen.findByRole('button', { name: /Cheese club/ }));
-    fireEvent.click(await screen.findByRole('button', { name: entry === 'listing' ? /Ask to rejoin/ : 'Ask owner to rejoin' }));
+    fireEvent.click(ask);
     const pay = await screen.findByRole('button', { name: 'Pay & ask' });
     fireEvent.click(pay);
     await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
@@ -92,7 +93,27 @@ describe('public rooms', () => {
     expect(actions[0].data.memo).not.toBe(encodeNotice('joined', ID));
     expect(screen.queryByPlaceholderText('Message group')).not.toBeInTheDocument();
     expect(await screen.findByText(/Request pending · waiting for/)).toBeInTheDocument();
-    if (entry !== 'listing') expect(screen.getByRole('button', { name: 'Request pending' })).toBeDisabled();
+  });
+
+  it('a removed member loses the room from Groups and sees only a banned notice in the search', async () => {
+    const now = Date.now();
+    const room = { ...invite, publicRoom: true, members: [alice, bob, carol].map(k => ({ account: k.account, publicKey: k.publicKey })) };
+    localStorage.clear(); await saveKey(bob); saveInvites('bob', { [ID]: room }); saveDecision('bob', ID, 'joined', now - 9000);
+    const fromOwner = (txId: string, time: number, payload: string) => ({ txId, time, from: 'alice', to: 'bob', quantity: '0.0001 CHEESE', memo: encryptMemo(payload, bob.publicKey, alice.secretKey) });
+    // A later member's verified bootstrap: the admission and its policy snapshot share one transaction.
+    const keys = { bob: bob.publicKey };
+    const admit = [...buildCg2Actions(alice, ['bob'], keys, encodeAdmission(room), []), ...buildCg2Actions(alice, ['bob'], keys, encodePolicySnapshot(ID, ['alice', 'carol'], [], []), [])]
+      .filter(a => a.data.to === 'bob').map(a => ({ ...a.data, time: now - 8000, txId: 'admit' }));
+    calls.fetch.mockResolvedValue([...admit,
+      fromOwner('said', now - 7000, encodeGroupText(ID, 'Before the removal')), fromOwner('ban', now - 6000, encodeModeration(ID, 'bob'))]);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="bob" session={{ actor: 'bob', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'bob', permission: 'active' } } as unknown as Session} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Public rooms' }));
+    const list = await screen.findByRole('list', { name: 'Listed rooms' });
+    await waitFor(() => expect(list).toHaveTextContent('You are banned from this group'));
+    expect(within(list).queryByRole('button', { name: /Ask to/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Cheese club/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Before the removal')).not.toBeInTheDocument();
+    expect(calls.transact).not.toHaveBeenCalled();
   });
 
   it('shows the listed room in search and a stranger\'s join request; accepting pays one updated invite to every member', async () => {

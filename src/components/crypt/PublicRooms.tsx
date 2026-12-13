@@ -15,7 +15,7 @@ import {
 /** Search listed rooms; asking to join is confirmed (and paid) by the Messenger. Presentational only. */
 export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, refresh, account, nameFor, roomStatus, joinCost, joinCostFor, onAsk, onReport }: {
   open: boolean; onOpenChange: (open: boolean) => void; listings: RoomListing[]; loading: boolean; refresh: () => void; account: string;
-  roomStatus: (l: RoomListing) => 'own' | 'member' | 'invited' | 'requested' | 'left' | 'restricted' | null; joinCost: string; onAsk: (l: RoomListing) => void;
+  roomStatus: (l: RoomListing) => 'own' | 'member' | 'invited' | 'requested' | 'left' | 'restricted' | 'banned' | null; joinCost: string; onAsk: (l: RoomListing) => void;
   nameFor?: (account: string) => string;
   /** Per-room request cost; a room that requires Quantum Shield also carries the requester's shield key. */
   joinCostFor?: (l: RoomListing) => string;
@@ -62,7 +62,8 @@ export function DiscoverRoomsDialog({ open, onOpenChange, listings, loading, ref
               </span>
               {status === 'own' ? <span className="text-xs text-muted-foreground">Your room</span>
                 : status === 'member' ? <span className="text-xs text-muted-foreground">Joined</span>
-                : status === 'restricted' ? <span className="text-xs text-muted-foreground">Muted or removed</span>
+                : status === 'banned' ? <span className="text-xs text-destructive">🚫 You are banned from this group</span>
+                : status === 'restricted' ? <span className="text-xs text-muted-foreground">Muted</span>
                 : status === 'left' ? <Button size="sm" variant="outline" onClick={() => onAsk(l)}>Ask to rejoin ({cost})</Button>
                 : status === 'invited' ? <span className="text-xs text-cheese">Invite waiting in Groups</span>
                 : status === 'requested' ? <span className="text-xs text-muted-foreground">Requested</span>

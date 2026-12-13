@@ -66,3 +66,26 @@ it('owner switches off, history remains visible, and the next message is pairwis
   const message = calls.transact.mock.calls[1][0].find((a: { data: { to: string } }) => a.data.to === 'bob');
   expect(parseCg2(decryptMemo(message.data.memo, bob.publicKey, alice.secretKey))).toEqual({ kind: 'msg', id, text: 'Pairwise again' });
 });
+it('asks the owner to change the room key after a member leaves and sends the new key only to those who stayed', async () => {
+  const user = userEvent.setup();
+  const carol = generateKey('carol');
+  saveInvites('alice', { [id]: { id, name: 'Test room', creator: 'alice', created: 1, publicRoom: true,
+    members: [alice, bob, carol].map(k => ({ account: k.account, publicKey: k.publicKey })) } });
+  history.push({ txId: 'key', time: 100, from: 'alice', to: 'carol', quantity: '', memo: encryptMemo(encodeRoomKeyControl(id, 1, rk.key), carol.publicKey, alice.secretKey) },
+    { txId: 'join-carol', time: 102, from: 'carol', to: 'alice', quantity: '', memo: encryptMemo(encodeNotice('joined', id), alice.publicKey, carol.secretKey) },
+    { txId: 'leave-carol', time: 250, from: 'carol', to: 'alice', quantity: '', memo: encryptMemo(encodeNotice('leave', id), alice.publicKey, carol.secretKey) });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <Messenger account="alice" session={{ actor: 'alice', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'alice', permission: 'active' } } as unknown as Session} />
+  </QueryClientProvider>);
+  await user.click(await screen.findByRole('button', { name: /Test room.*Room key change needed/ }));
+  const notice = await screen.findByRole('status', { name: 'Room key change needed' });
+  expect(notice).toHaveTextContent('carol left this room');
+  await user.click(screen.getByRole('button', { name: 'Change room key (0.0101 CHEESE)' }));
+  await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
+  const actions = calls.transact.mock.calls[0][0] as { data: { to: string; memo: string } }[];
+  expect(actions.some(a => a.data.to === 'carol')).toBe(false);
+  const fresh = parseCg2(decryptMemo(actions.find(a => a.data.to === 'bob')!.data.memo, bob.publicKey, alice.secretKey));
+  expect(fresh).toMatchObject({ kind: 'roomkey', id, epoch: 2 });
+  expect((fresh as { key: string }).key).not.toBe(rk.key);
+  await waitFor(() => expect(screen.queryByRole('status', { name: 'Room key change needed' })).not.toBeInTheDocument());
+});

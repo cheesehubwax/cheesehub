@@ -107,7 +107,8 @@ import { CryptAvatarRail } from '@/components/crypt/CryptAvatarRail';
 import { isAccountStorageKey, recoveryCandidates, recoverFriends, recoverRoomRequests, recoveredRoomEvents, recoverOwnedRoomEvents, needsRoomRecovery } from '@/lib/cryptRestore';
 import { readGroupBackup, writeGroupBackup } from '@/lib/cryptGroupBackup';
 import { CryptChatHeader } from '@/components/crypt/CryptChatHeader';
-import { canRequestRejoin } from '@/lib/cryptRejoin';
+import { canRequestRejoin, departedRoom, leftSinceRoomKey } from '@/lib/cryptRejoin';
+import { CryptRoomRotateBar } from '@/components/crypt/CryptRoomRotateBar';
 import { encodeReadmit } from '@/lib/cryptInviteGroups';
 import { CryptComposer } from '@/components/crypt/CryptComposer';
 import { DiscoverRoomsDialog, JoinRequests, RoomSettingsDialog } from '@/components/crypt/PublicRooms';
@@ -1016,6 +1017,17 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }
   const myRoomIds = useMemo(() => inviteViews.filter(v => v.isCreator && v.status === 'joined').map(v => v.invite.id), [inviteViews]);
   const listedIds = useMemo(() => listedRoomIds(account, listings, myRoomIds, localListings), [account, listings, myRoomIds, localListings]);
+  /** Owned rooms whose shared key is still held by someone who left after it was issued. */
+  const rotateDue = useMemo(() => {
+    const out: Record<string, string[]> = {};
+    for (const v of inviteViews) {
+      const id = v.invite.id, rk = roomKeysNow[id];
+      if (!v.isCreator || v.status !== 'joined' || !listedIds.has(id) || !rk) continue;
+      const gone = leftSinceRoomKey(ownerLeaveNotices(cg2Events, invites, id, account), v.left.filter(a => moderation[id]?.bans[a] === undefined), rk.since);
+      if (gone.length) out[id] = gone;
+    }
+    return out;
+  }, [inviteViews, roomKeysNow, listedIds, cg2Events, invites, account, moderation]);
   /** Accounts known only through an invite group; they stay out of Friends and key discovery until a friend request is accepted. */
   const groupOnly = useMemo(() => {
     const s = new Set<string>();
@@ -1031,8 +1043,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (c.control && c.control.kind !== 'msg') return false;
     if (!c.usedKey) return false;
     const view = inviteViews.find(v => v.invite.id === c.igroup);
-    return !!view && view.status !== 'declined' && !!eventFromMember({ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: { kind: 'joined', id: c.igroup }, usedKey: c.usedKey }, invites, account);
-  }), [decoded, roomEntries, burnerEntries, inviteViews, invites, account, contacts]);
+    // A room I left or was removed from is no longer drawn or counted here; its stored history is untouched.
+    return !!view && view.status !== 'declined' && !departedRoom(view, account, moderation[view.invite.id]) && !!eventFromMember({ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: { kind: 'joined', id: c.igroup }, usedKey: c.usedKey }, invites, account);
+  }), [decoded, roomEntries, burnerEntries, inviteViews, invites, account, contacts, moderation]);
   const edited = useMemo(() => {
     const originals = moderateMessages(editableConversations, moderation);
     const collapsed = collapsedKeys(originals, moderation);
@@ -1338,6 +1351,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const activeQuantum = !!activeInvite && isQuantumRoom(activeInvite.invite.id);
   const shieldBlocked = activeQuantum && !roomKeysNow[activeInvite.invite.id]?.shielded;
   const roomBanned = activeModeration?.bans[account] !== undefined;
+  // Leaving or being removed closes the room here; the public search is the only way back.
+  const activeDeparted = !!activeInvite && departedRoom(activeInvite, account, activeModeration);
+  useLayoutEffect(() => { if (activeDeparted) { setActive(null); setText(''); } }, [activeDeparted]);
   const roomMutedUntil = mutedUntil(activeModeration, account, clock);
   const roomRestricted = roomBanned || !!roomMutedUntil;
   const myRoomRole = !activeInvite || activeInvite.status !== 'joined' ? 'member' : activeInvite.isCreator ? (listedIds.has(activeInvite.invite.id) ? 'owner' : 'member') : roomRole(activeModeration, activeInvite.invite, account, clock);
@@ -1817,10 +1833,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   </li>;
 
   /** Declined invites, and unanswered invites from accounts you've since blocked, never show. */
-  const inviteShown = (v: InviteGroupView) => v.status !== 'declined' && !(v.status === 'invited' && blocked.includes(v.invite.creator));
+  const inviteShown = (v: InviteGroupView) => v.status !== 'declined' && !departedRoom(v, account, moderation[v.invite.id]) && !(v.status === 'invited' && blocked.includes(v.invite.creator));
   /** Unanswered friend requests across every visible group, deduplicated: shown on the Friends heading. */
-  const friendRequestCount = useMemo(() => countFriendRequests(inviteViews, contacts, blocked, friendDeclines),
-    [inviteViews, contacts, blocked, friendDeclines]);
+  const friendRequestCount = useMemo(() => countFriendRequests(inviteViews.filter(v => !departedRoom(v, account, moderation[v.invite.id])), contacts, blocked, friendDeclines),
+    [inviteViews, contacts, blocked, friendDeclines, account, moderation]);
   const inviteRow = (v: InviteGroupView, hidden: boolean) => {
     const id = v.invite.id;
     const requests = v.friendRequests.filter(a => !contacts[a] && !blocked.includes(a) && !friendDeclines.includes(`${id}:${a}`)).length;
@@ -1829,7 +1845,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         {v.avatar ? <PixelAvatar account={id} avatar={v.avatar} className="h-12 w-12 shrink-0" /> : <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center text-2xl">👥</span>}
         <span className="min-w-0"><span className="block text-sm break-words whitespace-normal">{v.name}</span>
           <span className="block text-[10px] text-muted-foreground whitespace-normal break-words">
-            {v.status === 'invited' ? `✉️ Invited by ${nameFor(v.invite.creator)}` : v.status === 'left' ? 'You left' : `${v.joined.length} of ${v.invite.members.length} joined`}
+            {v.status === 'invited' ? `✉️ Invited by ${nameFor(v.invite.creator)}` : `${v.joined.length} of ${v.invite.members.length} joined`}
+            {rotateDue[id] && ' · 🔑 Room key change needed'}
             {requests > 0 && ` · 🤝 ${requests} friend request${requests > 1 ? 's' : ''}`}
           </span></span>
         {badge(`group:${id}`)}
@@ -2264,6 +2281,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (l.creator === account) return 'own' as const;
     const found = viewById(l.id);
     const v = found?.invite.creator === l.creator && keysOf(found.invite)[l.creator] === l.publicKey ? found : undefined;
+    // A removal is shown even if the listing key changed since: asking again would never lift it.
+    if (found?.invite.creator === l.creator && moderation[l.id]?.bans[account] !== undefined) return 'banned' as const;
     if (v && restrictedAt(moderation[l.id], account, clock)) return 'restricted' as const;
     if (v && v.status === 'invited') return 'invited' as const;
     if (v?.status === 'joined') return 'member' as const;
@@ -2272,7 +2291,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return roomRequests[l.id] ? 'requested' as const : null;
   };
   const askToJoin = async (l: RoomListing) => {
-    if (!key || busy || l.creator === account || blocked.includes(l.creator)) return false;
+    if (!key || busy || l.creator === account || blocked.includes(l.creator) || roomStatus(l) === 'banned') return false;
     // The request carries my public key, so no published key is needed; only the creator can read the request.
     // A rejoin must come from the key the room still holds for me (it may be a retired one).
     const sender = joinSender(l);
@@ -2585,7 +2604,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         const who = pendingNotice.to ? nameFor(pendingNotice.to) : '';
         const copy = {
           joined: { title: `👥 Join ${plan.v.name}`, description: plan.to.length ? `Tells the ${plan.to.length} other member${plan.to.length > 1 ? 's' : ''} you joined, in encrypted messages. You'll then get new group messages.` : 'Nobody else can receive a notice, so nothing is sent.', label: plan.to.length ? 'Pay & join' : 'Join' },
-          leave: { title: `🚪 Leave ${plan.v.name}`, description: plan.to.length ? `Tells the ${plan.to.length} member${plan.to.length > 1 ? 's' : ''} still in the group that you left, so they stop sending you copies. Your history stays readable.` : 'Nobody else is in the group, so nothing is sent.', label: plan.to.length ? 'Pay & leave' : 'Leave' },
+          leave: { title: `🚪 Leave ${plan.v.name}`, description: plan.to.length ? `Tells the ${plan.to.length} member${plan.to.length > 1 ? 's' : ''} still in the group that you left, so they stop sending you copies. The group leaves your list and its conversation is no longer shown here.` : 'Nobody else is in the group, so nothing is sent. The group leaves your list.', label: plan.to.length ? 'Pay & leave' : 'Leave' },
           friend: { title: `🤝 Friend request to ${who}`, description: `Sent encrypted to ${who} only. If they accept, you become friends and can message each other directly.`, label: 'Pay & send request' },
           'friend-ok': { title: `🤝 Accept ${who}`, description: `Adds ${who} as a friend using the key ${plan.v.name} introduced, and lets them know in an encrypted message.`, label: 'Pay & accept' },
           profile: { title: `📣 Share my name & picture with ${plan.v.name}`, description: plan.to.length ? `Sends your current name${key.displayName ? ` (${key.displayName})` : ''} and picture, encrypted, to the ${plan.to.length} member${plan.to.length > 1 ? 's' : ''} in this group, including people who aren't your friends. It never shows as a chat message, and doesn't make anyone a friend. Your WAX account stays your identity; people's own nicknames for you still win.` : 'Nobody else is in the group yet, so nothing is sent.', label: plan.to.length ? 'Pay & share' : 'Close' },
@@ -2807,6 +2826,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
           const plan = shieldPlan(activeInvite.invite.id);
           return plan ? <CryptRoomShieldBar view={plan.view} busy={busy} onUpgrade={() => setPqUpgradeOpen(true)} onAct={() => setPendingShield(activeInvite.invite.id)} /> : null;
         })()}
+        {activeInvite && rotateDue[activeInvite.invite.id] && (() => {
+          const v = activeInvite, id = v.invite.id;
+          const to = v.invite.members.map(m => m.account).filter(a => a !== account && activeModeration?.bans[a] === undefined && !v.left.includes(a));
+          const copies = activeQuantum ? to.filter(a => !!memberShieldKey(v.invite, a)).length : to.length;
+          return <CryptRoomRotateBar names={rotateDue[id].map(nameFor)} cost={copies ? groupMessageCost(1, copies) : undefined} busy={busy} onRotate={() => void sendRoomKey(id)} />;
+        })()}
         {pendingShield && (() => {
           const plan = shieldPlan(pendingShield);
           if (!plan) return null;
@@ -2925,7 +2950,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
               <span aria-hidden className="text-base">🧀</span>{reactionNavigation.pending.length > 99 ? '99+' : reactionNavigation.pending.length}
             </Button>}
             </div>
-            {roomRestricted ? <p className="text-sm text-muted-foreground p-4 border-t border-border">{roomBanned ? 'You were removed from this room. Your earlier history stays readable.' : `Muted until ${new Date(roomMutedUntil).toLocaleString()}. Messages sent during the mute remain hidden.`}</p> : activeInvite?.status === 'invited' ? (
+            {roomRestricted ? <p className="text-sm text-muted-foreground p-4 border-t border-border">{roomBanned ? 'You were removed from this room.' : `Muted until ${new Date(roomMutedUntil).toLocaleString()}. Messages sent during the mute remain hidden.`}</p> : activeInvite?.status === 'invited' ? (
               <div className="space-y-2 p-4 border-t border-border text-sm">
                 <p>✉️ <span className="font-semibold">{nameFor(activeInvite.invite.creator)}</span> invited you to <span className="font-semibold">{activeInvite.name}</span> with {activeInvite.invite.members.length - 1} other{activeInvite.invite.members.length > 2 ? 's' : ''}.</p>
                 {requestNotes[activeInvite.invite.id] && <p className="italic break-words">“{requestNotes[activeInvite.invite.id]}”</p>}
@@ -2935,14 +2960,6 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
                   <Button size="sm" variant="outline" onClick={() => declineInvite(activeInvite.invite.id, false)}>Decline</Button>
                   <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => { if (window.confirm(`Decline and block ${activeInvite.invite.creator}? Their messages will be hidden on this device.`)) declineInvite(activeInvite.invite.id, true); }}>Decline and block</Button>
                 </div>
-              </div>
-            ) : activeInvite?.status === 'left' ? (
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground p-4 border-t border-border">
-                <p>You left this group. Your history stays readable here.</p>
-                {canRequestRejoin(activeInvite, account, activeModeration, clock) && <Button size="sm" variant="outline" disabled={busy || requestOutcomes[activeInvite.invite.id] === 'pending'} onClick={() => {
-                  const l = listings.find(l => l.id === activeInvite.invite.id && l.creator === activeInvite.invite.creator && l.publicKey === keysOf(activeInvite.invite)[l.creator]);
-                  if (l) { setJoinNote(''); setAskingRoom(l); } else { setRoomsOpen(true); void refetchRooms(); }
-                }}>{requestOutcomes[activeInvite.invite.id] === 'pending' ? 'Request pending' : 'Ask owner to rejoin'}</Button>}
               </div>
             ) : activeInvite && !recipients.length ? (
               <p className="text-sm text-muted-foreground p-4 border-t border-border">Nobody else has joined yet. You can send messages once someone joins.</p>
