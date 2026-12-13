@@ -49,14 +49,14 @@ async function mapLimit<I, O>(items: I[], limit: number, fn: (item: I) => Promis
 export const PROTOCOL_ACCOUNTS = [
   'liquidcheese', 'cheesepromoz', 'cheesefarmzz', 'cheesereserv', 'ram.chz',
   'cheesenftwax', 'cheeseairdrp', 'cheesebuildr', 'cheeseburner', 'cheesepowerz',
-  'crypt.cheese', 'hole.cheese', 'xcheeseliqst',
+  'crypt.cheese', 'hole.cheese', 'xcheeseliqst', 'rambo.chz',
 ] as const;
 
 export const NULL_ACCOUNT = 'eosio.null';
 export const WAX_KEY = 'eosio.token:WAX';
 export const CHEESE_KEY = 'cheeseburger:CHEESE';
 export const RAM_KEY = 'eosio:RAM';
-/** Accounts read at once, so 13 accounts don't burst every node together. */
+/** Accounts read at once, so protocol accounts don't burst every node together. */
 export const ACCOUNT_CONCURRENCY = 3;
 
 export const tokenKey = (contract: string, symbol: string) => `${contract}:${symbol.toUpperCase()}`;

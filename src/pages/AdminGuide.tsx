@@ -281,7 +281,7 @@ const automation = [
   {
     name: 'Protocol treasuries logger',
     schedule: 'Once per UTC day (six attempts)',
-    detail: 'GitHub workflow "Protocol Reserves History". Records what the 13 protocol accounts hold — liquid tokens, staked WAX, RAM and open liquidity positions — plus that moment\'s prices to the public protocol-history-data branch. It writes amounts and prices only, never a combined total; the admin-only Treasuries tab does the sums. A day is written only when every reading succeeded.',
+    detail: 'GitHub workflow "Protocol Reserves History". Records what the 14 protocol accounts hold — liquid tokens, staked WAX, RAM and open liquidity positions — plus that moment\'s prices to the public protocol-history-data branch. It writes amounts and prices only, never a combined total; the admin-only Treasuries tab does the sums. A day is written only when every reading succeeded.',
   },
   {
     name: 'Protocol treasuries rebuild',
@@ -543,7 +543,7 @@ export default function AdminGuide() {
           <div className="rounded-lg border bg-card p-4 text-sm text-muted-foreground space-y-2">
             <p><strong className="text-foreground">CHEESEHub</strong> is a unified platform for the CHEESE ecosystem on the WAX blockchain. It bundles multiple dApps — some built by the CHEESE team, others powered by WaxDAO, NFTHive, or Alcor — into a single interface.</p>
             <p>This guide explains what each dApp does, which smart contracts power it, who owns those contracts, and how fees flow through the system.</p>
-            <p><strong className="text-foreground">Protocol Monitor:</strong> the dashboard this guide belongs to has two tabs. <em>Contracts</em> checks the live settings of cheeseburner, cheesefeefee, cheesebannad, cheesepowerz, crypt.cheese and ram.chz. <em>Treasuries</em> values the 13 protocol accounts (liquid tokens, staked WAX, RAM and liquidity positions) with daily history, in WAX, USD, CHEESE, BTC or ETH; eosio.null is shown separately and never counted.</p>
+            <p><strong className="text-foreground">Protocol Monitor:</strong> the dashboard this guide belongs to has two tabs. <em>Contracts</em> checks the live settings of cheeseburner, cheesefeefee, cheesebannad, cheesepowerz, crypt.cheese and ram.chz. <em>Treasuries</em> values the 14 protocol accounts (liquid tokens, staked WAX, RAM and liquidity positions) with daily history, in WAX, USD, CHEESE, BTC or ETH; eosio.null is shown separately and never counted.</p>
             <p><strong className="text-foreground">Tokens:</strong> $CHEESE (<code className="text-[11px]">cheeseburger</code>) is the platform token. $HOLE (<code className="text-[11px]">hole.cheese</code>) is its sister token; the CHEESE/HOLE rate comes from Alcor pool 11051 and is shown on the homepage price bar.</p>
           </div>
 

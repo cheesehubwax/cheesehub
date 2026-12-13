@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildAccount, summarize, pricesFromAlcor, fetchProtocolReserves, totalExcludingOwnTokens,
-  readReserves, valueStored, isCompleteSnapshot, mergeHistoryIndex, historyPoint,
+  readReserves, valueStored, isCompleteSnapshot, mergeHistoryIndex, historyPoint, PROTOCOL_ACCOUNTS,
   type RawAccount, type ReservesIO, type ReservePrices,
 } from '@/lib/protocolReserves';
 
@@ -30,6 +30,30 @@ const noPools = { taco: [], defibox: [] };
 let HOLE: string[] = [];
 
 describe('protocol reserves', () => {
+  it('includes rambo.chz exactly once in default treasury reads and totals', async () => {
+    const seen: string[] = [];
+    const io: ReservesIO = {
+      prices: async () => prices,
+      ramPrice: async () => 0.5,
+      account: async (account) => {
+        seen.push(account);
+        return { core_liquid_balance: account === 'rambo.chz' ? '7.00000000 WAX' : '0.00000000 WAX', ram_quota: 0, ram_usage: 0 };
+      },
+      balance: async () => 0,
+      contractBalances: async () => [],
+      tokens: async () => ({ list: [], stale: false }),
+      alcorPoolIds: async () => [],
+      ammPools: async () => [],
+      tableRows: async () => ({ rows: [], more: false }),
+    };
+    const snap = await fetchProtocolReserves(io);
+    expect(PROTOCOL_ACCOUNTS).toHaveLength(14);
+    expect(seen.filter((account) => account === 'rambo.chz')).toEqual(['rambo.chz']);
+    expect(snap.accounts.find((account) => account.account === 'rambo.chz')?.totals.liquid).toBe(7);
+    expect(snap.totals.liquid).toBe(7);
+    expect(snap.partial).toBe(false);
+  });
+
   it('uses only trusted prices and bridges USD through WAXUSDC', () => {
     expect(prices.waxPer.get('eosio.token:WAX')).toBe(1);
     expect(prices.waxPer.has('junktoken:JUNK')).toBe(false);
