@@ -15,6 +15,7 @@ vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ execut
 vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof import('@/lib/cheeseCrypt')>(), fetchMessages: calls.fetch, fetchContractStream: async (a: string, c: number) => ({ rows: await calls.fetch(a), cursor: c, complete: true }), lookupPublishedKey: calls.lookup, fetchRoomMemos: calls.rooms }));
 vi.mock('@/lib/cryptVault', async original => ({ ...await original<typeof import('@/lib/cryptVault')>(), recallVault: async () => null }));
 vi.mock('@/lib/adminData', async original => ({ ...await original<typeof import('@/lib/adminData')>(), fetchBannadAdmins: async () => [{ account: 'alice' }, { account: 'bob' }, { account: 'carol' }] }));
+vi.mock('@/lib/cryptRoomDenylist', async original => ({ ...await original<typeof import('@/lib/cryptRoomDenylist')>(), fetchRoomCurators: async () => ['alice', 'bob', 'carol'], fetchRoomHides: async () => [] }));
 
 const alice = generateKey('alice'), bob = generateKey('bob'), carol = generateKey('carol');
 const ID = '00112233445566ff';
@@ -65,23 +66,33 @@ describe('public rooms', () => {
     expect(screen.getByRole('button', { name: /Updated cheese club/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Members \(2\)/ })).toBeInTheDocument();
   });
-  it.each(['chat', 'listing'])('requests owner approval from its %s and stays left until acceptance', async entry => {
-    localStorage.clear(); await saveKey(bob); saveInvites('bob', { [ID]: invite }); saveDecision('bob', ID, 'left');
+  it.each(['chat', 'listing', 'restored chat'])('consumes an old request and requests fresh owner approval from its %s', async entry => {
+    const leftAt = Date.now() - 1000;
+    localStorage.clear(); await saveKey(bob); saveInvites('bob', { [ID]: invite }); saveDecision('bob', ID, 'left', leftAt);
+    saveRoomRequest('bob', { id: ID, creator: 'alice', publicKey: alice.publicKey, name: 'Cheese club' }, leftAt - 1000);
     calls.fetch.mockResolvedValue([]);
+    if (entry === 'restored chat') {
+      localStorage.removeItem('cheesecrypt-invite-decisions-bob');
+      calls.fetch.mockResolvedValue([{ txId: 'departed', time: leftAt, from: 'bob', to: 'alice', quantity: '0.0001 CHEESE', memo: encryptMemo(encodeNotice('leave', ID), alice.publicKey, bob.secretKey) }]);
+    }
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="bob" session={{ actor: 'bob', walletPlugin: { id: 'anchor' }, permissionLevel: { actor: 'bob', permission: 'active' } } as unknown as Session} /></QueryClientProvider>);
+    await screen.findByRole('button', { name: /Cheese club/ });
+    expect(screen.queryByText(/Request pending · waiting for/)).not.toBeInTheDocument();
     if (entry === 'listing') {
       fireEvent.click(await screen.findByRole('button', { name: 'Public rooms' }));
       await screen.findByRole('list', { name: 'Listed rooms' });
     } else fireEvent.click(await screen.findByRole('button', { name: /Cheese club/ }));
-    fireEvent.click(await screen.findByRole('button', { name: entry === 'chat' ? 'Ask owner to rejoin' : /Ask to rejoin/ }));
+    fireEvent.click(await screen.findByRole('button', { name: entry === 'listing' ? /Ask to rejoin/ : 'Ask owner to rejoin' }));
     const pay = await screen.findByRole('button', { name: 'Pay & ask' });
     fireEvent.click(pay);
     await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
-    expect(loadDecisions('bob')[ID]?.status).toBe('left');
+    if (entry !== 'restored chat') expect(loadDecisions('bob')[ID]?.status).toBe('left');
     const actions = calls.transact.mock.calls[0][0] as { data: { to: string; quantity: string; memo: string } }[];
     expect(actions.map(a => [a.data.to, a.data.quantity])).toEqual([['alice', '0.0001 CHEESE'], ['eosio.null', '0.0080 CHEESE'], ['xcheeseliqst', '0.0020 CHEESE']]);
     expect(actions[0].data.memo).not.toBe(encodeNotice('joined', ID));
     expect(screen.queryByPlaceholderText('Message group')).not.toBeInTheDocument();
+    expect(await screen.findByText(/Request pending · waiting for/)).toBeInTheDocument();
+    if (entry !== 'listing') expect(screen.getByRole('button', { name: 'Request pending' })).toBeDisabled();
   });
 
   it('shows the listed room in search and a stranger\'s join request; accepting pays one updated invite to every member', async () => {
@@ -177,9 +188,11 @@ describe('public rooms', () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: /1 of 2 joined/ }));
     expect(screen.queryByRole('button', { name: /^Pay & list room/ })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit group' }));
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Group options' }), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Edit group/ }));
     const settings = await screen.findByRole('dialog', { name: '✏️ Room settings' });
     expect(within(settings).getByText(/public messaging key are published on chain/)).toBeInTheDocument();
+    fireEvent.click(within(settings).getByRole('checkbox', { name: /Require Quantum Shield/ }));
     const pay = within(settings).getByRole('button', { name: /^Pay & list room/ });
     fireEvent.click(pay);
     await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));

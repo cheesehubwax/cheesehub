@@ -325,12 +325,14 @@ export type RoomRequestOutcome = 'pending' | 'accepted' | 'declined';
 /**
  * The state of each of my own join requests: accepted once the creator's invite exists, declined when the creator
  * sent a `join-no` notice after the request (a newer request after a decline is pending again).
+ * Requests at or before my latest departure are consumed, not pending; retain their keys for recovery.
  */
-export function roomRequestOutcomes(requests: Record<string, RoomRequest>, events: Cg2Event[], me: string, invited: Set<string>): Record<string, RoomRequestOutcome> {
+export function roomRequestOutcomes(requests: Record<string, RoomRequest>, events: Cg2Event[], me: string, invited: Set<string>, departed: Record<string, number> = {}): Record<string, RoomRequestOutcome> {
   const out: Record<string, RoomRequestOutcome> = {};
   // Chain block time can trail the local clock slightly; a decline must still come after the request.
   const SKEW = 120_000;
   for (const r of Object.values(requests)) {
+    if (Number.isFinite(departed[r.id]) && r.time <= departed[r.id]) continue;
     if (invited.has(r.id)) { out[r.id] = 'accepted'; continue; }
     const declined = events.some(e => e.control.kind === 'join-no' && e.control.id === r.id && e.from === r.creator && e.to === me && e.time >= r.time - SKEW);
     out[r.id] = declined ? 'declined' : 'pending';

@@ -960,9 +960,20 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     const avatar = v.avatar ?? (listed ? parseAvatar({ version: 1, pixels: listed }) : undefined);
     return { ...v, avatar, joined: v.joined.filter(a => banned[a] === undefined) };
   }), [allGroupEvents, invites, account, decisions, moderation, listings]);
-  // My own join requests: pending until the creator's invite arrives (accepted) or a decline notice does.
+  // Local departures cover the immediate post-send refresh; authenticated history covers restored devices.
+  const requestDepartures = useMemo(() => {
+    const departed: Record<string, number> = {};
+    for (const [id, d] of Object.entries(decisions)) if (d.status === 'left') departed[id] = d.at;
+    for (const e of allGroupEvents) {
+      if (e.from === account && e.control.kind === 'leave' && eventFromMember(e, invites, account)) {
+        departed[e.control.id] = Math.max(departed[e.control.id] ?? 0, e.time);
+      }
+    }
+    return departed;
+  }, [decisions, allGroupEvents, invites, account]);
+  // A departure consumes old requests, but a fresh rejoin remains pending until owner approval.
   const requestOutcomes = useMemo(() => roomRequestOutcomes(roomRequests, roomInviteEvents, account,
-     new Set(inviteViews.filter(v => !v.isCreator && v.status !== 'left').map(v => v.invite.id))), [roomRequests, roomInviteEvents, account, inviteViews]);
+     new Set(inviteViews.filter(v => !v.isCreator && v.status !== 'left').map(v => v.invite.id)), requestDepartures), [roomRequests, roomInviteEvents, account, inviteViews, requestDepartures]);
   const requestNotes = useMemo(() => roomRequestNotes(roomRequests, roomInviteEvents, account, requestOutcomes), [roomRequests, roomInviteEvents, account, requestOutcomes]);
   useEffect(() => {
     const storeKey = `cheesecrypt-room-outcomes-${account}`;
@@ -984,7 +995,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [requestOutcomes, requestNotes, account]);
   const requestRow = (id: string) => {
     const r = roomRequests[id], outcome = requestOutcomes[id];
-    if (!r || outcome === 'accepted') return null;
+    if (!r || !outcome || outcome === 'accepted') return null;
     return <li key={`request:${id}`} className="flex items-center gap-1" aria-label={`Join request ${outcome}`}>
       <div className="flex flex-1 min-w-0 items-center gap-2 px-3 py-2">
         <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center text-2xl">{outcome === 'declined' ? '❌' : '⏳'}</span>
