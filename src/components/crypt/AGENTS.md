@@ -1,5 +1,7 @@
 # Crypt components
 
+- Clipboard menus capture selection before focus moves and paste via the composer's draft updater; lib/cryptClipboard reads the system clipboard without retaining plaintext, so copied messages never create a second app cache.
+
 - Paid setup uses useCryptSetupGuide to gate each unchanged Anchor lock signature behind explicit approval; failed free signatures retry only on click, retaining the same key/checkpoint. Desktop/mobile instructions are user-selectable because browser size does not identify the wallet device.
 
 - Mobile setup saves a wallet-sealed checkpoint before the second signature, never plaintext/signatures; reload still requires verified wallet unlock. Recovery checks exact finalized 500 CHEESE router payment within two hours, refuses held keys and never claims on-chain proof of whether a key exists elsewhere. Phone backup uses explicit share/copy/download, never an automatic cloud upload.

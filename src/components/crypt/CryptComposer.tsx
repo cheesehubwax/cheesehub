@@ -9,6 +9,9 @@ import { isJitterOnForChat, loadSendJitter, pickJitterSeconds } from '@/lib/cryp
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { applyMention, mentionQuery, rankMentionCandidates } from '@/lib/cryptMentions';
 import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/cryptSchedule';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { chatPasteAvailable, copyChatText, insertChatText, pasteChatText } from '@/lib/cryptClipboard';
+import { toast } from '@/hooks/use-toast';
 
 /** Message composer: reply bar, text box and footer (counter, NFT, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
@@ -107,6 +110,38 @@ export function CryptComposer({
     }
     if (e.key === 'Escape' && editing) cancelEdit?.();
   };
+  const [copyAvailable, setCopyAvailable] = useState(false);
+  const [pasteAvailable, setPasteAvailable] = useState(false);
+  const menuSelection = useRef({ start: 0, end: 0, text: '' });
+  const menuGeneration = useRef(0);
+  const clipboardScope = useRef(0);
+  useLayoutEffect(() => {
+    ++clipboardScope.current;
+    return () => { ++clipboardScope.current; ++menuGeneration.current; menuSelection.current.text = ''; };
+  }, [account, active]);
+  const inputDisabled = busy || !!delay || queuedSchedule !== null;
+  const clipboardError = () => toast({ title: 'Clipboard unavailable', description: 'Allow clipboard access in your browser, or use Ctrl/Cmd+C and Ctrl/Cmd+V.', variant: 'destructive' });
+  const openClipboardMenu = (el: HTMLTextAreaElement) => {
+    menuSelection.current = { start: el.selectionStart, end: el.selectionEnd, text: el.value.slice(el.selectionStart, el.selectionEnd) };
+    setCopyAvailable(!!menuSelection.current.text && !!navigator.clipboard?.writeText);
+    setPasteAvailable(false);
+    const generation = ++menuGeneration.current;
+    void chatPasteAvailable().then(available => { if (generation === menuGeneration.current) setPasteAvailable(available); });
+  };
+  const paste = async () => {
+    if (inputDisabled) return;
+    const scope = clipboardScope.current;
+    const target = composerRef.current;
+    const { start, end } = menuSelection.current;
+    try {
+      const pasted = await pasteChatText();
+      const el = composerRef.current;
+      if (scope !== clipboardScope.current || el !== target || !el || el.disabled || !pasted) return;
+      const next = insertChatText(el.value, start, end, pasted);
+      pendingCaret.current = next.caret; setCaret(next.caret); onType(next.text);
+      el.focus();
+    } catch { clipboardError(); }
+  };
   return (
     <div className="space-y-2 p-4 border-t border-border">
       {editing && <div className="flex items-center gap-2 border-l-2 border-cheese bg-muted px-2 py-1 text-xs"><span className="flex-1">✏️ {editExpired ? 'Editing window ended' : 'Editing message'}</span><Button variant="ghost" size="icon" className="h-5 w-5" aria-label="Cancel edit" onClick={cancelEdit}>✕</Button></div>}
@@ -124,8 +159,18 @@ export function CryptComposer({
           {o.name !== o.account && <span className="ml-auto shrink-0 text-xs opacity-70">@{o.account}</span>}
         </li>)}
       </ul>}
-      <Textarea ref={composerRef} value={draft} onChange={(e) => { readCaret(e.target); onType(e.target.value); }} onSelect={e => readCaret(e.currentTarget)} onBlur={() => setCaret(null)} onKeyDown={onKey}
-        aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={busy || !!delay || queuedSchedule !== null} placeholder={activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <Textarea ref={composerRef} value={draft} onContextMenu={e => openClipboardMenu(e.currentTarget)} onChange={(e) => { readCaret(e.target); onType(e.target.value); }} onSelect={e => readCaret(e.currentTarget)} onBlur={() => setCaret(null)} onKeyDown={onKey}
+            aria-autocomplete="list" aria-controls={mentionOptions.length ? 'crypt-mention-list' : undefined} aria-activedescendant={mentionOptions.length ? `crypt-mention-${mentionSel}` : undefined} rows={3} disabled={inputDisabled} placeholder={activeGroup || activeInvite ? 'Message group' : `Message ${nameFor(active)}`} />
+        </ContextMenuTrigger>
+        <ContextMenuContent onCloseAutoFocus={e => { e.preventDefault(); ++menuGeneration.current; menuSelection.current.text = ''; composerRef.current?.focus(); }}>
+          <ContextMenuItem disabled={!copyAvailable} onSelect={() => { void copyChatText(menuSelection.current.text).catch(clipboardError); }}>Copy</ContextMenuItem>
+          <ContextMenuItem disabled={!pasteAvailable || inputDisabled} onSelect={() => { void paste(); }}>Paste</ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={inputDisabled || !draft} onSelect={() => { const el = composerRef.current; el?.focus(); el?.select(); }}>Select all</ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
       </div>
       <YoutubeTitleHelper text={draft} setText={setText} disabled={busy} />
       <div className="flex flex-wrap items-center gap-2 gap-y-1 text-xs">

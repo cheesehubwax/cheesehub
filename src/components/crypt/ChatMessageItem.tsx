@@ -1,4 +1,7 @@
 import { explorerTx } from '@/lib/explorer';
+import { useRef, useState } from 'react';
+import { copyChatText, selectedChatText } from '@/lib/cryptClipboard';
+import { toast } from '@/hooks/use-toast';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -67,6 +70,8 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   /** Opens the author's public profile from their name or picture. */
   onOpenProfile?: (account: string) => void;
 }) {
+  const selectedText = useRef('');
+  const [canCopy, setCanCopy] = useState(false);
   const hidden = !!m.collapsed && !revealed;
   const reply = parseReply(m.text);
   const body = reply ? reply.body : m.text;
@@ -84,7 +89,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   return (
     <ContextMenu>
     <ContextMenuTrigger asChild disabled={!canReply && !onCollapse && !onMute && !ban && !adminToggle && !report && !friend && !pin}>
-    <li data-reply-key={m.key} data-reply-highlighted={highlighted || undefined} data-report-highlighted={reportHighlighted || undefined} className={cn('w-fit max-w-[80%] min-w-0 text-sm',
+    <li onContextMenu={e => { selectedText.current = hidden ? '' : selectedChatText(e.currentTarget); setCanCopy(!!selectedText.current && !!navigator.clipboard?.writeText); }} data-reply-key={m.key} data-reply-highlighted={highlighted || undefined} data-report-highlighted={reportHighlighted || undefined} className={cn('w-fit max-w-[80%] min-w-0 text-sm',
       bare ? (m.from === account ? 'ml-auto py-1' : 'py-1') : m.from === account
         ? 'ml-auto rounded-lg px-3 py-2 bg-cheese/20 border border-cheese/30' : 'rounded-lg px-3 py-2 bg-muted',
       searchHit === 'match' && 'ring-1 ring-cheese/50', searchHit === 'current' && 'ring-2 ring-cheese bg-cheese/10',
@@ -140,7 +145,12 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
       </p>
     </li>
     </ContextMenuTrigger>
-    <ContextMenuContent>
+    <ContextMenuContent onCloseAutoFocus={() => { selectedText.current = ''; }}>
+      <ContextMenuItem disabled={!canCopy} onSelect={() => {
+        void copyChatText(selectedText.current).catch(() => toast({ title: 'Copy unavailable', description: 'Allow clipboard access in your browser, or use Ctrl/Cmd+C.', variant: 'destructive' }));
+      }}>Copy</ContextMenuItem>
+      <ContextMenuItem disabled>Paste</ContextMenuItem>
+      <ContextMenuSeparator />
       {canReply && onReact && <div role="group" aria-label="React" className="flex gap-0.5 px-1 py-1">
         {REACTION_EMOJIS.map(e => <ContextMenuItem key={e} aria-label={`${reactions?.some(r => r.emoji === e && r.mine) ? 'Remove' : 'React'} ${e}`} className={cn('px-1.5 text-base', reactions?.some(r => r.emoji === e && r.mine) && 'bg-cheese/20 text-cheese')} onSelect={() => onReact(e)}>{e}</ContextMenuItem>)}
       </div>}

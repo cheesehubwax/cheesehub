@@ -36,6 +36,39 @@ describe('CryptComposer draft', () => {
   });
 });
 
+describe('CryptComposer clipboard menu', () => {
+  it('copies the selected snippet then replaces only the captured selection on Paste', async () => {
+    vi.stubGlobal('DOMRect', { fromRect: ({ x = 0, y = 0, width = 0, height = 0 } = {}) => ({ x, y, width, height, top: y, left: x, bottom: y + height, right: x + width }) });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const readText = vi.fn().mockResolvedValue('friend');
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const permissions = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, readText } });
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
+    try {
+      render(<Harness onSend={() => {}} />);
+      const box = screen.getByRole('textbox') as HTMLTextAreaElement;
+      box.focus(); box.setSelectionRange(6, 11);
+      fireEvent.contextMenu(box);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }));
+      expect(writeText).toHaveBeenCalledWith('world');
+      await act(async () => {});
+      box.setSelectionRange(6, 11);
+      await act(async () => { fireEvent.contextMenu(box); });
+      expect(screen.getByRole('menuitem', { name: 'Paste' })).not.toHaveAttribute('data-disabled');
+      await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Paste' })); });
+      expect(box.value).toBe('hello friend');
+      expect(box.selectionStart).toBe(12);
+    } finally {
+      vi.unstubAllGlobals();
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else delete (navigator as unknown as { clipboard?: Clipboard }).clipboard;
+      if (permissions) Object.defineProperty(navigator, 'permissions', permissions);
+      else delete (navigator as unknown as { permissions?: Permissions }).permissions;
+    }
+  });
+});
+
 describe('CryptComposer @ picker', () => {
   const type = (box: HTMLTextAreaElement, value: string) => { fireEvent.change(box, { target: { value, selectionStart: value.length, selectionEnd: value.length } }); };
   const setup = (onSend = vi.fn()) => {
