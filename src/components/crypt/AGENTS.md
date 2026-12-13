@@ -1,6 +1,7 @@
 # Crypt components
 
 - The Windows Tor launcher starts only the version-matched local helper after a manual Tor reminder; never install/start/stop Tor or retry the helper, because Tor startup stays under the user's control.
+- CryptTorRecovery is shared by privacy/setup/unlock gates: downloads are available before key verification; Open anyway removes the custom server only after an IP-exposure confirmation and reloads locked views, so routing caches reset without bypassing wallet unlock.
 
 - Clipboard menus capture selection before focus moves and paste via the composer's draft updater; lib/cryptClipboard reads the system clipboard without retaining plaintext, so copied messages never create a second app cache.
 

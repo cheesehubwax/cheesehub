@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { checkHistoryEndpoint, saveCustomEndpoint, savePrivacyGateChoice, validateCustomEndpoint } from '@/lib/cryptNetworkPrivacy';
+import { CryptTorRecovery } from './CryptTorRecovery';
 
 type GateMessage = { tone: 'ok' | 'bad'; text: string };
 
@@ -60,9 +61,9 @@ export function CryptPrivacyGate({ onDone }: { onDone: () => void }) {
               : <Button onClick={() => void usePrivate()} disabled={busy} className="bg-cheese text-primary-foreground hover:bg-cheese/90">{busy ? 'Testing…' : 'Test this server'}</Button>}
             <Button variant="outline" onClick={() => { setSetup(false); setMsg(null); }} disabled={busy}>Back</Button>
           </div>
-          <p className="text-xs">The helper download and full guide are in Privacy settings once you are in.</p>
         </div>
       )}
+      <CryptTorRecovery onPublic={onDone} disabled={busy} />
     </div>
   );
 }

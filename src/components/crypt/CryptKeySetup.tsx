@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { VAULT_DIR, vaultSupported } from '@/lib/cryptVault';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { loadCustomEndpoint } from '@/lib/cryptNetworkPrivacy';
+import { CryptTorRecovery } from './CryptTorRecovery';
 
 /** Locked screen shown until a private key is loaded: restore an existing key or create a new one. */
 export function CryptKeySetup({ account, fileInput, profileEditor, creationDialog, recovery, fileRef, searchingVault, hasSavedVault, openSavedFolder, pickFolder, makeKey, canCreate = true }: {
@@ -52,6 +54,7 @@ export function CryptKeySetup({ account, fileInput, profileEditor, creationDialo
         <Button className="w-full" variant="outline" disabled={!canCreate} onClick={makeKey}>Create a new key</Button>
       </div>
       {recovery}
+      {loadCustomEndpoint() && <CryptTorRecovery disabled={searchingVault} />}
     </div>
   );
 }
