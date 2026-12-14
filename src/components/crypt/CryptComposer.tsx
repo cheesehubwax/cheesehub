@@ -196,7 +196,7 @@ export function CryptComposer({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-64 space-y-2 text-xs">
             <p className="font-semibold">⏰ Schedule this message</p>
-            {walletOnly ? <p className="text-muted-foreground">Messages in an ephemeral chat can't be scheduled: each one is paid from your wallet and has to be approved there when you send it.</p>
+            {walletOnly ? <p className="text-muted-foreground">Messages in an Ephemeral (Burner) Chat can't be scheduled: each one is paid from your wallet and has to be approved there when you send it.</p>
             : !instantReady ? <>
               <p className="text-muted-foreground">⚡ Instant Messaging is required for scheduled sends, so messages can sign automatically in the background without wallet popups.</p>
               {openInstant && <Button size="sm" className="h-7 w-full bg-cheese text-xs text-primary-foreground hover:bg-cheese/90" onClick={() => { setSchedOpen(false); openInstant(); }}>⚡ Set up Instant Messaging</Button>}

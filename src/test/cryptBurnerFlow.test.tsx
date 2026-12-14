@@ -40,7 +40,7 @@ const refresh = async (user: ReturnType<typeof userEvent.setup>) => {
 /** Alice's newest message row and what `who` reads from it with their long-term key. */
 const lastSent = () => history[history.length - 1];
 const reads = (who: MessagingKey) => decryptMemo(lastSent().memo, alice.publicKey, who.secretKey);
-const ephemeralList = () => screen.getByRole('region', { name: 'Ephemeral chats' });
+const ephemeralList = () => screen.getByRole('region', { name: 'Ephemeral (Burner) Chats' });
 
 beforeEach(async () => {
   localStorage.clear(); vi.clearAllMocks(); clearBurner();
@@ -74,7 +74,7 @@ it('opens a separate temporary thread with a friend, always sends it with stealt
   const user = userEvent.setup(); mount();
   await user.click(await screen.findByRole('button', { name: /^bob/ }));
   await user.click(screen.getByRole('button', { name: 'Private chat options' }));
-  await user.click(await screen.findByRole('menuitem', { name: '🔥 Start ephemeral chat' }));
+  await user.click(await screen.findByRole('menuitem', { name: '🔥 Start Ephemeral (Burner) Chat' }));
   // The explanation comes first; nothing is sent until it is confirmed.
   expect(calls.transact).not.toHaveBeenCalled();
   await user.click(await screen.findByRole('button', { name: 'Send proposal' }));
@@ -87,13 +87,13 @@ it('opens a separate temporary thread with a friend, always sends it with stealt
 
   const bobKey = accepts(bob);
   await refresh(user);
-  const open = await within(ephemeralList()).findByRole('button', { name: /^Open ephemeral chat with bob/ });
+  const open = await within(ephemeralList()).findByRole('button', { name: /^Open Ephemeral \(Burner\) Chat with bob/ });
   expect(burnerPending('alice', 'bob')).toBeNull();
   expect(screen.queryByText(/EPH1/)).toBeNull();
   // The ordinary chat stays open and unchanged until the thread is opened.
-  expect(screen.queryByText(/🔥 Ephemeral chat with bob\./)).toBeNull();
+  expect(screen.queryByText(/🔥 Ephemeral \(Burner\) Chat with bob\./)).toBeNull();
   await user.click(open);
-  await screen.findByText('🔥 Ephemeral chat with bob.');
+  await screen.findByText('🔥 Ephemeral (Burner) Chat with bob.');
 
   type('burn after reading');
   await user.click(screen.getByRole('button', { name: /^Send$/ }));
@@ -118,7 +118,7 @@ it('opens a separate temporary thread with a friend, always sends it with stealt
   await refresh(user);
   await screen.findByText('ordinary here');
 
-  await user.click(within(ephemeralList()).getByRole('button', { name: /^Open ephemeral chat with bob/ }));
+  await user.click(within(ephemeralList()).getByRole('button', { name: /^Open Ephemeral \(Burner\) Chat with bob/ }));
   await screen.findByText('read once');
   expect(screen.queryByText('ordinary here')).toBeNull();
   // Nothing about the thread is written to this device.
@@ -131,13 +131,13 @@ it('opens a separate temporary thread with a friend, always sends it with stealt
   expect(burnerSession('alice', 'bob')).toBeNull();
   await waitFor(() => expect(screen.queryByText('read once')).toBeNull());
   expect(screen.queryByText('burn after reading')).toBeNull();
-  expect(within(ephemeralList()).queryByRole('button', { name: /^Open ephemeral chat with bob/ })).toBeNull();
+  expect(within(ephemeralList()).queryByRole('button', { name: /^Open Ephemeral \(Burner\) Chat with bob/ })).toBeNull();
 });
 
 it('holds no key when the proposal could not be sent', async () => {
   calls.transact.mockResolvedValue({ success: false, error: { message: 'cancelled' } });
   const user = userEvent.setup(); mount();
-  await user.click(await screen.findByRole('button', { name: 'New ephemeral chat' }));
+  await user.click(await screen.findByRole('button', { name: 'New Ephemeral (Burner) Chat' }));
   await user.type(await screen.findByLabelText('WAX account'), 'bob');
   await user.click(screen.getByRole('button', { name: 'Send proposal' }));
   await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
@@ -149,7 +149,7 @@ it('accepts a friend\u2019s proposal only on click, answers through eosio.null a
   const eph = newBurnerKeyPair();
   stream.push(row('bob', NULL, encryptMemo(encodeBurnerRequest('0123456789abcdef', eph.publicKey), alice.publicKey, bob.secretKey)));
   const user = userEvent.setup(); mount();
-  const accept = await screen.findByRole('button', { name: 'Accept ephemeral chat with bob' });
+  const accept = await screen.findByRole('button', { name: 'Accept Ephemeral (Burner) Chat with bob' });
   expect(calls.transact).not.toHaveBeenCalled();
   expect(burnerSession('alice', 'bob')).toBeNull();
   await user.click(accept);
@@ -161,7 +161,7 @@ it('accepts a friend\u2019s proposal only on click, answers through eosio.null a
     initiator: { account: 'bob', publicKey: bob.publicKey, ephPub: eph.publicKey }, responder: { account: 'alice', publicKey: alice.publicKey, ephPub: answer.ephPub } });
   expect([...bobSide.tag]).toEqual([...answer.tag]);
   // Accepting opens the temporary thread.
-  await screen.findByText('🔥 Ephemeral chat with bob.');
+  await screen.findByText('🔥 Ephemeral (Burner) Chat with bob.');
   type('for this chat only');
   await user.click(screen.getByRole('button', { name: /^Send$/ }));
   await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
@@ -174,14 +174,14 @@ it('ignores a proposal from an account that is not a friend unless this device a
   const first = mount();
   await screen.findByRole('button', { name: /^bob/ });
   await screen.findByText(/None open/);
-  expect(screen.queryByText(/proposes an ephemeral chat/)).toBeNull();
+  expect(screen.queryByText(/proposes an Ephemeral \(Burner\) Chat/)).toBeNull();
   // Friends only: no key of a stranger is even looked up.
   expect(calls.lookup).not.toHaveBeenCalledWith('carol');
   first.unmount();
 
   saveBurnerStrangers('alice', true);
   const user = userEvent.setup(); mount();
-  const accept = await screen.findByRole('button', { name: 'Accept ephemeral chat with carol' });
+  const accept = await screen.findByRole('button', { name: 'Accept Ephemeral (Burner) Chat with carol' });
   expect(within(ephemeralList()).getByText('not a friend')).toBeTruthy();
   expect(calls.transact).not.toHaveBeenCalled();
   await user.click(accept);
@@ -189,7 +189,7 @@ it('ignores a proposal from an account that is not a friend unless this device a
   // The answer and everything after it use stealth delivery, sealed for the stranger's published key.
   expect(lastSent().to).toBe(NULL);
   expect(parseBurnerNotice(reads(carol))?.kind).toBe('accept');
-  await screen.findByText('🔥 Ephemeral chat with carol.');
+  await screen.findByText('🔥 Ephemeral (Burner) Chat with carol.');
   expect(burnerSession('alice', 'carol')?.peerPub).toBe(carol.publicKey);
   // An ephemeral chat never makes someone a friend.
   expect(loadContacts('alice').carol).toBeUndefined();
@@ -197,7 +197,7 @@ it('ignores a proposal from an account that is not a friend unless this device a
 
 it('proposes to an account that is not a friend with one addressed message, then talks only through eosio.null', async () => {
   const user = userEvent.setup(); mount();
-  await user.click(await screen.findByRole('button', { name: 'New ephemeral chat' }));
+  await user.click(await screen.findByRole('button', { name: 'New Ephemeral (Burner) Chat' }));
   await user.type(await screen.findByLabelText('WAX account'), 'carol');
   await user.click(screen.getByRole('button', { name: 'Send proposal' }));
   await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
@@ -205,7 +205,7 @@ it('proposes to an account that is not a friend with one addressed message, then
   expect(lastSent().to).toBe('carol');
   const carolKey = accepts(carol);
   await refresh(user);
-  await user.click(await within(ephemeralList()).findByRole('button', { name: /^Open ephemeral chat with carol/ }));
+  await user.click(await within(ephemeralList()).findByRole('button', { name: /^Open Ephemeral \(Burner\) Chat with carol/ }));
   fireEvent.change(screen.getByPlaceholderText('Message carol'), { target: { value: 'hello stranger' } });
   await user.click(screen.getByRole('button', { name: /^Send$/ }));
   await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));

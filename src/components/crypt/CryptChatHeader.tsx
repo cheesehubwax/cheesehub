@@ -115,7 +115,7 @@ export function CryptChatHeader({
       {active && <>
             {ephemeral ? <><PixelAvatar account={ephemeral.account} avatar={avatars[ephemeral.account]} />
               <span className="min-w-0 break-words">{ephemeral.name}{ephemeral.name !== ephemeral.account && <span className="block text-xs text-muted-foreground">{ephemeral.account}</span>}</span>
-              <span className="shrink-0 text-xs font-normal text-cheese" title="Ephemeral chat: a temporary thread locked with a one-time key kept only in memory, always sent with stealth delivery. It can't be opened once it ends. Your account, the time and the size still show on chain.">🔥 Ephemeral · 👻 Stealth</span>
+              <span className="shrink-0 text-xs font-normal text-cheese" title="Ephemeral (Burner) Chat: a temporary thread locked with a one-time key kept only in memory, always sent with stealth delivery. It can't be opened once it ends. Your account, the time and the size still show on chain.">🔥 Ephemeral (Burner) Chat · 👻 Stealth</span>
             </> : activeInvite ? <div className="w-full space-y-2">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 {activeInvite.avatar ? <PixelAvatar account={activeInvite.invite.id} avatar={activeInvite.avatar} className="h-14 w-14" /> : <span aria-hidden className="flex h-14 w-14 shrink-0 items-center justify-center text-3xl">👥</span>}
@@ -180,7 +180,7 @@ export function CryptChatHeader({
                   {privacySub(active)}
                   {contacts[active] && onVerify && <DropdownMenuItem className={cn(verify === 'changed' && 'text-destructive focus:text-destructive')} onSelect={onVerify}
                     title="Compare safety numbers to confirm nobody swapped your keys">{verify === 'verified' ? '✅ Verified' : verify === 'changed' ? '⚠️ Key changed' : '🔐 Verify'}</DropdownMenuItem>}
-                  {burner?.onStart && <DropdownMenuItem title="A separate temporary thread that vanishes for both of you when it ends. Your friend must accept within 15 minutes." onSelect={burner.onStart}>🔥 Start ephemeral chat</DropdownMenuItem>}
+                  {burner?.onStart && <DropdownMenuItem title="A separate temporary thread that vanishes for both of you when it ends. Your friend must accept within 15 minutes." onSelect={burner.onStart}>🔥 Start Ephemeral (Burner) Chat</DropdownMenuItem>}
                   {quantum?.onStart && <DropdownMenuItem title="Experimental direct-chat testing; not independently reviewed" onSelect={quantum.onStart}>⚛️ Turn on Quantum Shield</DropdownMenuItem>}
                   {contacts[active] && <DropdownMenuItem onSelect={() => saveFriend(active, true)}>💾 Save to {FRIENDS_DIR}</DropdownMenuItem>}
                   <DropdownMenuSeparator />

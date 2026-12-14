@@ -9,8 +9,8 @@ export const CRYPT_GUIDANCE = {
   'direct-connection': '⚠️ Direct connection notice',
   'key-age': '🔄 Reminder to rotate an old key',
   'quantum-upgrade': '⚛️ Quantum Shield upgrade tip',
-  'burner-start': '🔥 Explanation before proposing an ephemeral chat to a friend',
-  'burner-request': '⚠️ Safety warning for incoming ephemeral chat requests',
+  'burner-start': '🔥 Explanation before proposing an Ephemeral (Burner) Chat to a friend',
+  'burner-request': '⚠️ Safety warning for incoming Ephemeral (Burner) Chat requests',
 } as const;
 export type CryptGuidanceId = keyof typeof CRYPT_GUIDANCE;
 

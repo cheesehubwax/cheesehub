@@ -34,7 +34,7 @@ import { maskAndWipe, wipeBytes, wipeKey, type MaskedKey } from '@/lib/cryptMask
 export const RATCHET_MAX_AHEAD = 4096;
 /** How many stepped-over keys are kept for late rows. */
 export const RATCHET_MAX_SKIPPED = 512;
-const ENDED = 'This ephemeral chat has ended.';
+const ENDED = 'This Ephemeral (Burner) Chat has ended.';
 const RANDOM_BYTES = 20;
 const MAX_INDEX = 0xffffffff;
 const enc = new TextEncoder();

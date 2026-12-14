@@ -142,7 +142,7 @@ export function sameTag(a: Uint8Array, b: Uint8Array): boolean {
 
 /** Seals text with the session's next one-use key, in the same padded CRYPT2 shape and length as every other memo. */
 export function sealBurnerMemo(text: string, session: BurnerRatchet, size = MAX_PLAINTEXT_BYTES): string {
-  if (!session || session.wiped) throw new Error('This ephemeral chat has ended.');
+  if (!session || session.wiped) throw new Error('This Ephemeral (Burner) Chat has ended.');
   return session.seal(text, size);
 }
 

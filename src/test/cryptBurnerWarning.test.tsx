@@ -30,7 +30,7 @@ it.each([true, false])('dismissing safety advice never accepts a request (friend
   expect(screen.queryByRole('checkbox')).toBeNull();
   act(() => showAllGuidance());
   expect(screen.getByRole('checkbox', { name: "Don't show this again" })).not.toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Accept ephemeral chat with bob' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Accept Ephemeral (Burner) Chat with bob' }));
   expect(remounted.onAccept).toHaveBeenCalledExactlyOnceWith('bob');
 });
 

@@ -37,14 +37,14 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
 }) {
   const hidden = useSyncExternalStore(subscribeGuidance, readHiddenGuidanceRaw, () => null);
   const showRequestWarning = threads.some(t => t.status.incoming) && !parseHiddenGuidance(hidden).includes('burner-request');
-  return <section aria-label="Ephemeral chats" className="space-y-2 rounded-md border border-cheese/30 bg-cheese/5 p-2">
+  return <section aria-label="Ephemeral (Burner) Chats" className="space-y-2 rounded-md border border-cheese/30 bg-cheese/5 p-2">
     <div className="flex items-center justify-between px-1">
-      <h2 className="text-[10px] font-bold uppercase tracking-wider text-cheese">🔥 Ephemeral chats</h2>
-      <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[11px] text-cheese hover:text-cheese" aria-label="New ephemeral chat" title="Propose a temporary chat to a friend or any account with a CHEESECrypt key" onClick={onNew}><Plus className="h-3 w-3" /> New</Button>
+      <h2 className="text-[10px] font-bold uppercase tracking-wider text-cheese">🔥 Ephemeral (Burner) Chats</h2>
+      <Button size="sm" variant="ghost" className="h-6 gap-1 px-1.5 text-[11px] text-cheese hover:text-cheese" aria-label="New Ephemeral (Burner) Chat" title="Propose a temporary chat to a friend or any account with a CHEESECrypt key" onClick={onNew}><Plus className="h-3 w-3" /> New</Button>
     </div>
     {!threads.length && <p className="px-1 text-[11px] text-muted-foreground">Temporary chats that vanish when they end. None open.</p>}
-    {showRequestWarning && <aside aria-label="Ephemeral request safety" className="space-y-2 rounded-md border border-cheese/50 bg-cheese/10 p-2 text-xs">
-      <p className="font-semibold text-cheese">⚠️ Only accept ephemeral requests from friends you know and trust.</p>
+    {showRequestWarning && <aside aria-label="Ephemeral (Burner) Chat request safety" className="space-y-2 rounded-md border border-cheese/50 bg-cheese/10 p-2 text-xs">
+      <p className="font-semibold text-cheese">⚠️ Only accept Ephemeral (Burner) Chat requests from friends you know and trust.</p>
       <p>A stranger may impersonate someone, scam you, pressure you or send unwanted content. Encryption and Respect badges do not prove who they are or make them trustworthy. Never share private keys, recovery phrases or sensitive information, and do not send money or open links at their request.</p>
       <p>The other person can copy or screenshot your messages. When the chat ends, this app cannot recover its readable history—even from a key backup—so you may lose records of abuse or a scam. Encrypted copies and public transaction metadata still remain on chain. Decline or block anyone you do not trust.</p>
       <CryptDontShowAgain checked={false} onChange={checked => { if (checked) hideGuidance('burner-request'); }} />
@@ -55,16 +55,16 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
         {status.incoming && <div role="status" className="space-y-1.5">
           <p className="flex flex-wrap items-center gap-1 break-words text-xs"><span className="font-semibold">{name}</span>
             {!friend && <><CryptTrustBadge account={peer} variant="inline" /><span className="rounded border border-border px-1 text-[10px] text-muted-foreground">not a friend</span></>}
-            <span>proposes an ephemeral chat.</span></p>
+            <span>proposes an Ephemeral (Burner) Chat.</span></p>
           {st.phase === 'active' && <p className="text-[11px] text-muted-foreground">Their side of the open one is gone; accepting replaces it.</p>}
           <div className="flex flex-wrap gap-1">
-            <Button size="sm" disabled={busy} className={cheeseButton} aria-label={`Accept ephemeral chat with ${peer}`} title="Accepting sends one message, paid from your wallet" onClick={() => onAccept(peer)}>Accept</Button>
-            <Button size="sm" variant="outline" className="h-7" aria-label={`Decline ephemeral chat with ${peer}`} onClick={() => onDecline(status.incoming!.sid)}>Decline</Button>
+            <Button size="sm" disabled={busy} className={cheeseButton} aria-label={`Accept Ephemeral (Burner) Chat with ${peer}`} title="Accepting sends one message, paid from your wallet" onClick={() => onAccept(peer)}>Accept</Button>
+            <Button size="sm" variant="outline" className="h-7" aria-label={`Decline Ephemeral (Burner) Chat with ${peer}`} onClick={() => onDecline(status.incoming!.sid)}>Decline</Button>
             {!friend && <Button size="sm" variant="ghost" className="h-7 text-destructive" aria-label={`Block ${peer}`}
               onClick={() => { if (window.confirm(`Block ${peer}? Their messages and proposals will be hidden on this device.`)) onBlock(peer); }}>Block</Button>}
           </div>
         </div>}
-        {st.phase === 'active' && <Button variant="ghost" onClick={() => onOpen(peer)} aria-label={`Open ephemeral chat with ${name}${u ? `, ${u} unread` : ''}`} aria-current={active === burnId(peer) ? 'true' : undefined}
+        {st.phase === 'active' && <Button variant="ghost" onClick={() => onOpen(peer)} aria-label={`Open Ephemeral (Burner) Chat with ${name}${u ? `, ${u} unread` : ''}`} aria-current={active === burnId(peer) ? 'true' : undefined}
           className={cn('h-auto w-full justify-start gap-2 px-2 py-1.5 text-left', active === burnId(peer) && 'bg-cheese/15 text-cheese')}>
           <PixelAvatar account={peer} avatar={avatars[peer]} />
           <span className="min-w-0 flex-1"><span className="block break-words text-sm">🔥 {name}</span>
@@ -76,7 +76,7 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
           <Button size="sm" variant="ghost" disabled={busy} className="h-7" aria-label={`Cancel proposal to ${peer}`} onClick={() => onCancel(peer, st.sid)}>Cancel</Button>
         </div>}
         {st.phase === 'lost' && !status.incoming && <div role="status" className="space-y-1.5">
-          <p className="break-words text-xs text-muted-foreground"><span className="text-foreground">{name}</span> still has an ephemeral chat open with you, but its key is no longer in this tab (a lock, reload or closed tab erased it). You can't read it here, and they may keep writing into it.</p>
+          <p className="break-words text-xs text-muted-foreground"><span className="text-foreground">{name}</span> still has an Ephemeral (Burner) Chat open with you, but its key is no longer in this tab (a lock, reload or closed tab erased it). You can't read it here, and they may keep writing into it.</p>
           <Button size="sm" disabled={busy} className={cheeseButton} onClick={() => onTellEnded(peer, st.sid)}>Tell {name} it ended</Button>
         </div>}
       </div>;
@@ -87,7 +87,7 @@ export function BurnerThreads({ threads, active, now, busy, nameFor, avatars, un
 /** Status line above an open ephemeral thread. */
 export function BurnerThreadBar({ name, expiresAt, now, busy, onEnd }: { name: string; expiresAt: number; now: number; busy: boolean; onEnd: () => void }) {
   return <div role="status" className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-cheese/60 bg-cheese/15 px-3 py-2 text-xs">
-    <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 Ephemeral chat with {name}.</span>{' '}
+    <span className="min-w-0 flex-1"><span className="font-semibold text-cheese">🔥 Ephemeral (Burner) Chat with {name}.</span>{' '}
       Text and reactions only, kept in memory on both sides and sent with stealth delivery. Each one is paid from your own wallet and approved there, never from the free budget. It vanishes when either of you ends it, locks, reloads or closes the tab, and by itself in {timeLeft(expiresAt, now)}.</span>
     <Button size="sm" disabled={busy} variant="destructive" className="h-7" onClick={onEnd}>End &amp; shred keys</Button>
   </div>;
@@ -109,7 +109,7 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
   return <Dialog open={open} onOpenChange={close}>
     <DialogContent className="max-w-md">
       <DialogHeader>
-        <DialogTitle>🔥 {peer ? `Propose an ephemeral chat to ${name}?` : 'New ephemeral chat'}</DialogTitle>
+        <DialogTitle>🔥 {peer ? `Propose an Ephemeral (Burner) Chat to ${name}?` : 'New Ephemeral (Burner) Chat'}</DialogTitle>
         <DialogDescription>A temporary thread, apart from your ordinary chats, that vanishes for both of you when it ends.</DialogDescription>
       </DialogHeader>
       {!peer && <div className="space-y-1">
@@ -127,7 +127,7 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
         <li>The other person can still copy, photograph or screenshot what they read. Overwriting memory is best effort in a browser.</li>
         <li>Text and reactions only. No tips.</li>
         <li>Experimental and not independently reviewed. Don't use it for anything you are required to keep a record of.</li>
-        <li>You pay for it yourself: the proposal, every message and reaction, and ending the chat each cost the ordinary message fee ({cost} per part) from your own wallet and are approved there. The daily free budget and ⚡ Instant Messaging are never used in an ephemeral chat. Accepting costs {name || 'the other person'} one message fee too.</li>
+        <li>You pay for it yourself: the proposal, every message and reaction, and ending the chat each cost the ordinary message fee ({cost} per part) from your own wallet and are approved there. The daily free budget and ⚡ Instant Messaging are never used in an Ephemeral (Burner) Chat. Accepting costs {name || 'the other person'} one message fee too.</li>
         <li>Because these messages are always paid, someone studying the chain may guess that a paid stealth message is ephemeral traffic. It still doesn't show who it is for.</li>
       </ul>
       {peer && <CryptDontShowAgain checked={never} onChange={setNever} />}
@@ -142,7 +142,7 @@ export function BurnerStartDialog({ open, onOpenChange, peer, name, cost, busy, 
 /** Privacy setting: who may propose an ephemeral chat. Friends only unless this box is ticked. */
 export function BurnerStrangersSetting({ enabled, onChange }: { enabled: boolean; onChange: (v: boolean) => void }) {
   return <div className="space-y-2 text-sm">
-    <p>Friends can always propose an ephemeral chat to you. Nothing opens until you accept.</p>
+    <p>Friends can always propose an Ephemeral (Burner) Chat to you. Nothing opens until you accept.</p>
     <label className="flex items-start gap-2">
       <input type="checkbox" className="mt-1" checked={enabled} onChange={e => onChange(e.target.checked)} />
       <span><span className="text-foreground">Also allow proposals from people who aren't my friends</span>

@@ -1,5 +1,5 @@
 /** Terms are accepted once per browser per version, at wallet sign-in. Bump the version when the Terms change. */
-export const TERMS_VERSION = "2026-12c";
+export const TERMS_VERSION = "2026-12d";
 export const TERMS_STORAGE_KEY = "cheesehub_terms_accepted";
 
 export function hasAcceptedTerms(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): boolean {

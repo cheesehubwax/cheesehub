@@ -65,7 +65,7 @@ it('pays for every ephemeral send from the sender\'s wallet while ordinary messa
   // The proposal is a payment from Alice plus the routed message, never a free send.
   const paid = ['cheeseburger::transfer', 'crypt.cheese::sendmsg'];
   await user.click(screen.getByRole('button', { name: 'Private chat options' }));
-  await user.click(await screen.findByRole('menuitem', { name: '🔥 Start ephemeral chat' }));
+  await user.click(await screen.findByRole('menuitem', { name: '🔥 Start Ephemeral (Burner) Chat' }));
   await user.click(await screen.findByRole('button', { name: 'Send proposal' }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(names(lastTx())).toEqual(paid);
@@ -81,8 +81,8 @@ it('pays for every ephemeral send from the sender\'s wallet while ordinary messa
   stream.push({ from: 'bob', to: NULL, time: clock, txId: clock.toString(16).padStart(64, '0'), quantity: '', memo: encryptMemo(encodeBurnerAccept(request.sid, eph.publicKey, made.tag), alice.publicKey, bob.secretKey) });
   await user.click(screen.getByRole('button', { name: 'Refresh messages' }));
   await user.click(await screen.findByRole('button', { name: 'OK' }));
-  await user.click(await within(screen.getByRole('region', { name: 'Ephemeral chats' })).findByRole('button', { name: /^Open ephemeral chat with bob/ }));
-  await screen.findByText('🔥 Ephemeral chat with bob.');
+  await user.click(await within(screen.getByRole('region', { name: 'Ephemeral \(Burner\) Chats' })).findByRole('button', { name: /^Open Ephemeral \(Burner\) Chat with bob/ }));
+  await screen.findByText('🔥 Ephemeral (Burner) Chat with bob.');
 
   // Inside the thread the price is shown, never "Free message", and the message is paid.
   type('burn after reading');

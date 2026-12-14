@@ -1236,20 +1236,20 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const startBurner = async (peer: string) => {
     if (!burnerReady()) return;
     if (!ACCOUNT_RE.test(peer) || peer === account) { toast({ title: 'Enter a valid WAX account', variant: 'destructive' }); return; }
-    if (blocked.includes(peer)) { toast({ title: `${peer} is blocked`, description: 'Unblock them first if you want an ephemeral chat with them.', variant: 'destructive' }); return; }
+    if (blocked.includes(peer)) { toast({ title: `${peer} is blocked`, description: 'Unblock them first if you want an Ephemeral (Burner) Chat with them.', variant: 'destructive' }); return; }
     const phase = burner.statusFor(peer).state.phase;
-    if (phase === 'active' || phase === 'outgoing') { toast({ title: `You already have ${phase === 'active' ? 'an ephemeral chat' : 'a proposal waiting'} with ${nameFor(peer)}` }); return; }
+    if (phase === 'active' || phase === 'outgoing') { toast({ title: `You already have ${phase === 'active' ? 'an Ephemeral (Burner) Chat' : 'a proposal waiting'} with ${nameFor(peer)}` }); return; }
     setBusy(true);
     let request: ReturnType<typeof burner.begin> | null = null;
     try {
       let pub: string | null = contacts[peer] ?? null;
       if (!pub) {
         try { pub = await lookupPublishedKey(peer); } catch { toast({ title: 'Key lookup failed', description: 'History servers did not answer. Try again shortly.', variant: 'destructive' }); return; }
-        if (!pub) { toast({ title: `${peer} has not published a key`, description: 'An ephemeral chat needs their CHEESECrypt key. Ask them to publish it, or add them as a friend from their key file.' }); return; }
+        if (!pub) { toast({ title: `${peer} has not published a key`, description: 'An Ephemeral (Burner) Chat needs their CHEESECrypt key. Ask them to publish it, or add them as a friend from their key file.' }); return; }
       }
       request = burner.begin(peer, pub);
       // The one-time key is kept only once the proposal really went out.
-      if (await sendBurnerNotice(peer, pub, request.text, !contacts[peer])) toast({ title: 'Ephemeral chat proposed', description: `It opens once ${nameFor(peer)} accepts. Keep this tab open until then.` });
+      if (await sendBurnerNotice(peer, pub, request.text, !contacts[peer])) toast({ title: 'Ephemeral (Burner) Chat proposed', description: `It opens once ${nameFor(peer)} accepts. Keep this tab open until then.` });
       else request.cancel();
     } catch (e) { request?.cancel(); setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
@@ -1257,12 +1257,12 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const acceptBurner = async (peer: string) => {
     if (!burnerReady()) return;
     let answer: ReturnType<typeof burner.accept>;
-    try { answer = burner.accept(peer); } catch (e) { toast({ title: 'Ephemeral chat', description: (e as Error).message, variant: 'destructive' }); return; }
+    try { answer = burner.accept(peer); } catch (e) { toast({ title: 'Ephemeral (Burner) Chat', description: (e as Error).message, variant: 'destructive' }); return; }
     setBusy(true);
     try {
       if (await sendBurnerNotice(peer, answer.peerPub, answer.text, false)) {
         answer.commit(); setActive(burnId(peer)); setText('');
-        toast({ title: 'Ephemeral chat open', description: 'Its messages stay in this temporary thread and vanish when it ends.' });
+        toast({ title: 'Ephemeral (Burner) Chat open', description: 'Its messages stay in this temporary thread and vanish when it ends.' });
       } else answer.abort();
     } catch (e) { answer.abort(); setSendDeclined((e as Error).message); }
     finally { setBusy(false); }
@@ -1424,7 +1424,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
   /** Sealed parts of one private-chat or ephemeral-thread send plus its filler; `riding` counts notice parts already in the transaction. */
   const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
-    if (burnPeer && !burnerKey) throw new Error('This ephemeral chat has ended.');
+    if (burnPeer && !burnerKey) throw new Error('This Ephemeral (Burner) Chat has ended.');
     // An ephemeral thread seals everything with its session key; an ordinary chat never does.
     const seal = (t: string) => burnPeer && burnerKey ? sealBurnerMemo(t, burnerKey) : encryptDirectMemo(t, contacts[to], k.secretKey);
     const memos = splitMessage(textOut).map(seal);
@@ -1455,7 +1455,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   useEffect(() => {
     if (!burnPeer || burnerLive) return;
     setActive(null); setText('');
-    toast({ title: 'Ephemeral chat ended', description: 'Its messages can no longer be read here.' });
+    toast({ title: 'Ephemeral (Burner) Chat ended', description: 'Its messages can no longer be read here.' });
   }, [burnPeer, burnerLive, toast]);
   // A fresh proposal is announced once, since the chat list may be hidden.
   const burnerAnnounced = useRef(new Set<string>());
@@ -1464,7 +1464,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const sid = t.status.incoming?.sid;
       if (!sid || burnerAnnounced.current.has(sid)) continue;
       burnerAnnounced.current.add(sid);
-      toast({ title: `🔥 ${nameFor(t.peer)} proposes an ephemeral chat`, description: 'Accept or decline it at the top of your chat list.' });
+      toast({ title: `🔥 ${nameFor(t.peer)} proposes an Ephemeral (Burner) Chat`, description: 'Accept or decline it at the top of your chat list.' });
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [burner.threads]);
@@ -1990,7 +1990,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       if (tipCommand.ok === false) { toast({ title: 'Invalid tip', description: tipCommand.error, variant: 'destructive' }); return; }
       if (!replyingTo) { toast({ title: 'Reply to a message to tip its author', description: 'Right-click a message → Reply, then type /tip 100 cheese great work!', variant: 'destructive' }); return; }
       if (replyingTo.author === account) { toast({ title: "You can't tip yourself", variant: 'destructive' }); return; }
-      if (burnPeer) { toast({ title: 'Tips are off in an ephemeral chat', description: 'A tip is a public wallet-to-wallet payment that stays on chain and would show who this chat is with.', variant: 'destructive' }); return; }
+      if (burnPeer) { toast({ title: 'Tips are off in an Ephemeral (Burner) Chat', description: 'A tip is a public wallet-to-wallet payment that stays on chain and would show who this chat is with.', variant: 'destructive' }); return; }
       if (stealthHere) { toast({ title: 'Tips are off in a stealth chat', description: 'A tip is a public wallet-to-wallet payment and would show who this chat is with. Turn off stealth delivery for this chat first if you want to tip.', variant: 'destructive' }); return; }
       if (!confirmedTip) {
         const tip = { recipient: replyingTo.author, amount: tipCommand.amount, note: tipCommand.note };
@@ -2000,7 +2000,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       }
     }
     if (editingMessage && !canEdit(editingMessage, account)) { toast({ title: 'The 24-hour editing window has ended', variant: 'destructive' }); return; }
-    if (burnPeer && !burnerKey) { toast({ title: 'This ephemeral chat has ended', description: 'Nothing more can be sent or changed in it.', variant: 'destructive' }); return; }
+    if (burnPeer && !burnerKey) { toast({ title: 'This Ephemeral (Burner) Chat has ended', description: 'Nothing more can be sent or changed in it.', variant: 'destructive' }); return; }
     setBusy(true);
     try {
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
@@ -2030,7 +2030,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can react once the shielded room key reaches you.', variant: 'destructive' }); return; }
     // A reaction in an ephemeral thread is sealed with its session key, so it goes when the thread goes.
-    if (burnPeer && !burnerKey) { toast({ title: 'This ephemeral chat has ended', variant: 'destructive' }); return; }
+    if (burnPeer && !burnerKey) { toast({ title: 'This Ephemeral (Burner) Chat has ended', variant: 'destructive' }); return; }
     const mine = !!pillsByTarget.get(targetRef(m.from, m.time))?.some(p => p.emoji === emoji && p.mine);
     const line = encodeReaction({ add: !mine, author: m.from, time: m.time, emoji, replace: true });
     setBusy(true);
@@ -2775,7 +2775,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
           <BurnerThreads threads={burner.threads} active={active} now={clock} busy={busy} nameFor={nameFor} avatars={shownAvatars} unread={burnerUnread}
             onOpen={peer => { setActive(burnId(peer)); setText(''); }} onNew={() => setBurnerStart({ peer: null })}
             onAccept={peer => void acceptBurner(peer)} onDecline={burner.ignore} onBlock={blockAccount}
-            onCancel={(peer, sid) => void endBurner(peer, sid, 'Ephemeral chat proposal cancelled')}
+            onCancel={(peer, sid) => void endBurner(peer, sid, 'Ephemeral (Burner) Chat proposal cancelled')}
             onTellEnded={(peer, sid) => void endBurner(peer, sid, `${nameFor(peer)} was told the chat ended`)} />
           {rot.nudge && rot.ageDays !== null && lockedFile && !hiddenGuidance.includes('key-age') && <CryptKeyAgeBanner ageDays={rot.ageDays} onRotate={startRotation} onSnooze={rot.snooze} onNever={() => hideGuidance('key-age')} />}
           {joinRequestPanel(joinRequests)}
@@ -2824,8 +2824,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
 
       <div className={cn('flex flex-1 min-h-0 md:row-start-2', listHidden ? 'md:col-start-1 md:col-span-2' : 'md:col-start-2')}>
       {listHidden && <CryptAvatarRail active={active} setActive={setActive} sections={[
-        { id: 'ephemeral', label: 'Ephemeral', emoji: '🔥', badge: burner.threads.filter(t => t.status.incoming).length, badgeLabel: 'ephemeral chat proposals waiting', onReview: () => setListHidden(false),
-          items: burner.threads.filter(t => t.status.state.phase === 'active').map(t => ({ id: burnId(t.peer), label: `Ephemeral chat with ${nameFor(t.peer)}`, avatarAccount: t.peer, avatar: shownAvatars[t.peer] })) },
+        { id: 'ephemeral', label: 'Ephemeral (Burner) Chats', emoji: '🔥', badge: burner.threads.filter(t => t.status.incoming).length, badgeLabel: 'Ephemeral (Burner) Chat proposals waiting', onReview: () => setListHidden(false),
+          items: burner.threads.filter(t => t.status.state.phase === 'active').map(t => ({ id: burnId(t.peer), label: `Ephemeral (Burner) Chat with ${nameFor(t.peer)}`, avatarAccount: t.peer, avatar: shownAvatars[t.peer] })) },
         { id: 'groups', label: 'Groups', emoji: '👥', badge: joinRequests.length, badgeLabel: `${joinRequests.length} pending room requests`, onReview: () => { const r = joinRequests[0]; if (r) reviewJoin(r); }, items: [
           ...inviteViews.filter(v => inviteShown(v) && !hiddenGroups.includes(v.invite.id)).map(v => ({ id: `group:${v.invite.id}`, label: v.name, avatarAccount: v.invite.id, avatar: v.avatar, emoji: v.avatar ? undefined : '👥' })),
           ...groups.filter(g => !hiddenGroups.includes(g.id)).map(g => ({ id: `group:${g.id}`, label: `Group · ${g.members.length} people`, avatarAccount: g.id, emoji: '👥' })),
@@ -2838,7 +2838,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         {pqState && active && <QuantumOfferNotice name={nameFor(active)} incoming={!!pqState.incoming} waiting={!!pqState.outgoing} upgraded={pq.upgraded}
           cost={messageCost(pq.acceptParts)} busy={busy} onAccept={() => void sendQuantumNotice('accept')} onUpgrade={() => setPqUpgradeOpen(true)} />}
         {burnPeer && burnerLive && <BurnerThreadBar name={nameFor(burnPeer)} expiresAt={burnerLive.expiresAt} now={clock} busy={busy}
-          onEnd={() => void endBurner(burnPeer, burnerLive.sid, 'Ephemeral chat ended and keys shredded')} />}
+          onEnd={() => void endBurner(burnPeer, burnerLive.sid, 'Ephemeral (Burner) Chat ended and keys shredded')} />}
         <BurnerStartDialog open={!!burnerStart} onOpenChange={v => { if (!v) setBurnerStart(null); }} peer={burnerStart?.peer ?? null}
           name={burnerStart?.peer ? nameFor(burnerStart.peer) : ''} cost={messageCost(1)} busy={busy}
           onStart={(to, never) => { setBurnerStart(null); if (never) hideGuidance('burner-start'); void startBurner(to); }} />

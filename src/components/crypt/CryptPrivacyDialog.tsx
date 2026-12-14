@@ -158,7 +158,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
                 <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged.</span></span>
             </label>
           </PrivacySection>
-          {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}
+          {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral (Burner) Chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}
           {quantumSlot && <PrivacySection value="quantum" title="⚛️ Quantum Shield" description="Post-quantum hybrid encryption for private chats.">{quantumSlot}</PrivacySection>}
           {rotationSlot && <PrivacySection value="rotation" title="🔄 Key rotation" description="Privately refresh your key and manage retained old keys.">{rotationSlot}</PrivacySection>}
           {nightcrawlerSlot && <PrivacySection value="nightcrawler" title="🌙 Nightcrawler Companion" description="Set up a local off-hours schedule with an isolated signing key.">{nightcrawlerSlot}</PrivacySection>}
