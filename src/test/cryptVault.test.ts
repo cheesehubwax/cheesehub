@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import { shareableKeyFile } from '@/components/crypt/cryptDownload';
-import { DirHandle, VaultFileExistsError, prepareVault, updatePrivateKeyProfile, writeFriendKey, writePrivateKey } from '@/lib/cryptVault';
+import { DirHandle, VaultFileExistsError, prepareVault, saveNewFriendKey, updatePrivateKeyProfile, writeFriendKey, writePrivateKey } from '@/lib/cryptVault';
 import { generateKey, type MessagingKey } from '@/lib/cheeseCrypt';
 import type { LockedKeyFile } from '@/lib/cryptKeyLock';
 
@@ -55,6 +55,25 @@ describe('cheesecrypt key folder', () => {
     await writeFriendKey(root, { type: 'gpk-msg-pubkey', version: 1, account: 'bob', publicKey: 'q' });
     const friends = (await root.getDirectoryHandle('friends')) as ReturnType<typeof fakeDir>;
     expect(JSON.parse(friends.files.get('bob-cheesecrypt-public.json') ?? 'null').publicKey).toBe('q');
+  });
+  it('automatic saving treats a matching public file as saved without replacing its contents', async () => {
+    const root = await prepareVault(fakeDir('Desktop'));
+    const file = { type: 'gpk-msg-pubkey' as const, version: 1 as const, account: 'bob', publicKey: generateKey('bob').publicKey };
+    await saveNewFriendKey(root, file);
+    const friends = await root.getDirectoryHandle('friends') as ReturnType<typeof fakeDir>;
+    const before = friends.files.get('bob-cheesecrypt-public.json');
+    await saveNewFriendKey(root, { ...file, displayName: 'New display name' });
+    expect(friends.files.get('bob-cheesecrypt-public.json')).toBe(before);
+  });
+  it.each(['other key', 'private file', 'unreadable'])('automatic friend saving never replaces an existing %s', async kind => {
+    const root = await prepareVault(fakeDir('Desktop'));
+    const file = { type: 'gpk-msg-pubkey' as const, version: 1 as const, account: 'bob', publicKey: generateKey('bob').publicKey };
+    const friends = await root.getDirectoryHandle('friends') as ReturnType<typeof fakeDir>;
+    const before = kind === 'unreadable' ? '{invalid' : JSON.stringify(kind === 'other key'
+      ? { ...file, publicKey: generateKey('bob').publicKey } : plainKeyFile(generateKey('bob')));
+    friends.files.set('bob-cheesecrypt-public.json', before);
+    await expect(saveNewFriendKey(root, file)).rejects.toBeInstanceOf(VaultFileExistsError);
+    expect(friends.files.get('bob-cheesecrypt-public.json')).toBe(before);
   });
   it('updates only profile fields in a matching backup, preserving keys and creation metadata', async () => {
     const root = await prepareVault(fakeDir('Desktop'));

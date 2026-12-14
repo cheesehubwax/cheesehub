@@ -149,6 +149,19 @@ export async function writeFriendKey(root: DirHandle, file: PublicKeyFile, repla
   catch (error) { await writable.abort?.().catch(() => {}); throw error; }
 }
 
+/** An identical public-key backup is already safe; any different or unreadable file stays untouched. */
+export async function saveNewFriendKey(root: DirHandle, file: PublicKeyFile) {
+  try { await writeFriendKey(root, file); }
+  catch (error) {
+    if (!(error instanceof VaultFileExistsError)) throw error;
+    const dir = await root.getDirectoryHandle(FRIENDS_DIR);
+    const handle = await dir.getFileHandle(friendKeyName(file.account));
+    let existing: ReturnType<typeof parseKeyFile> = null;
+    try { if (handle.getFile) existing = parseKeyFile(await readKeyFileJson(await handle.getFile())); } catch { /* keep it untouched */ }
+    if (!existing || existing.type !== 'gpk-msg-pubkey' || existing.account !== file.account || existing.publicKey !== file.publicKey) throw error;
+  }
+}
+
 /** Saves (or refreshes) your own public key beside your private key, ready for sharing. */
 export async function writeOwnPublicKey(root: DirHandle, file: PublicKeyFile) {
   if (file.type !== 'gpk-msg-pubkey' || 'secretKey' in file) throw new Error('Not a public key file');

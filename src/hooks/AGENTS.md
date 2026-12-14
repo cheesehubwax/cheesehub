@@ -1,4 +1,5 @@
 - Crypt Respect: account creation time and earliest key time persist per device (lib/cryptTrustPermanent) because they never change; only confirmed values are stored, other signals stay time-limited.
+- Crypt friend backups use useCryptFriendBackup's serialized, session-deduplicated public-file queue only from explicit add/import or authenticated friendship acceptance; silent writes never request permission or replace files, and failed writes offer a click-driven folder/download/skip recovery so contacts remain usable.
 - CHEESECrypt route: background music-NFT scans (auto-advance) are paused via isCryptPath and Layout omits banner ads, so no third-party/account-naming requests run beside chats.
 - Music NFT scans only start once CHEESEAmp has actually been opened in the page session (cheeseAmpStore.hasBeenOpened); the persistent auto-advance hook stays silent until then.
 - Crypt navigation catches asynchronous visibility/jump failures locally, pauses until explicit retry, and merges receipt queues from the latest state before timestamp callbacks; async errors bypass React boundaries and stale effects can resurrect consumed receipts.

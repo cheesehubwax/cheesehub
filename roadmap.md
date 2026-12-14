@@ -8,6 +8,8 @@ Open tasks only. Completed work lives in git history.
 
 ## Existing verification and activation tasks
 
+- [ ] CHEESECrypt automatic friend backups: verify a real friendship acceptance and physical friends-folder write in the user's browser on their PC. Folder permission, silent saving, click-only fallback, Skip and public-key download are covered by tests and a Chromium check with simulated folder handles; a real wallet and local disk are unavailable here.
+
 - [ ] Tor helper Windows launcher: verify double-click startup on the user's Windows PC with Node.js and manually connected Tor. Download integrity, prerequisite/single-launch safeguards and privacy instructions pass seven tests plus Chromium checks; Windows execution and the user's local Tor connection are unavailable here.
 
 - [ ] RAM/CHEESE Trader: live on rambo.chz@ramtrader; first real vote claim and 100 CHEESE buy (337,370 bytes) confirmed on chain 2026-12-10. Open: no real CPU top-up or sale has happened yet, so the top-up readback and whether the contract's 3% pool buffer refuses floor-level sales are unverified; verify the dropped-connection update on the user's Windows PC (151 tests and an offline live CLI ECONNRESET check pass with unchanged ledger and released lock). Real Windows key/connection unavailable here.

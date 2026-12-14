@@ -36,6 +36,8 @@ import { buildTipTransfer, encodeTip, isTipCommand, parseTipCommand, type Tip } 
 import { cryptTokenBalance } from '@/lib/cryptChainRead';
 import { activeReactions, encodeReaction, reactionOpen, isReaction, reactionPills, targetRef, type ReactionEmoji } from '@/lib/cryptReactions';
 import { useCryptJoinAlerts } from '@/hooks/useCryptJoinAlerts';
+import { useCryptFriendBackup } from '@/hooks/useCryptFriendBackup';
+import { CryptFriendBackupDialog } from '@/components/crypt/CryptFriendBackupDialog';
 import { AvatarEditor, WalletAvatarPicker } from '@/components/crypt/AvatarEditor';
 import { CryptNftCard } from '@/components/crypt/CryptNftCard';
 import { useQuery } from '@tanstack/react-query';
@@ -440,6 +442,18 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const endRef = useRef<HTMLLIElement>(null);
   const [backupKey, setBackupKey] = useState<LockedKeyFile | null>(null);
   const [vault, setVault] = useState<DirHandle | null>(null);
+  const friendBackupSaved = useCallback((name: string) => {
+    toast({ title: `Saved ${name}'s key in cheesecrypt/friends` });
+  }, [toast]);
+  const friendBackup = useCryptFriendBackup(account, vault, setVault, friendBackupSaved);
+  const queueFriendBackup = useCallback((name: string) => {
+    const pub = loadContacts(account)[name];
+    if (!pub) return;
+    friendBackup.enqueue({ type: 'gpk-msg-pubkey', version: 1, account: name, publicKey: pub,
+      ...(loadContactAvatars(account)[name] ? { avatar: loadContactAvatars(account)[name] } : {}),
+      ...(loadCryptNames(account)[name] ? { displayName: loadCryptNames(account)[name] } : {}),
+      ...(loadCryptBios(account)[name] ? { bio: loadCryptBios(account)[name] } : {}) });
+  }, [account, friendBackup.enqueue]);
   useEffect(() => {
     const sync = () => {
       const update = <T,>(setter: (fn: (previous: T) => T) => void, next: T) =>
@@ -1124,10 +1138,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     for (const v of inviteViews) for (const a of v.accepted) {
       const pub = v.invite.members.find(m => m.account === a)?.publicKey;
       if (!pub || contacts[a] || removedContacts.includes(a) || blocked.includes(a)) continue;
-      saveContact(account, a, pub); changed = true;
+      saveContact(account, a, pub); queueFriendBackup(a); changed = true;
     }
     if (changed) setContacts(loadContacts(account));
-  }, [inviteViews, contacts, removedContacts, blocked, account]);
+  }, [inviteViews, contacts, removedContacts, blocked, account, queueFriendBackup]);
   const profileNotes = useMemo(() => latestProfiles(decoded.filter(c => !c.group && !c.missing), account), [decoded, account]);
   useEffect(() => {
     let changed = false;
@@ -1783,6 +1797,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   };
 
   const saveFriend = async (name: string, ask: boolean) => {
+    if (!ask) { queueFriendBackup(name); return; }
     const pub = contacts[name] ?? loadContacts(account)[name];
     if (!pub) return;
     const file: PublicKeyFile = { type: 'gpk-msg-pubkey', version: 1, account: name, publicKey: pub, ...(loadContactAvatars(account)[name] ? { avatar: loadContactAvatars(account)[name] } : {}), ...(loadCryptNames(account)[name] ? { displayName: loadCryptNames(account)[name] } : {}) };
@@ -1871,6 +1886,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (!request || blocked.includes(from)) return;
     request.messages.forEach(m => acceptedRequestMessages.current.add(m.key));
     saveContact(account, from, request.publicKey);
+    queueFriendBackup(from);
     setContacts(loadContacts(account)); setRemovedContacts(loadRemovedContacts(account));
     setActive(from); setText('');
     toast({ title: `${from} added as a friend` });
@@ -1897,6 +1913,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   };
   const removeFriend = (name: string) => {
     removeContact(account, name);
+    friendBackup.forget(name);
     setContacts(loadContacts(account)); setRemovedContacts(loadRemovedContacts(account));
     setAvatars(loadContactAvatars(account)); setNames(loadCryptNames(account)); setNicknames(loadCryptNames(account, 'nicknames')); setBios(loadCryptBios(account));
     if (active === name) { setActive(null); setText(''); }
@@ -2248,6 +2265,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (n.kind === 'joined') setActive(`group:${n.id}`);
     if (n.kind === 'friend-ok' && n.to) {
       saveContact(account, n.to, keysOf(v.invite)[n.to]); setContacts(loadContacts(account)); setRemovedContacts(loadRemovedContacts(account));
+      queueFriendBackup(n.to);
     }
     setPendingNotice(null);
     return true;
@@ -2671,6 +2689,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       </Dialog>}
       {profileEditor}
       {profileDialog}
+      {friendBackup.file && <CryptFriendBackupDialog file={friendBackup.file} busy={friendBackup.busy} error={friendBackup.error}
+        onSave={() => void friendBackup.save()} onSkip={friendBackup.skip} />}
       {creationDialog}
       {(showSharePrompt || showPublishPrompt) && key && <ShareKeyDialog account={account} publishOnly={showPublishPrompt} busy={busy} agreed={publishAgreed} onAgreedChange={setPublishAgreed} onClose={() => { setShowSharePrompt(false); setShowPublishPrompt(false); setPublishAgreed(true); }}
         onDownload={() => { void sharePublicKey(); setShowSharePrompt(false); }}

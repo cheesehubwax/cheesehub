@@ -36,6 +36,8 @@ describe('public inbox transitions', () => {
     expect(loadContacts('alice')).toEqual({});
     expect(screen.queryByRole('button', { name: 'Remove friend bob' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Accept request from bob' }));
+    await screen.findByRole('dialog', { name: "💾 Save bob's public key" });
+    fireEvent.click(screen.getByRole('button', { name: /^Skip$/ }));
     await screen.findByPlaceholderText('Message bob');
     expect(loadContacts('alice').bob).toBe(bob.publicKey);
     expect(screen.getByText('hello support')).toBeInTheDocument();
