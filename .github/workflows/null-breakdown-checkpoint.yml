@@ -1,0 +1,84 @@
+name: Null Breakdown Checkpoint
+
+on:
+  schedule:
+    # The checkpoint advances once a month, to the start of the current UTC
+    # month. Ticks are spread over every day because GitHub's shared cron queue
+    # often delays or drops them, and because a run that fails any of its
+    # checks writes nothing. Once the month is recorded, every tick is a no-op.
+    - cron: "37 7 * * *"
+    - cron: "37 19 * * *"
+  workflow_dispatch:
+    inputs:
+      full_rebuild:
+        description: "Set to '1' to re-read all history and report differences (writes nothing)"
+        required: false
+        default: "0"
+      accept_gap:
+        description: "Set to '1' to accept a larger unindexed remainder (only after confirming indexers lost a record)"
+        required: false
+        default: "0"
+
+concurrency:
+  group: null-breakdown-checkpoint
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  checkpoint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Prepare data branch checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git clone --depth 1 --branch null-breakdown-data "$REPO_URL" /tmp/null-data 2>/dev/null; then
+            echo "Existing null-breakdown-data branch checked out."
+          else
+            echo "Creating orphan null-breakdown-data branch..."
+            git clone --depth 1 "$REPO_URL" /tmp/null-data
+            cd /tmp/null-data
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout --orphan null-breakdown-data
+            git rm -rf --quiet . || true
+            mkdir -p data
+            printf '%s\n' "# Null breakdown checkpoint" "" "Data-only branch written by .github/workflows/null-breakdown-checkpoint.yml. Aggregated public totals only." > README.md
+            git add -A
+            git commit -m "chore: init null breakdown checkpoint data branch"
+            git push -u origin null-breakdown-data
+          fi
+          mkdir -p /tmp/null-data/data
+
+      - name: Advance checkpoint
+        working-directory: scripts/null-breakdown
+        env:
+          NULL_BREAKDOWN_DIR: /tmp/null-data/data
+          FULL_REBUILD: ${{ github.event.inputs.full_rebuild }}
+          ACCEPT_GAP: ${{ github.event.inputs.accept_gap }}
+        run: bun run checkpoint.ts
+
+      - name: Commit checkpoint
+        run: |
+          set -euo pipefail
+          cd /tmp/null-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data
+          if git diff --cached --quiet; then
+            echo "No change to commit."
+            exit 0
+          fi
+          git commit -m "chore: null breakdown checkpoint $(date -u +'%Y-%m-%d')"
+          git push origin null-breakdown-data

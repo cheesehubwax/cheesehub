@@ -1,35 +1,39 @@
 // Per-contract null breakdown.
 //
+// A monthly checkpoint (scripts/null-breakdown → null-breakdown-data branch)
+// holds each contract's verified total up to a cutoff. This module adds only
+// what happened since: lifetime = checkpoint + newer nulls, and the 24h/7d/30d
+// columns come from the same recent read. Without a usable checkpoint it reads
+// the whole history instead, so the table never depends on that file.
+//
 // Coverage note: single Hyperion providers regularly hold only a fraction of a
 // contract's transfer history (measured: 3 vs 52 records for the same query on
-// two providers), and a freshness probe cannot detect that — a provider can be
-// fully caught up on new blocks and still be missing the past. Every history
-// read here is therefore a UNION across providers, de-duplicated by action
-// identity, via `fetchActionsUnion`. The complete breakdown is derived from
-// two broad reads so opening the table cannot trigger dozens of scans.
+// two providers), and a freshness probe cannot detect that. Every history read
+// is therefore a UNION across providers, keyed by on-chain execution identity.
+// Counting rules (merged duplicate transfers, memo attribution) live in
+// nullBreakdownCore.ts, shared with the checkpoint builder.
 
 import { fetchContractStats, parseAssetAmount } from './cheeseNullApi';
-import { fetchActionsUnion, sumAssetField } from './hyperionHistory';
-import { STATIC_ENDPOINTS } from './endpointHealth';
-import { chainPost } from './chainRequest';
-import { FEE_MEMO, KEY_CREATION_MEMO, KEY_PREFIX, LEGACY_KEY_PREFIX, CRYPT_ROUTER_ACCOUNT } from './cheeseCrypt';
-import { ROOM_PREFIX } from './cryptRooms';
-import { HIDE_PREFIX } from './cryptRoomDenylist';
-import { REPORT_PREFIX } from './cryptRoomReports';
+import { fetchActionsUnion, DEFAULT_HYPERION_ENDPOINTS } from './hyperionHistory';
+import { readActionsSince } from './hyperionCursor';
+import { STATIC_ENDPOINTS, resolveEndpoints, benchEndpoint, clearBench, BENCH_MS } from './endpointHealth';
+import { chainPost, MAX_CONCURRENT } from './chainRequest';
+import { loadNullCheckpoint } from './nullCheckpoint';
+import {
+  NULL_CONTRACTS,
+  CRYPT_ROUTER,
+  CRYPT_MEMO_EXACT,
+  collectExecutions,
+  computeRowFigures,
+  liveReadStartMs,
+  timestampMs,
+  type NullActionRecord,
+  type NullExecution,
+} from './nullBreakdownCore';
 
-/** Legacy direct messaging fee label used before the CHEESECrypt rename. */
-const LEGACY_FEE_MEMO = 'GPK messaging fee';
-const CRYPT_MEMO_EXACT = new Set([FEE_MEMO, KEY_CREATION_MEMO, LEGACY_FEE_MEMO]);
-const CRYPT_MEMO_PREFIXES = [KEY_PREFIX, LEGACY_KEY_PREFIX, ROOM_PREFIX, HIDE_PREFIX, REPORT_PREFIX];
+export { isCryptNullMemo } from './nullBreakdownCore';
 
-/** True when a user's direct eosio.null transfer is a CHEESECrypt fee leg (pre-contract or non-routed). */
-export function isCryptNullMemo(memo: unknown): boolean {
-  if (typeof memo !== 'string' || !memo) return false;
-  return CRYPT_MEMO_EXACT.has(memo) || CRYPT_MEMO_PREFIXES.some((p) => memo.startsWith(p));
-}
-
-const BATCH_SIZE = 1000;
-const MAX_ACTIONS = 50000;
+const PAGE_SIZE = 1000;
 
 const WAX_RPC_FALLBACK = STATIC_ENDPOINTS['chain-api'];
 
@@ -65,12 +69,6 @@ function parseAsset(str: string): number {
   return parseFloat(str.split(' ')[0]) || 0;
 }
 
-// Tracks whether any history read this run had weak provider coverage.
-interface CoverageTracker {
-  succeeded: number;
-  reads: number;
-}
-
 // cheesepowerz stores its own stats on-chain (authoritative)
 async function fetchCheesepowerzNulled(): Promise<number | null> {
   try {
@@ -88,35 +86,13 @@ async function fetchCheesepowerzNulled(): Promise<number | null> {
   }
 }
 
-// Hyperion returns timestamps like `2026-09-11T21:44:52.000` with no timezone
-// marker. Date.parse treats those as LOCAL time, which shifts every event by the
-// viewer's UTC offset and corrupts the 24h/7d/30d windows. Force UTC.
-function timestampMs(action: { '@timestamp'?: string; timestamp?: string }): number {
-  const value = action['@timestamp'] || action.timestamp;
-  if (!value) return 0;
-  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? value : `${value}Z`;
-  const parsed = Date.parse(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-const NULL_CONTRACTS = [
-  { account: 'cheeseburner', displayName: 'cheeseburner' },
-  { account: 'cheesefeefee', displayName: 'cheesefeefee' },
-  { account: 'cheesepowerz', displayName: 'cheesepowerz' },
-  { account: 'ram.chz', displayName: 'ram.chz' },
-  { account: 'cheesebannad', displayName: 'cheesebannad' },
-  { account: 'cheesenftwax', displayName: 'cheesenftwax' },
-  { account: 'crypt.cheese', displayName: 'CHEESECrypt' },
-  { account: 'liquidcheese', displayName: 'Liquidity Fees' },
-] as const;
-
 const FIRST_SEEN_KEY = 'cheesenull-first-seen-v1';
 const READ_TIMEOUT_MS = 20000;
 const BROAD_QUERY = 'act.account=cheeseburger&act.name=transfer&transfer.to=eosio.null';
 const contractQuery = (account: string) =>
   `act.account=cheeseburger&act.name=transfer&transfer.from=${account}&transfer.to=eosio.null`;
 /** Exact memos for CHEESECrypt legs paid directly by users; their earliest record starts the Crypt span. */
-const CRYPT_DIRECT_START_MEMOS = [LEGACY_FEE_MEMO, FEE_MEMO, KEY_CREATION_MEMO];
+const CRYPT_DIRECT_START_MEMOS = CRYPT_MEMO_EXACT;
 
 /** Earliest null per contract, confirmed by oldest-first reads. Contract starts never move later, so the cache only ever shrinks a value. */
 function readFirstSeenCache(): Record<string, number> {
@@ -159,184 +135,134 @@ async function fetchEarliest(query: string): Promise<number | null> {
   }
 }
 
+interface HistoryRead {
+  actions: NullActionRecord[];
+  /** Providers whose read of this query was complete. */
+  complete: number;
+  /** A provider ran out of time part-way, so its older rows may be missing. */
+  cutShort: boolean;
+}
+
+/** One query read from `fromMs` on every provider. Null when no provider completed it. */
+async function readSince(hosts: string[], query: string, fromMs: number): Promise<HistoryRead | null> {
+  const reads = await readActionsSince<NullActionRecord>({
+    hosts, query, fromMs, pageSize: PAGE_SIZE, timeoutMs: READ_TIMEOUT_MS, concurrency: MAX_CONCURRENT,
+  });
+  const actions: NullActionRecord[] = [];
+  let complete = 0;
+  let cutShort = false;
+  for (const read of reads) {
+    if (read.timedOut) cutShort = true;
+    // Rows from a provider that failed part-way are kept: a union keyed by
+    // execution identity can only gain from them.
+    actions.push(...read.actions);
+    if (read.complete) {
+      complete += 1;
+      clearBench(read.host);
+    } else if (!read.timedOut) {
+      // A provider that just failed is sidelined briefly; one that merely ran
+      // out of time on a long read may still be the best host for short ones.
+      benchEndpoint(read.host, BENCH_MS.error);
+      console.warn(`Hyperion history read failed for ${read.host}:`, read.error);
+    }
+  }
+  return complete > 0 ? { actions, complete, cutShort } : null;
+}
+
 export async function fetchNullBreakdown(): Promise<NullBreakdownResult> {
-  const coverage: CoverageTracker = { succeeded: 0, reads: 0 };
-  const contractAccounts = new Set<string>(NULL_CONTRACTS.map(({ account }) => account));
-  const historyOptions = { batchSize: BATCH_SIZE, maxActions: MAX_ACTIONS, timeoutMs: READ_TIMEOUT_MS };
+  const now = Date.now();
   const cachedStarts = readFirstSeenCache();
+  const [checkpoint, hosts] = await Promise.all([
+    loadNullCheckpoint(),
+    resolveEndpoints('hyperion-v2', DEFAULT_HYPERION_ENDPOINTS),
+  ]);
+  const fromMs = liveReadStartMs(checkpoint, now);
 
   // Each contract is read on its own filtered query, so one busy sender (e.g.
-  // cheesepowerz or tiny Crypt copies) can never push another contract's older
-  // history past a read deadline. The broad sweep only attributes direct user
+  // cheesepowerz or tiny Crypt copies) can never push another contract's
+  // history past a read deadline. The broad sweep is what finds direct user
   // CHEESECrypt fee legs, whose senders are not contracts.
-  const contractReads = Promise.all(
-    NULL_CONTRACTS.map(({ account }) =>
-      Promise.resolve().then(() => fetchActionsUnion(contractQuery(account), historyOptions)).catch(() => null),
+  const queries = [...NULL_CONTRACTS.map(({ account }) => contractQuery(account)), BROAD_QUERY];
+  const historyReads = Promise.all(
+    queries.map((query) => readSince(hosts, query, fromMs).catch(() => null)),
+  );
+
+  // With a checkpoint the contract starts are already recorded. Without one
+  // they come from cached oldest-first probes; confirmed starts are never
+  // re-queried.
+  const startKeys = [
+    ...NULL_CONTRACTS.map(({ account }) => account),
+    ...CRYPT_DIRECT_START_MEMOS.map((memo) => `memo:${memo}`),
+  ];
+  const startQueries = [
+    ...NULL_CONTRACTS.map(({ account }) => contractQuery(account)),
+    ...CRYPT_DIRECT_START_MEMOS.map((memo) => `${BROAD_QUERY}&transfer.memo=${encodeURIComponent(memo)}`),
+  ];
+  const startReads = Promise.all(
+    startKeys.map((key, i) =>
+      checkpoint || cachedStarts[key] !== undefined ? Promise.resolve(null) : fetchEarliest(startQueries[i]),
     ),
   );
-  // Starts already confirmed are never re-queried.
-  const startReads = Promise.all([
-    ...NULL_CONTRACTS.map(({ account }) =>
-      cachedStarts[account] !== undefined ? Promise.resolve(null) : fetchEarliest(contractQuery(account)),
-    ),
-    ...CRYPT_DIRECT_START_MEMOS.map((memo) =>
-      cachedStarts[`memo:${memo}`] !== undefined
-        ? Promise.resolve(null)
-        : fetchEarliest(`${BROAD_QUERY}&transfer.memo=${encodeURIComponent(memo)}`),
-    ),
-  ]);
 
-  const [perContract, broadResult, powerHistoryResult, burnerStats, powerTotal, starts] = await Promise.all([
-    contractReads,
-    Promise.resolve().then(() => fetchActionsUnion(BROAD_QUERY, historyOptions)).catch(() => null),
-    Promise.resolve().then(() =>
-    fetchActionsUnion(
-      'act.account=cheeseburger&act.name=transfer&transfer.to=cheesepowerz',
-      historyOptions,
-    )).catch(() => null),
+  const [reads, burnerStats, powerTotal, starts] = await Promise.all([
+    historyReads,
     fetchContractStats('cheeseburner').catch(() => null),
     fetchCheesepowerzNulled(),
     startReads,
   ]);
 
+  const successfulReads = reads.filter((read): read is HistoryRead => read !== null);
+  if (successfulReads.length === 0 && !checkpoint && !burnerStats && powerTotal === null) {
+    throw new Error('All null-breakdown data sources failed');
+  }
+
   // Merge newly confirmed starts into the cache (keeping the earlier of each).
-  const startKeys = [
-    ...NULL_CONTRACTS.map(({ account }) => account),
-    ...CRYPT_DIRECT_START_MEMOS.map((memo) => `memo:${memo}`),
-  ];
   let cacheChanged = false;
-  startKeys.forEach((key, i) => {
-    const t = starts[i];
-    if (t !== null && (cachedStarts[key] === undefined || t < cachedStarts[key])) {
+  const rememberStart = (key: string, t: number | null | undefined) => {
+    if (t && (cachedStarts[key] === undefined || t < cachedStarts[key])) {
       cachedStarts[key] = t;
       cacheChanged = true;
     }
-  });
-  if (cacheChanged) writeFirstSeenCache(cachedStarts);
-
-  const historyReads = [...perContract, broadResult, powerHistoryResult];
-  const successfulReads = historyReads.filter(
-    (read): read is NonNullable<typeof read> => read !== null,
-  );
-  if (successfulReads.length === 0 && !burnerStats && powerTotal === null) {
-    throw new Error('All null-breakdown data sources failed');
-  }
-  for (const read of successfulReads) {
-    coverage.reads += 1;
-    coverage.succeeded += read.endpointsSucceeded;
-  }
-  const powerActions = powerHistoryResult?.actions ?? [];
-  type Actions = NonNullable<typeof broadResult>['actions'];
-
-  const now = Date.now();
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const cutoffs = {
-    day: now - DAY_MS,
-    week: now - 7 * DAY_MS,
-    month: now - 30 * DAY_MS,
   };
-  interface ContractTotals {
-    all: number;
-    day: number;
-    week: number;
-    month: number;
-  }
-  const totals = new Map<string, ContractTotals>();
-  for (const account of contractAccounts) {
-    totals.set(account, { all: 0, day: 0, week: 0, month: 0 });
-  }
-  // Earliest transfer timestamp per contract — the start of its tracked span.
-  // Confirmed oldest-first starts (cached) win over whatever a read returned.
-  const firstSeen = new Map<string, number>();
-  const noteSeen = (account: string, time: number) => {
-    if (!time) return;
-    const prev = firstSeen.get(account);
-    if (prev === undefined || time < prev) firstSeen.set(account, time);
-  };
+  startKeys.forEach((key, i) => rememberStart(key, starts[i]));
+
+  const executions = new Map<string, NullExecution>();
+  for (const read of successfulReads) collectExecutions(read.actions, executions);
+
+  const knownStarts: Record<string, number> = {};
   for (const { account } of NULL_CONTRACTS) {
-    if (cachedStarts[account] !== undefined) noteSeen(account, cachedStarts[account]);
+    if (cachedStarts[account] !== undefined) knownStarts[account] = cachedStarts[account];
   }
   for (const memo of CRYPT_DIRECT_START_MEMOS) {
     const t = cachedStarts[`memo:${memo}`];
-    if (t !== undefined) noteSeen(CRYPT_ROUTER_ACCOUNT, t);
-  }
-
-  const addActions = (actions: Actions, accountFor: (data: Record<string, unknown>) => string | null) => {
-    for (const action of actions) {
-      const data = action.act?.data;
-      if (!data) continue;
-      const account = accountFor(data);
-      if (!account || !contractAccounts.has(account)) continue;
-      const quantity = sumAssetField([action]);
-      const row = totals.get(account);
-      if (!row) continue;
-      row.all += quantity;
-      const time = timestampMs(action);
-      noteSeen(account, time);
-      if (time >= cutoffs.month) row.month += quantity;
-      if (time >= cutoffs.week) row.week += quantity;
-      if (time >= cutoffs.day) row.day += quantity;
+    if (t !== undefined && (knownStarts[CRYPT_ROUTER] === undefined || t < knownStarts[CRYPT_ROUTER])) {
+      knownStarts[CRYPT_ROUTER] = t;
     }
-  };
-
-  // Period figures come ONLY from what each contract actually sent to
-  // eosio.null. Deposits into cheesepowerz are not nulls yet, and counting them
-  // here double-counted cheesepowerz in the 24h/7d/30d columns.
-  NULL_CONTRACTS.forEach(({ account }, i) => {
-    const read = perContract[i];
-    if (!read) return;
-    addActions(read.actions, (data) =>
-      data.to === 'eosio.null' && data.from === account ? account : null);
-  });
-  // Direct user CHEESECrypt fee legs (pre-contract or non-routed). Contract
-  // senders are skipped here because their own reads above already count them.
-  addActions(broadResult?.actions ?? [], (data) => {
-    if (data.to !== 'eosio.null' || typeof data.from !== 'string') return null;
-    if (contractAccounts.has(data.from)) return null;
-    return isCryptNullMemo(data.memo) ? CRYPT_ROUTER_ACCOUNT : null;
-  });
-
-  // Incoming cheesepowerz transfers are kept as a lifetime-only fallback for
-  // when the contract's authoritative counter is unavailable. They also mark
-  // the earliest activity we can see for cheesepowerz, whose nulls go through
-  // the contract itself and may not appear in the eosio.null sweep.
-  const powerInflowLifetime = sumAssetField(powerActions, 'quantity', (data) => data.to === 'cheesepowerz');
-  for (const action of powerActions) {
-    const data = action.act?.data;
-    if (data && data.to === 'cheesepowerz') noteSeen('cheesepowerz', timestampMs(action));
   }
 
-  const burnerAuthoritative = burnerStats?.total_cheese_burned
+  const burnerTotal = burnerStats?.total_cheese_burned
     ? parseAssetAmount(burnerStats.total_cheese_burned)
     : null;
   // Averages divide the contract's LIFETIME total by how long it has been
   // tracked: days since its earliest recorded null for the daily average,
   // those days / 7 for the weekly average, / 30 for the monthly average.
-  const results = NULL_CONTRACTS.map(({ account, displayName }) => {
-    const values = totals.get(account) ?? { all: 0, day: 0, week: 0, month: 0 };
-    const amount = account === 'cheeseburner' && burnerAuthoritative !== null
-      ? burnerAuthoritative
-      : account === 'cheesepowerz'
-        ? (powerTotal !== null ? powerTotal : Math.max(values.all, powerInflowLifetime))
-        : values.all;
-    const first = firstSeen.get(account);
-    const trackedDays = first !== undefined ? Math.max(1, (now - first) / DAY_MS) : null;
-    const avg24h = trackedDays !== null ? amount / trackedDays : null;
-    const avg7d = trackedDays !== null ? amount / (trackedDays / 7) : null;
-    const avg30d = trackedDays !== null ? amount / (trackedDays / 30) : null;
-    return {
-      contract: account,
-      displayName,
-      amount,
-      amount24h: values.day,
-      amount7d: values.week,
-      amount30d: values.month,
-      trackedDays,
-      avg24h,
-      avg7d,
-      avg30d,
-    };
+  const { rows: results } = computeRowFigures({
+    checkpoint,
+    executions: executions.values(),
+    nowMs: now,
+    burnerTotal,
+    powerTotal,
+    knownStarts,
   });
+  // Only verified starts are remembered: the checkpoint's, or an oldest-first
+  // probe's. A start merely observed in a read may be late if that read was thin.
+  if (checkpoint) {
+    for (const { account } of NULL_CONTRACTS) {
+      const stored = checkpoint.contracts[account]?.firstSeen;
+      if (stored) rememberStart(account, Date.parse(stored));
+    }
+  }
+  if (cacheChanged) writeFirstSeenCache(cachedStarts);
 
   const grandTotal = results.reduce((sum, r) => sum + r.amount, 0);
   const grandTotal24h = results.reduce((sum, r) => sum + r.amount24h, 0);
@@ -351,10 +277,14 @@ export async function fetchNullBreakdown(): Promise<NullBreakdownResult> {
     percent30d: grandTotal30d > 0 ? (r.amount30d / grandTotal30d) * 100 : 0,
   }));
 
-  // Fewer than two providers answering on average means the union is thin.
-  const avgSucceeded = coverage.reads > 0 ? coverage.succeeded / coverage.reads : 0;
+  // Fewer than two providers completing a read on average means the union is thin.
+  const completed = successfulReads.reduce((sum, read) => sum + read.complete, 0);
+  const avgComplete = successfulReads.length > 0 ? completed / successfulReads.length : 0;
+  // Without a checkpoint the lifetime totals depend on the one provider that
+  // holds the oldest history; if any provider was cut short, say so.
+  const deepReadCutShort = !checkpoint && successfulReads.some((read) => read.cutShort);
   return {
     entries,
-    isPartial: successfulReads.length < historyReads.length || avgSucceeded < 2,
+    isPartial: successfulReads.length < reads.length || avgComplete < 2 || deepReadCutShort,
   };
 }

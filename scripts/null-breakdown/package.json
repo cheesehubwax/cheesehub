@@ -1,0 +1,8 @@
+{
+  "name": "null-breakdown",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun run checkpoint.ts"
+  }
+}

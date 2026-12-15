@@ -284,6 +284,11 @@ const automation = [
     detail: 'GitHub workflow "Protocol Reserves History". Records what the 14 protocol accounts hold — liquid tokens, staked WAX, RAM and open liquidity positions — plus that moment\'s prices to the public protocol-history-data branch. It writes amounts and prices only, never a combined total; the admin-only Treasuries tab does the sums. A day is written only when every reading succeeded.',
   },
   {
+    name: 'Nulled-by-contract checkpoint',
+    schedule: 'Once a month (checked twice daily; no-op once the month is recorded)',
+    detail: 'GitHub workflow "Null Breakdown Checkpoint". Records each contract\'s total nulled CHEESE up to the start of the current UTC month on the public null-breakdown-data branch, so the Null Breakdown by Contract table only reads recent history and adds it to the checkpoint. Writes nothing unless every history server completes its read, two reads agree, and the figures reconcile with the CHEESE eosio.null actually holds; the table falls back to a full read when no valid checkpoint exists. Aggregated public totals only, no user accounts. Manual options: full re-read report, and accepting a confirmed indexer gap.',
+  },
+  {
     name: 'Protocol treasuries rebuild',
     schedule: 'Manual, one-off (about 12–15 minutes)',
     detail: 'GitHub workflow "Protocol Reserves History Rebuild". Replays chain history to fill in every day back to the first protocol account (late December 2024), verifying the result against a live reading. Days already recorded are kept. Liquidity positions were only recorded from 12 Sep 2026, so earlier days leave them out and are marked; held tokens are valued at Alcor\'s daily market price for that day.',
