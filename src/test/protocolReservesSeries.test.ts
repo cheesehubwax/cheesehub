@@ -4,7 +4,7 @@ import { accountSeries, ends, liquidityStart, overviewSeries, previousKnown, tri
 import { changeText } from '@/components/admin/reserves/format';
 
 const point = (date: string, total: number, over: Partial<ReservesHistoryPoint> = {}): ReservesHistoryPoint => ({
-  date, total, exOwn: total / 2, liquid: 1, staked: 2, pooled: 3, ram: 4, waxUsd: 0.01, cheeseWax: 2,
+  date, total, exOwn: total / 2, liquid: 1, staked: 2, pooled: 3, ram: 4, ramBytes: 2048, accountRamBytes: { alpha: 1024 }, waxUsd: 0.01, cheeseWax: 2,
   accounts: { alpha: total / 10 },
   parts: { alpha: { liquid: 5, staked: 6, pooled: 7, ram: 8, total: total / 10 } },
   rebuilt: false, gaps: {}, omitted: [], noLp: false, ...over,
@@ -30,7 +30,7 @@ describe('reserves chart rows', () => {
     ];
     const rows = accountSeries(points, 'alpha');
     expect(rows.map((r) => r.total)).toEqual([100, 110, null]);
-    expect(rows[0]).toMatchObject({ liquid: 5, staked: 6, pooled: 7, ram: 8, exOwn: null });
+    expect(rows[0]).toMatchObject({ liquid: 5, staked: 6, pooled: 7, ram: 1024, ramWax: 8, exOwn: null });
     // An account missing from a day is unknown, not zero.
     expect(accountSeries(points, 'beta').map((r) => r.total)).toEqual([null, null, null]);
   });
@@ -52,6 +52,18 @@ describe('reserves chart rows', () => {
     const own = accountSeries(points, 'alpha');
     expect(own.map((r) => r.pooled)).toEqual([null, null, 7]);
     expect(own.map((r) => r.total)).toEqual([40, 50, 100]);
+  });
+
+  it('charts owned bytes while retaining WAX values when RAM prices change', () => {
+    const points = [point('2026-01-01', 100), point('2026-01-02', 120, { ram: 9, parts: { alpha: { liquid: 5, staked: 6, pooled: 7, ram: 18, total: 12 } } })];
+    expect(overviewSeries(points).map((r) => r.ram)).toEqual([2048, 2048]);
+    expect(overviewSeries(points).map((r) => r.ramWax)).toEqual([4, 9]);
+    expect(accountSeries(points, 'alpha').map((r) => r.ram)).toEqual([1024, 1024]);
+    expect(accountSeries(points, 'alpha').map((r) => r.ramWax)).toEqual([8, 18]);
+    expect(accountSeries(points, 'missing')[0].ram).toBeNull();
+    const old = point('2026-01-03', 100, { ramBytes: undefined, accountRamBytes: undefined });
+    expect(overviewSeries([old])[0].ram).toBeNull();
+    expect(accountSeries([old], 'alpha')[0].ram).toBeNull();
   });
 
   it('trims to the newest days of the chosen range', () => {

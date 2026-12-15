@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import type { AccountReserves, ReservePart } from '@/lib/protocolReserves';
 import { ends, previousKnown, type MetricKey } from './series';
 import { fmtAmount, rowSecondary, type CurrencyRow, type Money } from './currency';
-import { axisNumber, changeText, fmtBytes, fmtPct, fmtQty } from './format';
+import { axisNumber, byteChange, changeText, fmtBytes, fmtWax, fmtPct, fmtQty } from './format';
 
 const PART_LABEL: Record<ReservePart, string> = {
   account: 'stake and RAM',
@@ -43,7 +43,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
   const incomplete = account.failed.length > 0;
   const priced = account.liquid.filter((l) => l.wax != null);
   const unpriced = account.liquid.filter((l) => l.wax == null);
-  const hasHistory = rows.some((r) => r.total != null);
+  const hasHistory = rows.some((r) => r.total != null || r.ram != null);
   const total = ends(rows, 'total');
   const gapDays = rows.filter((r) => r.gaps).length;
   const noLpDays = rows.filter((r) => r.noLp && r.total != null).length;
@@ -54,8 +54,11 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
 
   const extras = (key: MetricKey) => (date: string, value: number): string[] => {
     const row = rows.find((r) => r.date === date);
-    const lines = [rowSecondary(money.code, row, value)].filter((line) => line !== '—');
-    const since = changeText(previousKnown(rows, date, key), value, 2);
+    const lines = key === 'ram'
+      ? [`RAM value: ${fmtWax(row?.ramWax)}`, ...(money.code !== 'WAX' && row?.rate != null && row.ramWax != null ? [fmtAmount(row.ramWax * row.rate, money.code)] : [])]
+      : [rowSecondary(money.code, row, value)].filter((line) => line !== '—');
+    const prior = previousKnown(rows, date, key);
+    const since = key === 'ram' ? byteChange(prior, value) : changeText(prior, value, 2);
     if (since !== '—') lines.push(`${since} since previous day`);
     if (row?.rebuilt) lines.push('rebuilt from chain history');
     if (row?.noLp && (key === 'total' || key === 'pooled')) lines.push('liquidity positions not recorded yet');
@@ -101,16 +104,16 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
           {charts.map((c) => (
             <AnalChartCard
               key={c.key}
-              title={`${account.account} · ${c.label} (${money.code})`}
+              title={`${account.account} · ${c.label} (${c.key === 'ram' ? 'bytes' : money.code})`}
               label={c.label}
-              value={money.primary(t[c.key as 'total'])}
+              value={c.key === 'ram' ? <>{fmtBytes(account.ram?.quota)}<span className="block text-[11px] font-normal text-muted-foreground">{fmtWax(account.ram?.wax)}{money.code !== 'WAX' ? ` · ${money.primary(account.ram?.wax)}` : ''}</span></> : money.primary(t[c.key as 'total'])}
               data={rows as unknown as Record<string, unknown>[]}
               dataKey={c.key}
               type={c.type}
               gradientId={`reserve_${id}_${c.key}`}
               color={c.color}
-              format={(v) => fmtAmount(v, money.code)}
-              yFormat={axisNumber}
+              format={(v) => c.key === 'ram' ? fmtBytes(v) : fmtAmount(v, money.code)}
+              yFormat={c.key === 'ram' ? fmtBytes : axisNumber}
               valueClass="text-cheese"
               extras={extras(c.key)}
               connectNulls
@@ -130,7 +133,7 @@ export function ReserveAccountDetail({ account, accounts, onSelect, grandTotal, 
       )}
       {noRateDays > 0 && (
         <p className="text-[11px] text-muted-foreground">
-          {noRateDays} day{noRateDays === 1 ? '' : 's'} shown {noRateDays === 1 ? 'has' : 'have'} no saved {money.code} price and {noRateDays === 1 ? 'is' : 'are'} left off these charts.
+          {noRateDays} day{noRateDays === 1 ? '' : 's'} shown {noRateDays === 1 ? 'has' : 'have'} no saved {money.code} price and {noRateDays === 1 ? 'is' : 'are'} left off the currency charts; RAM quantities remain visible.
         </p>
       )}
       {gapDays > 0 && (

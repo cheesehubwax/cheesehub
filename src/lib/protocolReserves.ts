@@ -659,7 +659,11 @@ export interface ReservesHistoryPoint {
   liquid: number;
   staked: number;
   pooled: number;
+  /** RAM market value in WAX; totals keep including this valuation. */
   ram: number;
+  /** Owned RAM quantities for charts, independent of market prices. */
+  ramBytes?: number;
+  accountRamBytes?: Record<string, number | null>;
   waxUsd: number | null;
   /** WAX per CHEESE that day, or null when the day has no CHEESE price. */
   cheeseWax: number | null;
@@ -690,6 +694,8 @@ export function historyPoint(date: string, stored: unknown): ReservesHistoryPoin
     staked: snap.totals.staked,
     pooled: snap.totals.pooled,
     ram: snap.totals.ram,
+    ramBytes: snap.ramBytes,
+    accountRamBytes: Object.fromEntries(snap.accounts.map((a) => [a.account, a.ram?.quota ?? null])),
     waxUsd: snap.waxUsd,
     cheeseWax: snap.cheeseWax,
     accounts: Object.fromEntries(snap.accounts.map((a) => [a.account, a.totals.total])),

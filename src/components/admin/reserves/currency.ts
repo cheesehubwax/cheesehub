@@ -74,8 +74,9 @@ export interface CurrencyRow extends SeriesRow {
 export function convertRows(rows: SeriesRow[], code: CurrencyKey, perUsdOn: (date: string) => number | null): CurrencyRow[] {
   return rows.map((row) => {
     const rate = unitsPerWax(code, { waxUsd: row.waxUsd, cheeseWax: row.cheeseWax, perUsd: coinOf(code) ? perUsdOn(row.date) : null });
-    const out: CurrencyRow = { ...row, rate, noRate: rate == null && METRICS.some((m) => row[m.key] != null) };
+    const out: CurrencyRow = { ...row, rate, noRate: rate == null && METRICS.some((m) => m.key !== 'ram' && row[m.key] != null) };
     for (const m of METRICS) {
+      if (m.key === 'ram') continue; // Bytes are not currency.
       const value = row[m.key];
       out[m.key] = value == null || rate == null ? null : value * rate;
     }

@@ -93,6 +93,31 @@ describe('admin Reserves tab', () => {
     history = async () => ({ points: [], missing: 0 });
   });
 
+  it('uses RAM quantity changes in the main chart and keeps WAX values visible', async () => {
+    const snap = summarize([buildAccount(raw('alpha'), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, 0, 1);
+    read = async () => snap;
+    const point = (date: string, ramBytes: number, ram: number) => ({
+      date, total: ram, exOwn: ram, liquid: 0, staked: 0, pooled: 0, ram, ramBytes,
+      accountRamBytes: { alpha: ramBytes }, waxUsd: 0.01, cheeseWax: 2,
+      accounts: { alpha: ram }, parts: { alpha: { liquid: 0, staked: 0, pooled: 0, ram, total: ram } },
+      rebuilt: false, gaps: {}, omitted: [], noLp: false,
+    });
+    history = async () => ({ points: [point('2026-12-12', 1024, 500), point('2026-12-13', 2048, 400)], missing: 0 });
+    show();
+    await screen.findByRole('group', { name: 'Figure shown on the chart' });
+    const ram = within(screen.getByRole('group', { name: 'Figure shown on the chart' })).getByRole('button', { name: /RAM owned/ });
+    fireEvent.click(ram);
+    expect(await screen.findByText('2 days recorded · +100.0% over the range shown')).toBeInTheDocument();
+    expect(screen.getByText('+1.0 KB vs previous day')).toBeInTheDocument();
+    expect(ram).toHaveTextContent('500 WAX');
+    expect(screen.getByRole('button', { name: 'Enlarge alpha · RAM owned (bytes)' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show values in' })).getByRole('button', { name: 'USD' }));
+    expect(screen.getByText('+1.0 KB vs previous day')).toBeInTheDocument();
+    expect(ram).toHaveTextContent('500 WAX');
+    expect(ram).toHaveTextContent('$5.00');
+    history = async () => ({ points: [], missing: 0 });
+  });
+
   it('warns when a reading failed instead of showing it as nothing', async () => {
     const snap = summarize(
       [buildAccount(raw('alpha', { alcor: null }), prices, 0.5, { taco: [], defibox: [] })], prices, 0.5, null, 1,

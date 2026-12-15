@@ -36,6 +36,8 @@ export function gapText(gaps: Record<string, ReservePart[]> | undefined, account
 /** One day on a chart. A figure is null when it is unknown or would be understated. */
 export interface SeriesRow extends Record<MetricKey, number | null> {
   date: string;
+  /** Unconverted RAM valuation in WAX; ram itself is bytes. */
+  ramWax: number | null;
   waxUsd: number | null;
   /** WAX per CHEESE that day. */
   cheeseWax: number | null;
@@ -51,7 +53,7 @@ export function trimRange(points: ReservesHistoryPoint[], range: RangeKey): Rese
   return days ? points.slice(-days) : points;
 }
 
-const EMPTY = { total: null, exOwn: null, pooled: null, staked: null, liquid: null, ram: null };
+const EMPTY = { total: null, exOwn: null, pooled: null, staked: null, liquid: null, ram: null, ramWax: null };
 
 /**
  * All accounts combined. A day with any unestablished part is left off every line.
@@ -64,7 +66,7 @@ export function overviewSeries(points: ReservesHistoryPoint[]): SeriesRow[] {
     const noLp = Boolean(p.noLp);
     const base = { date: p.date, waxUsd: p.waxUsd ?? null, cheeseWax: p.cheeseWax ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
-    return { ...base, total: p.total, exOwn: p.exOwn, pooled: noLp ? null : p.pooled, staked: p.staked, liquid: p.liquid, ram: p.ram };
+    return { ...base, total: p.total, exOwn: p.exOwn, pooled: noLp ? null : p.pooled, staked: p.staked, liquid: p.liquid, ram: p.ramBytes ?? null, ramWax: p.ram };
   });
 }
 
@@ -76,7 +78,7 @@ export function accountSeries(points: ReservesHistoryPoint[], account: string): 
     const base = { date: p.date, waxUsd: p.waxUsd ?? null, cheeseWax: p.cheeseWax ?? null, rebuilt: Boolean(p.rebuilt), gaps, noLp };
     if (gaps) return { ...base, ...EMPTY };
     const parts = p.parts?.[account];
-    if (parts) return { ...base, ...EMPTY, total: parts.total, pooled: noLp ? null : parts.pooled, staked: parts.staked, liquid: parts.liquid, ram: parts.ram };
+    if (parts) return { ...base, ...EMPTY, total: parts.total, pooled: noLp ? null : parts.pooled, staked: parts.staked, liquid: parts.liquid, ram: p.accountRamBytes?.[account] ?? null, ramWax: parts.ram };
     return { ...base, ...EMPTY, total: p.accounts?.[account] ?? null };
   });
 }

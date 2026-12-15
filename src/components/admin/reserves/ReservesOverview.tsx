@@ -3,7 +3,7 @@ import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, Responsiv
 import { Skeleton } from '@/components/ui/skeleton';
 import { METRICS, RANGES, ends, liquidityStart, previousKnown, type MetricKey, type RangeKey } from './series';
 import { fmtAmount, rowSecondary, type CurrencyRow, type Money } from './currency';
-import { axisDate, axisNumber, changeText, fullDate } from './format';
+import { axisDate, axisNumber, byteChange, changeText, fmtBytes, fmtWax, fullDate } from './format';
 
 export interface OverviewCard { value: number; note?: string }
 
@@ -29,7 +29,8 @@ export function ReservesOverview(props: Props) {
   const { cards, money, rows, recordedDays, rebuiltDays, missing, loading, failed, metric, onMetric, range, onRange } = props;
   const active = METRICS.find((m) => m.key === metric) ?? METRICS[0];
   const { first, last, previous } = ends(rows, active.key);
-  const dayChange = changeText(previous, last, 2);
+  const isRam = active.key === 'ram';
+  const dayChange = isRam ? byteChange(previous, last) : changeText(previous, last, 2);
   const rebuiltRows = rows.filter((r) => r.rebuilt);
   const gapDays = rows.filter((r) => r.gaps).length;
   const noLpDays = rows.filter((r) => r.noLp).length;
@@ -116,18 +117,20 @@ export function ReservesOverview(props: Props) {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} vertical={false} />
                 <XAxis dataKey="date" tickFormatter={(d: string) => axisDate(d, longSpan)} minTickGap={24} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
-                <YAxis domain={['auto', 'auto']} tickFormatter={axisNumber} width={56} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
+                <YAxis domain={['auto', 'auto']} tickFormatter={isRam ? fmtBytes : axisNumber} width={76} tick={{ fontSize: 10, fill: 'hsl(var(--foreground))' }} stroke="hsl(var(--border))" />
                 <Tooltip
                   content={({ active: shown, payload }) => {
                     if (!shown || !payload?.length) return null;
                     const row = payload[0].payload as CurrencyRow;
                     const value = row[active.key];
-                    const since = changeText(previousKnown(rows, row.date, active.key), value, 2);
+                    const prior = previousKnown(rows, row.date, active.key);
+                    const since = isRam ? byteChange(prior, value) : changeText(prior, value, 2);
                     return (
                       <div className="bg-background/95 border border-border px-2 py-1 rounded text-xs font-mono max-w-[280px] space-y-0.5">
-                        <div className="text-cheese">{fmtAmount(value, money.code)}</div>
-                        {value != null && <div className="text-foreground/90">{rowSecondary(money.code, row, value)}</div>}
-                        {row.noRate && <div className="text-muted-foreground">No saved {money.code} price for this day</div>}
+                        <div className="text-cheese">{isRam ? fmtBytes(value) : fmtAmount(value, money.code)}</div>
+                        {isRam ? <div className="text-foreground/90">RAM value: {fmtWax(row.ramWax)}{money.code !== 'WAX' && row.rate != null && row.ramWax != null ? ` · ${fmtAmount(row.ramWax * row.rate, money.code)}` : ''}</div>
+                          : value != null && <div className="text-foreground/90">{rowSecondary(money.code, row, value)}</div>}
+                        {!isRam && row.noRate && <div className="text-muted-foreground">No saved {money.code} price for this day</div>}
                         {since !== '—' && <div className="text-foreground/90">{since} since previous day</div>}
                         {row.rebuilt && <div className="text-muted-foreground">Rebuilt from chain history</div>}
                         {includesLiquidity && row.noLp && <div className="text-muted-foreground">Liquidity positions were not recorded yet and are left out</div>}
@@ -158,8 +161,8 @@ export function ReservesOverview(props: Props) {
             </ResponsiveContainer>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-            <span>Values in {money.code}, at each day's prices.</span>
-            {noRateDays > 0 && (
+            <span>{isRam ? 'RAM quantity in bytes / KB / MB; valuation uses each day’s RAM price.' : `Values in ${money.code}, at each day's prices.`}</span>
+            {!isRam && noRateDays > 0 && (
               <span data-testid="reserves-no-rate-note">
                 {noRateDays} day{noRateDays === 1 ? '' : 's'} in this range {noRateDays === 1 ? 'has' : 'have'} no saved {money.code} price and {noRateDays === 1 ? 'is' : 'are'} left off the line.
               </span>

@@ -202,7 +202,7 @@ describe('protocol reserves', () => {
 
     // The chart point for a logged day carries the same sums, per account too.
     const point = historyPoint('2026-12-12', JSON.parse(text))!;
-    expect(point).toMatchObject({ date: '2026-12-12', total: 1444, exOwn: 1444 - 200 - 24, accounts: { alpha: 722, beta: 722 } });
+    expect(point).toMatchObject({ date: '2026-12-12', ramBytes: 2000, accountRamBytes: { alpha: 1000, beta: 1000 }, total: 1444, exOwn: 1444 - 200 - 24, accounts: { alpha: 722, beta: 722 } });
     expect(historyPoint('2026-12-12', { nonsense: true })).toBeNull();
     expect(mergeHistoryIndex({ updatedAt: 1, days: ['2026-12-11', 'bad', '2026-12-11'] }, '2026-12-10', 5))
       .toEqual({ updatedAt: 5, days: ['2026-12-10', '2026-12-11'] });

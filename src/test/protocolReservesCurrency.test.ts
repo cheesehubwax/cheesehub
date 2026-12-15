@@ -4,7 +4,7 @@ import { axisNumber } from '@/components/admin/reserves/format';
 import type { SeriesRow } from '@/components/admin/reserves/series';
 
 const row = (date: string, total: number | null, over: Partial<SeriesRow> = {}): SeriesRow => ({
-  date, total, exOwn: total, pooled: null, staked: 100, liquid: 0, ram: 0,
+  date, total, exOwn: total, pooled: null, staked: 100, liquid: 0, ram: 0, ramWax: null,
   waxUsd: 0.02, cheeseWax: 4, rebuilt: false, gaps: '', noLp: false, ...over,
 });
 
@@ -50,6 +50,15 @@ describe('reserves display currency', () => {
     const wax = convertRows(rows, 'WAX', () => null);
     expect(wax.map((r) => r.total)).toEqual([1000, 1000, 1000, null]);
     expect(wax.some((r) => r.noRate)).toBe(false);
+  });
+
+  it('never converts RAM bytes or drops them when a currency price is missing', () => {
+    const input = [row('2026-01-01', 1000, { ram: 1048576, ramWax: 500 }), row('2026-01-02', 1000, { ram: 1048576, ramWax: 750, waxUsd: null, cheeseWax: null })];
+    for (const code of ['WAX', 'USD', 'CHEESE', 'BTC', 'ETH'] as const) {
+      const output = convertRows(input, code, () => null);
+      expect(output.map((r) => r.ram)).toEqual([1048576, 1048576]);
+      expect(output.map((r) => r.ramWax)).toEqual([500, 750]);
+    }
   });
 
   it('shows WAX beside another currency, and dollars beside WAX', () => {

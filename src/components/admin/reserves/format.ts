@@ -16,9 +16,10 @@ export function fmtQty(qty: number): string {
   return qty.toLocaleString('en-US', { maximumFractionDigits: max });
 }
 
-export function fmtBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+export function fmtBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes)) return '—';
+  if (Math.abs(bytes) >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (Math.abs(bytes) >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${bytes} bytes`;
 }
 
@@ -66,4 +67,11 @@ export function axisDate(date: string, long: boolean): string {
   const p = dayParts(date);
   if (!p) return date;
   return long ? `${p.month} ${p.year.slice(2)}` : `${p.day} ${p.month}`;
+}
+
+/** Signed quantity change, unaffected by currency or RAM market prices. */
+export function byteChange(from: number | null, to: number | null): string {
+  if (from == null || to == null) return '—';
+  const delta = to - from;
+  return `${delta >= 0 ? '+' : ''}${fmtBytes(delta)}`;
 }
