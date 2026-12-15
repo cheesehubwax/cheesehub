@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "cutoff": "2026-12-01T00:00:00.000Z",
+  "builtAt": "2026-12-15T08:24:27.257Z",
+  "contracts": {
+    "cheeseburner": {
+      "total": 31181764,
+      "firstSeen": "2025-12-28T01:28:59.500Z"
+    },
+    "cheesefeefee": {
+      "total": 6571257,
+      "firstSeen": "2026-01-28T09:44:33.000Z"
+    },
+    "cheesepowerz": {
+      "total": 54346022,
+      "firstSeen": "2025-12-17T10:39:03.500Z"
+    },
+    "ram.chz": {
+      "total": 31934830,
+      "firstSeen": "2026-08-21T12:38:29.500Z"
+    },
+    "cheesebannad": {
+      "total": 25408096,
+      "firstSeen": "2026-02-26T11:32:18.000Z"
+    },
+    "cheesenftwax": {
+      "total": 531094160,
+      "firstSeen": "2026-03-27T07:11:56.000Z"
+    },
+    "crypt.cheese": {
+      "total": 10552960,
+      "firstSeen": "2026-10-16T23:32:05.500Z"
+    },
+    "liquidcheese": {
+      "total": 75502592,
+      "firstSeen": "2026-03-20T03:03:02.500Z"
+    }
+  },
+  "allSenders": 766702781,
+  "months": [
+    {
+      "from": "2025-12-01T00:00:00.000Z",
+      "to": "2026-01-01T00:00:00.000Z",
+      "added": {
+        "cheesepowerz": 318600,
+        "cheeseburner": 111562
+      },
+      "allSenders": 430162,
+      "executions": 18
+    },
+    {
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "added": {
+        "cheesepowerz": 133000,
+        "cheesefeefee": 2556858
+      },
+      "allSenders": 2689858,
+      "executions": 25
+    },
+    {
+      "from": "2026-02-01T00:00:00.000Z",
+      "to": "2026-03-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 2108052,
+        "cheesepowerz": 870000,
+        "cheesefeefee": 859053,
+        "cheesebannad": 618510
+      },
+      "allSenders": 4455615,
+      "executions": 65
+    },
+    {
+      "from": "2026-03-01T00:00:00.000Z",
+      "to": "2026-04-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 2343545,
+        "cheesepowerz": 5373706,
+        "cheesebannad": 2569619,
+        "liquidcheese": 1054190,
+        "cheesenftwax": 44242000
+      },
+      "allSenders": 55583060,
+      "executions": 270
+    },
+    {
+      "from": "2026-04-01T00:00:00.000Z",
+      "to": "2026-05-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 2457930,
+        "cheesepowerz": 3218313,
+        "liquidcheese": 1275304,
+        "cheesebannad": 2258120,
+        "cheesefeefee": 779445,
+        "cheesenftwax": 37272000
+      },
+      "allSenders": 47372212,
+      "executions": 206
+    },
+    {
+      "from": "2026-05-01T00:00:00.000Z",
+      "to": "2026-06-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 2636904,
+        "cheesebannad": 1802269,
+        "cheesepowerz": 2042134,
+        "cheesefeefee": 2375901,
+        "liquidcheese": 5462174,
+        "cheesenftwax": 57080160
+      },
+      "allSenders": 71399542,
+      "executions": 125
+    },
+    {
+      "from": "2026-06-01T00:00:00.000Z",
+      "to": "2026-07-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 2994862,
+        "cheesenftwax": 202400000,
+        "cheesepowerz": 3235540,
+        "cheesebannad": 1762431,
+        "liquidcheese": 5853490
+      },
+      "allSenders": 216246323,
+      "executions": 413
+    },
+    {
+      "from": "2026-07-01T00:00:00.000Z",
+      "to": "2026-08-01T00:00:00.000Z",
+      "added": {
+        "cheesebannad": 2303884,
+        "liquidcheese": 9291122,
+        "cheesepowerz": 5016178,
+        "cheeseburner": 3219045,
+        "cheesenftwax": 63000000
+      },
+      "allSenders": 82830229,
+      "executions": 763
+    },
+    {
+      "from": "2026-08-01T00:00:00.000Z",
+      "to": "2026-09-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 3459474,
+        "cheesepowerz": 6484127,
+        "cheesenftwax": 72300000,
+        "liquidcheese": 8895496,
+        "cheesebannad": 1814423,
+        "ram.chz": 3157070
+      },
+      "allSenders": 96110590,
+      "executions": 705
+    },
+    {
+      "from": "2026-09-01T00:00:00.000Z",
+      "to": "2026-10-01T00:00:00.000Z",
+      "added": {
+        "cheeseburner": 4207127,
+        "cheesepowerz": 9782429,
+        "liquidcheese": 20465356,
+        "cheesenftwax": 22500000,
+        "cheesebannad": 3973526,
+        "ram.chz": 4786695
+      },
+      "allSenders": 65715133,
+      "executions": 937
+    },
+    {
+      "from": "2026-10-01T00:00:00.000Z",
+      "to": "2026-11-01T00:00:00.000Z",
+      "added": {
+        "cheesepowerz": 7941893,
+        "cheeseburner": 4696713,
+        "ram.chz": 15203409,
+        "liquidcheese": 12659500,
+        "cheesenftwax": 5900000,
+        "cheesebannad": 4227598,
+        "crypt.cheese": 5692000
+      },
+      "allSenders": 56321113,
+      "executions": 1304
+    },
+    {
+      "from": "2026-11-01T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "added": {
+        "cheesepowerz": 9930102,
+        "ram.chz": 8787656,
+        "cheesebannad": 4077716,
+        "cheesenftwax": 26400000,
+        "crypt.cheese": 4860960,
+        "cheeseburner": 2946550,
+        "liquidcheese": 10545960
+      },
+      "allSenders": 67548944,
+      "executions": 3973
+    }
+  ],
+  "audit": {
+    "chainBalanceUnits": 807040247,
+    "indexedUnits": 806757326,
+    "unindexedUnits": 282921,
+    "readAt": "2026-12-15T08:24:27.257Z"
+  }
+}
