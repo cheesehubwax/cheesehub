@@ -30,7 +30,7 @@ export const DappAbout = ({ children, title, introduction, sections, extra }: Da
             aria-label={`${open ? 'Close' : 'Open'} ${title} guide`}
             className="absolute left-[calc(100%+0.5rem)] top-1/2 h-auto -translate-y-1/2 gap-1.5 whitespace-nowrap px-2 py-1 text-cheese hover:bg-cheese/10 hover:text-cheese"
           >
-            <OpenMojiIcon emoji="ℹ️" size={18} />
+            <OpenMojiIcon emoji="ℹ️" size={18} className="shrink-0" />
             <span className="hidden text-xs font-semibold uppercase sm:inline">About</span>
           </Button>
         </CollapsibleTrigger>

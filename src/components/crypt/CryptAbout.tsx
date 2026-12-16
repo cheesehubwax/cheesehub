@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { DappAbout } from '@/components/about/DappAbout';
+import { CryptFaq } from '@/components/crypt/CryptFaq';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
@@ -115,6 +116,18 @@ const REPORT_URL = 'https://t.me/cheeseonwaxofficial';
 function AboutBody() {
   return (
     <>
+      <Section title="❓ Questions & answers">
+        <p className={P}>
+          Prefer short answers to common questions?{' '}
+          <CryptFaq>
+            <Button variant="link" className="h-auto p-0 text-sm font-semibold text-cheese underline underline-offset-2" aria-label="Open CHEESECrypt FAQ from Info">
+              Open the CHEESECrypt FAQ
+            </Button>
+          </CryptFaq>
+          , including browser-based messaging, Telegram comparisons, public metadata and Quantum Shield.
+        </p>
+      </Section>
+
       <Section title="🚀 Getting started">
         <Bullets items={[
           <>Connect with Anchor and create a messaging key (one-time 500 CHEESE), or load an existing key file for free.</>,

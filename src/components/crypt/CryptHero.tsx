@@ -2,6 +2,8 @@
 import { OpenMojiIcon } from '@/components/OpenMojiIcon';
 import cryptOrbAsset from '@/assets/cheesecrypt-relic.png.asset.json';
 import { CryptAbout } from '@/components/crypt/CryptAbout';
+import { CryptFaq } from '@/components/crypt/CryptFaq';
+import { Button } from '@/components/ui/button';
 import { playRandomFart } from '@/lib/fartSounds';
 
 /** CHEESECrypt page heading: floating orb, antique-key title with About, and intro text. */
@@ -16,15 +18,28 @@ export function CryptHero() {
           </div>
           <div className="w-full text-center space-y-4">
             <CryptAbout>
-            <div className="flex items-center justify-center gap-2">
-              <OpenMojiIcon emoji="🗝️" size={26} tint="hsl(var(--cheese))" />
-              <h1 className="text-3xl md:text-4xl font-bold">
-                <span className="text-cheese">CHEESE</span>
-                <span className="text-foreground">Crypt</span>
-              </h1>
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cheese/20 text-cheese border border-cheese/30 leading-none">BETA</span>
-              <OpenMojiIcon emoji="🗝️" size={26} tint="hsl(var(--cheese))" />
-            </div>
+              <div className="flex items-center justify-center gap-1">
+                <div className="flex items-center justify-center gap-1 sm:gap-2">
+                  <OpenMojiIcon emoji="🗝️" size={26} tint="hsl(var(--cheese))" className="!h-5 !w-5 sm:!h-[26px] sm:!w-[26px]" />
+                  <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold">
+                    <span className="text-cheese">CHEESE</span>
+                    <span className="text-foreground">Crypt</span>
+                  </h1>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-cheese/20 text-cheese border border-cheese/30 leading-none">BETA</span>
+                  <OpenMojiIcon emoji="🗝️" size={26} tint="hsl(var(--cheese))" className="!h-5 !w-5 sm:!h-[26px] sm:!w-[26px]" />
+                </div>
+                <CryptFaq>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Open CHEESECrypt FAQ"
+                    className="h-auto gap-1.5 whitespace-nowrap px-2 py-1 text-cheese hover:bg-cheese/10 hover:text-cheese"
+                  >
+                    <span aria-hidden="true" className="text-base leading-none">❓</span>
+                    <span className="hidden text-xs font-semibold uppercase sm:inline">FAQ</span>
+                  </Button>
+                </CryptFaq>
+              </div>
             </CryptAbout>
             <p className="text-muted-foreground max-w-2xl mx-auto">
               Encrypted messages sent on the WAX blockchain with CHEESE. Anyone can see that a message was sent —

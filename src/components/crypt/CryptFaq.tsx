@@ -1,0 +1,250 @@
+import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+
+function FurtherReading({ children }: { children: ReactNode }) {
+  return <p className="text-xs leading-relaxed text-muted-foreground"><span className="font-medium text-foreground">Further reading:</span> {children}</p>;
+}
+
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className="text-cheese underline underline-offset-2">{children}</a>;
+}
+
+type FaqEntry = {
+  id: string;
+  question: string;
+  answer: ReactNode;
+};
+
+type FaqGroup = {
+  id: string;
+  title: string;
+  entries: FaqEntry[];
+};
+
+const faqGroups: FaqGroup[] = [
+  {
+    id: 'basics',
+    title: '1. The basics',
+    entries: [
+      {
+        id: 'who-can-read',
+        question: 'Who can read my messages?',
+        answer: (
+          <>
+            <p>Only someone holding the relevant messaging or room key can decrypt the content. Messages are encrypted in your browser before they are sent; CHEESEHub, block producers and history servers normally handle ciphertext rather than readable text.</p>
+            <p>Recipients can still copy or share what they read. A compromised device, wallet, private key or privileged browser extension can also expose messages, while account and timing metadata may remain public.</p>
+            <FurtherReading><ExternalLink href="https://tweetnacl.js.org/#/box">TweetNaCl box cryptography</ExternalLink>, or open <strong className="font-medium text-foreground">About → TweetNaCl cryptography</strong>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'blockchain-tradeoffs',
+        question: 'What are the advantages and disadvantages of a blockchain messenger?',
+        answer: (
+          <>
+            <p><strong className="font-medium text-foreground">Advantages:</strong> no phone number or CHEESEHub chat-history database is required, encrypted messages can be retrieved through public WAX infrastructure, and your keys stay under your control rather than in CHEESEHub’s custody.</p>
+            <p><strong className="font-medium text-foreground">Trade-offs:</strong> transactions need WAX resources and sometimes CHEESE fees; account, timing and size metadata can be public; chain records cannot be erased; and lost keys cannot be reset by a support team. You also depend on working node and history providers.</p>
+          </>
+        ),
+      },
+      {
+        id: 'delete-edit',
+        question: 'Can messages be deleted or edited?',
+        answer: (
+          <>
+            <p>Original chain records cannot be deleted. You can edit your own message for 24 hours, but that creates an authenticated replacement for compatible apps to display; the original ciphertext remains in historical blocks.</p>
+            <p>Ephemeral (Burner) Chats overwrite their one-use session keys when the chat ends, so the app no longer has the keys for earlier messages. The ciphertext still remains on chain, and recipients may have copied or photographed the text.</p>
+          </>
+        ),
+      },
+      {
+        id: 'cost',
+        question: 'How much does CHEESECrypt cost to use?',
+        answer: (
+          <>
+            <p>Creating a messaging key costs 500 CHEESE once. Ordinary messages are free while the shared daily sponsor budget lasts; otherwise a paid part costs 0.0100 CHEESE plus 0.0001 CHEESE per recipient. Ephemeral (Burner) Chat actions always use paid parts.</p>
+            <p>You also need enough of your own WAX CPU and NET. <Link to="/powerup" className="text-cheese underline underline-offset-2">CHEESEUp</Link> can rent additional resources. The Info guide’s Costs table lists join requests, key publishing and public-room listings.</p>
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    id: 'privacy',
+    title: '2. Privacy, metadata & network security',
+    entries: [
+      {
+        id: 'ip-address',
+        question: 'Does CHEESECrypt hide my IP address?',
+        answer: (
+          <>
+            <p>Not by default. A directly connected node or media gateway can see your IP address. The optional local Tor helper routes supported history, account, NFT and transaction requests through Tor with separate circuits, and an exclusive helper fails closed rather than silently switching to a direct connection.</p>
+            <p>A running helper or open port does not prove Tor is connected. Website loading, Anchor’s own connections and permitted video playback are separate and may remain outside this protection.</p>
+            <FurtherReading><ExternalLink href="https://www.torproject.org/">The Tor Project</ExternalLink>, or open <strong className="font-medium text-foreground">Privacy settings → Your own history server</strong>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'public-private',
+        question: 'What is visible on the public blockchain versus what is private?',
+        answer: (
+          <>
+            <p><strong className="font-medium text-foreground">Encrypted:</strong> message text, replies, reactions, shared NFT references and protected group details.</p>
+            <p><strong className="font-medium text-foreground">Public:</strong> the authorizing WAX account, transaction time and ID, fees, encrypted bytes and part counts. Depending on the delivery method, recipients or a group’s recipient fanout may also be visible. Encryption protects content; it does not make the transaction graph disappear.</p>
+          </>
+        ),
+      },
+      {
+        id: 'stealth',
+        question: 'What is Stealth Delivery?',
+        answer: (
+          <p>In a private chat with Stealth Delivery enabled, messages are addressed to <code className="text-foreground">eosio.null</code> instead of naming your friend as the transfer recipient. Your friend’s app finds messages it can open in shared CHEESECrypt activity. An observer still sees your account, the time and the size; earlier direct messages and other shared activity are not retroactively hidden.</p>
+        ),
+      },
+      {
+        id: 'text-only',
+        question: 'Why is CHEESECrypt strictly text-only?',
+        answer: (
+          <p>This avoids carrying user-uploaded files, voice recordings and permanent user-made media on chain. Pictures, music and sound effects are references to existing third-party-hosted WAX NFTs; video is a YouTube link. Those third-party requests can have their own privacy risks, and YouTube playback always requires an explicit play choice.</p>
+        ),
+      },
+    ],
+  },
+  {
+    id: 'cryptography',
+    title: '3. Cryptography, trust & keys',
+    entries: [
+      {
+        id: 'curve-broken',
+        question: 'Is elliptic-curve encryption such as Curve25519 already broken?',
+        answer: (
+          <>
+            <p>There is no public evidence of a practical classical break of Curve25519, and rumours on social media are not proof. A sufficiently capable future quantum computer running Shor’s algorithm would threaten Curve25519 and similar classical public-key systems.</p>
+            <p>That future risk is why Quantum Shield adds a post-quantum layer for supported public rooms. It does not prove that every device, key or message is safe from every attack.</p>
+            <FurtherReading><ExternalLink href="https://cr.yp.to/ecdh.html">Daniel J. Bernstein’s Curve25519 overview</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'quantum-shield',
+        question: 'What is Quantum Shield, and how does ML-KEM help?',
+        answer: (
+          <>
+            <p>In a Quantum Shield public room, the owner delivers the shared room key through a hybrid ML-KEM-768 + Curve25519 link. The design retains a post-quantum key-encapsulation layer even if the classical curve layer is later defeated; ML-KEM-768 is NIST’s FIPS 203 standard.</p>
+            <p>Quantum Shield is <strong className="font-medium text-foreground">experimental and not independently reviewed</strong>. It does not cover member lists, names or moderation notices, and it cannot stop a member or compromised device from revealing plaintext.</p>
+            <FurtherReading><ExternalLink href="https://csrc.nist.gov/pubs/fips/203/final">NIST FIPS 203: ML-KEM</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'respect',
+        question: 'What is the Respect badge next to accounts?',
+        answer: (
+          <p>Respect is a client-side signal derived from public WAX activity, including CHEESE involvement, holdings, NFTs, account age, messaging-key age and eligible names. It can provide context about an account’s history, but it does not verify a real-world identity or prove that someone is trustworthy.</p>
+        ),
+      },
+      {
+        id: 'lost-device',
+        question: 'What happens if I lose my device or Anchor key?',
+        answer: (
+          <p>CHEESEHub cannot reset a password or recover your messaging keys. Keep your locked backup and access to the same Anchor signing key; with those, you can load the backup on another device. A changed wallet signing key may not open an older backup, and losing the required keys can make old messages unreadable. Move Device can also copy your locked data to another trusted device.</p>
+        ),
+      },
+    ],
+  },
+  {
+    id: 'browser',
+    title: '4. Browser-based versus traditional messengers',
+    entries: [
+      {
+        id: 'browser-advantages',
+        question: 'What are the browser-based advantages compared with Telegram, Signal or WhatsApp?',
+        answer: (
+          <>
+            <p>CHEESECrypt encrypts and decrypts in your browser, needs no phone-number registration or app-store installation, and has no CHEESEHub-operated central chat-history database. Its static frontend can be hosted elsewhere while compatible clients use WAX as the message ledger.</p>
+            <p>Telegram’s ordinary cloud chats are server-based rather than end-to-end encrypted; its Secret Chats are a separate mode. Signal and WhatsApp do provide end-to-end encryption but normally use phone-number registration. CHEESECrypt’s distinction is its WAX ledger and lack of a CHEESEHub account database—not a claim that every other messenger lacks encryption.</p>
+            <p>A browser app still depends on trustworthy delivered code, a safe device and extensions, and its chosen network path.</p>
+            <FurtherReading><ExternalLink href="https://telegram.org/faq#q-how-secure-is-telegram">Telegram’s security FAQ</ExternalLink> · <ExternalLink href="https://signal.org/legal/#privacy-policy">Signal’s privacy policy</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'forensics',
+        question: 'How does CHEESECrypt reduce exposure after device seizure or forensic inspection?',
+        answer: (
+          <>
+            <p>The app keeps decrypted chat state in the open tab rather than maintaining its own plaintext chat database. Panic Lock drops the decrypted view and session key, overwrites unlocked masked secrets on a best-effort basis, signs the wallet out and returns home. Messaging-key backups are wallet-locked rather than stored as plain private keys.</p>
+            <p>This is not guaranteed forensic erasure. Browser or OS caches, swap, memory remnants, clipboard history, screenshots, extensions and malware may retain separate traces.</p>
+          </>
+        ),
+      },
+      {
+        id: 'website-offline',
+        question: 'What happens if CHEESEHub’s website goes offline?',
+        answer: (
+          <>
+            <p>Your on-chain ciphertext and locked backup do not disappear with one website. However, reading and sending still require a compatible frontend plus working WAX node and history services.</p>
+            <p>The open-source frontend can be hosted elsewhere; it is not a promise that every host or history provider will always be available. Keep your own locked backups and wallet access.</p>
+            <FurtherReading><ExternalLink href="https://github.com/bewbzz/cheesehub">CHEESEHub source code</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'extensions',
+        question: 'Can browser extensions or web scripts spy on my messages?',
+        answer: (
+          <p>Ordinary websites are isolated from pages on another origin, but an extension with permission to read and change the page can inspect decrypted text shown in CHEESECrypt. Device malware has even greater access. Use a clean browser profile, disable unnecessary extensions, install only trusted software and keep your browser updated.</p>
+        ),
+      },
+      {
+        id: 'multi-device',
+        question: 'How does multi-device transfer work without a central server?',
+        answer: (
+          <p>Move Device uses encrypted QR frames or pasted transfer data protected by a one-time code. It copies your locked key envelope and local contacts/groups directly between your devices rather than uploading them to CHEESEHub cloud sync. Each device still needs its own wallet unlock and access to WAX nodes and history services for subsequent messages.</p>
+        ),
+      },
+    ],
+  },
+];
+
+export function CryptFaq({ children }: { children: ReactNode }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-3xl flex-col overflow-hidden p-0">
+        <DialogHeader className="border-b border-cheese/20 p-5 pr-12 text-left sm:p-6 sm:pr-12">
+          <DialogTitle className="flex items-center gap-2 text-cheese"><span aria-hidden="true">❓</span> CHEESECrypt FAQ</DialogTitle>
+          <DialogDescription>
+            Short answers about encryption, public metadata, keys, costs and CHEESECrypt’s browser-based design.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="space-y-7">
+            {faqGroups.map((group) => (
+              <section key={group.id} aria-labelledby={`faq-${group.id}`}>
+                <h3 id={`faq-${group.id}`} className="mb-2 text-base font-semibold text-cheese">{group.title}</h3>
+                <Accordion type="single" collapsible className="rounded-lg border border-cheese/20 px-4">
+                  {group.entries.map((entry) => (
+                    <AccordionItem key={entry.id} value={entry.id} className="border-cheese/15 last:border-b-0">
+                      <AccordionTrigger className="gap-4 text-left text-sm font-semibold text-foreground hover:text-cheese hover:no-underline">
+                        {entry.question}
+                      </AccordionTrigger>
+                      <AccordionContent className="space-y-3 pr-2 text-sm leading-relaxed text-muted-foreground">
+                        {entry.answer}
+                      </AccordionContent>
+                    </AccordionItem>
+                  ))}
+                </Accordion>
+              </section>
+            ))}
+          </div>
+          <p className="mt-6 rounded-md border border-cheese/20 bg-cheese/5 p-3 text-xs leading-relaxed text-muted-foreground">
+            Privacy tools reduce exposure; they do not guarantee anonymity, recovery, deletion or protection from a compromised device. Use CHEESECrypt lawfully and keep independent backups of anything you cannot afford to lose.
+          </p>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
