@@ -35,7 +35,7 @@ export default function Privacy() {
           <h1 className="text-3xl font-bold text-cheese">Privacy Policy</h1>
           <p className="text-sm text-muted-foreground">Last updated: December 2026</p>
           <p className={paragraphClass}>
-            This policy explains what information CHEESEHub handles, what remains on your device, what becomes public on WAX, and which independent services receive requests when you use the site. It applies to the CHEESEHub frontend, including CHEESECrypt. Independent wallets, blockchain nodes, media hosts and linked websites have their own policies.
+            This policy explains what information CHEESEHub handles, what remains on your device, what becomes public on WAX, and which independent services receive requests when you use the site. It applies to the public CHEESEHub frontend deployed on GitHub Pages, including CHEESECrypt. Independent wallets, blockchain nodes, media hosts and linked websites have their own policies.
           </p>
         </div>
 
@@ -44,7 +44,7 @@ export default function Privacy() {
             CHEESEHub is a static, browser-based interface to public blockchain data and independently deployed smart contracts. It has no CHEESEHub account-registration system and does not ask for your name, email address or phone number. It does not operate a central chat-history, portfolio or user-profile database.
           </p>
           <p className={paragraphClass}>
-            The application code does not include its own behavioural advertising trackers. This does not mean that nothing is measured: the Lovable-hosted published deployment uses Lovable visitor analytics as described below, hosting providers process network requests, and third-party content can contact external services.
+            CHEESEHub does not add its own analytics scripts, tracking beacons, behavioural advertising trackers or marketing cookies to the public site. This does not mean that no information is processed: GitHub Pages receives hosting requests, and blockchain, wallet, media and other third-party services receive the requests described below.
           </p>
         </PolicySection>
 
@@ -79,31 +79,16 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="4. Lovable visitor analytics">
+        <PolicySection title="4. GitHub Pages hosting and request logs">
           <p className={paragraphClass}>
-            On the Lovable-hosted published site, Lovable’s analytics uses no cookies, stores nothing on the visitor’s device, doesn’t keep IP addresses and doesn’t identify visitors. Lovable collects this data for us. <ExternalLink href="https://lovable.dev/privacy">Lovable’s privacy policy</ExternalLink> explains how it handles it. The editor preview is not counted.
+            The public CHEESEHub site is served by GitHub Pages. When your browser requests the site, GitHub receives ordinary connection information such as your IP address, requested URL, browser details and request time. GitHub may process and retain this information under its own policies, including for security and service operation. See <ExternalLink href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</ExternalLink>.
           </p>
           <p className={paragraphClass}>
-            It records the pages visited, where visitors came from, their country, browser, operating system and device type, how long they stay, how fast pages load, errors, and which buttons and links they click. Detailed data is kept for 90 days and daily summaries for a year.
-          </p>
-          <p className={paragraphClass}>
-            We record clicks and other actions for every visitor, unless your browser sends a Global Privacy Control signal.
-          </p>
-          <p className={paragraphClass}>
-            We count basic visit statistics for every visitor: pages visited, time on page, page speed and errors. This uses no cookies and doesn’t identify you.
+            CHEESEHub does not operate GitHub’s hosting servers or control GitHub’s logs. A self-hosted or independently hosted copy is operated by whoever provides that copy, whose own hosting arrangements and policies apply.
           </p>
         </PolicySection>
 
-        <PolicySection title="5. Hosting and the strictly necessary hosting cookie">
-          <p className={paragraphClass}>
-            Our hosting provider sets one strictly necessary cookie. It makes sure every page you load comes from the same version of the site. It holds no information about you and expires within 7 days.
-          </p>
-          <p className={paragraphClass}>
-            CHEESEHub can also be deployed through GitHub Pages or another static host. The host serving the page receives ordinary connection information such as your IP address, requested URL, browser details and request time, and may keep its own security or access logs. For GitHub-hosted copies, see <ExternalLink href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</ExternalLink>. A self-hosted or independently hosted copy is operated by whoever provides that copy.
-          </p>
-        </PolicySection>
-
-        <PolicySection title="6. WAX nodes, history services and public APIs">
+        <PolicySection title="5. WAX nodes, history services and public APIs">
           <p className={paragraphClass}>
             To display balances, NFTs, transactions, prices and other chain data, your browser contacts independent service providers. These include public WAX RPC and Hyperion history nodes, AtomicAssets and AtomicHub services, LightAPI, Alcor, TacoSwap, Defibox, NFTHive, WaxDAO-related services, endpoint-health providers and public market-data APIs. CHEESEHub may try more than one provider when a service is unavailable.
           </p>
@@ -115,7 +100,7 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="7. NFTs, banner images, video and external links">
+        <PolicySection title="6. NFTs, banner images, video and external links">
           <p className={paragraphClass}>
             NFT artwork, audio, video and banner advertisements can be loaded from AtomicHub, public IPFS gateways, user-linked hosts or other third-party media services. Those requests expose ordinary connection information to the host serving the content. Public IPFS content may also be copied or pinned by other parties. Third-party embeds and sites may use their own cookies or browser storage under their own policies.
           </p>
@@ -124,7 +109,7 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="8. Wallets, Greymass Fuel and the Alcor bridge">
+        <PolicySection title="7. Wallets, Greymass Fuel and the Alcor bridge">
           <p className={paragraphClass}>
             Anchor, WAX Cloud Wallet and Greymass Fuel are independent services. Connecting or signing can share your public account, requested transaction and network information with the relevant wallet or resource provider. Review the transaction in your wallet and the provider’s own terms and privacy information before approving it.
           </p>
@@ -133,7 +118,7 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="9. CHEESECrypt message content and metadata">
+        <PolicySection title="8. CHEESECrypt message content and metadata">
           <p className={paragraphClass}>
             CHEESECrypt encrypts and decrypts supported message content in your browser. CHEESEHub operates no message server or central message database and has no master key for reading private messages. Recipients, their devices and anyone they share content with can still retain or disclose plaintext.
           </p>
@@ -142,20 +127,19 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="10. Retention, deletion and your choices">
+        <PolicySection title="9. Retention, deletion and your choices">
           <ul className={listClass}>
             <li><strong className="text-foreground">On your device:</strong> use the feature’s clear or removal controls, delete your locked backups where appropriate, or clear the site’s browser data. Keep a backup first if you may need the information later.</li>
             <li><strong className="text-foreground">On WAX:</strong> CHEESEHub cannot delete, recall or rewrite historical transactions, ciphertext, account names, public keys or listings.</li>
             <li><strong className="text-foreground">At third parties:</strong> retention and deletion are governed by the relevant wallet, host, node, media or API provider. A request to CHEESEHub cannot remove data held independently by them.</li>
             <li><strong className="text-foreground">Network exposure:</strong> you can avoid optional embeds and external links, use a trusted network or VPN, or configure CHEESECrypt’s supported local Tor helper. These choices have limitations and do not erase existing records.</li>
-            <li><strong className="text-foreground">Analytics:</strong> a browser Global Privacy Control signal stops Lovable from recording clicks and other actions; basic cookie-free visit statistics remain as described above.</li>
           </ul>
           <p className={paragraphClass}>
             Privacy rights vary by jurisdiction and depend on who holds the data. CHEESEHub cannot fulfil a request to change immutable chain history or another provider’s records. You may need independent legal advice about the rights that apply where you live.
           </p>
         </PolicySection>
 
-        <PolicySection title="11. Security, updates and contact">
+        <PolicySection title="10. Security, updates and contact">
           <p className={paragraphClass}>
             No software or network path is guaranteed secure. Protect your wallet and device, keep locked backups, use a clean browser profile and review every transaction. CHEESEHub cannot recover lost wallet or messaging keys and cannot decrypt messages for you.
           </p>
