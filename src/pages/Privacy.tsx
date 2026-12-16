@@ -53,7 +53,13 @@ export default function Privacy() {
             You can browse much of CHEESEHub without connecting a wallet. If you connect Anchor or WAX Cloud Wallet, the interface receives your public WAX account name and permission details so it can display account data and prepare transactions for you to review. Your wallet handles authentication and signing; CHEESEHub does not take custody of your wallet private keys.
           </p>
           <p className={paragraphClass}>
-            When you authorise a transaction, its public record can include your account, other accounts, the action, token amounts, fees, timestamp, transaction ID and any public memo or listing. CHEESECrypt ciphertext, messaging public keys, public room listings and delivery metadata are also recorded on WAX. Blockchain records are broadly accessible and may be copied or indexed by anyone.
+            When you authorise a transaction, its public record can include your account, other accounts, the action, token amounts, fees, timestamp, transaction ID and any public memo or listing. CHEESECrypt ciphertext and delivery metadata are recorded on WAX. Creating a messaging key does not automatically publish it. Blockchain records are broadly accessible and may be copied or indexed by anyone.
+          </p>
+          <p className={paragraphClass}>
+            <strong className="text-foreground">Publish key:</strong> choosing “Publish key on chain” creates a dedicated public-key record associated with your WAX account. CHEESECrypt’s account-name search uses these dedicated records to find messaging keys.
+          </p>
+          <p className={paragraphClass}>
+            <strong className="text-foreground">Public room listing:</strong> listing a room records the room’s public details and the owner’s public messaging key used for join requests. This is a separate disclosure, not a dedicated “Publish key” record. CHEESECrypt’s account-name search does not use room listings to find keys, but anyone inspecting the public listing can obtain the included key. Neither action publishes your private messaging key.
           </p>
           <p className={paragraphClass}>
             <strong className="text-foreground">Blockchain records cannot be edited or erased by CHEESEHub.</strong> A message edit, deleted local chat, removed listing or ended Ephemeral (Burner) Chat does not remove the original transaction or ciphertext from historical blocks. Do not publish or transact anything you are not willing to make permanently public.
@@ -130,7 +136,7 @@ export default function Privacy() {
         <PolicySection title="9. Retention, deletion and your choices">
           <ul className={listClass}>
             <li><strong className="text-foreground">On your device:</strong> use the feature’s clear or removal controls, delete your locked backups where appropriate, or clear the site’s browser data. Keep a backup first if you may need the information later.</li>
-            <li><strong className="text-foreground">On WAX:</strong> CHEESEHub cannot delete, recall or rewrite historical transactions, ciphertext, account names, public keys or listings.</li>
+            <li><strong className="text-foreground">On WAX:</strong> CHEESEHub cannot delete, recall or rewrite historical transactions, ciphertext or account names. Dedicated key publications and public room listings (including their embedded public keys) also remain in history; unlisting a room does not erase its earlier listing.</li>
             <li><strong className="text-foreground">At third parties:</strong> retention and deletion are governed by the relevant wallet, host, node, media or API provider. A request to CHEESEHub cannot remove data held independently by them.</li>
             <li><strong className="text-foreground">Network exposure:</strong> you can avoid optional embeds and external links, use a trusted network or VPN, or configure CHEESECrypt’s supported local Tor helper. These choices have limitations and do not erase existing records.</li>
           </ul>
