@@ -5,6 +5,8 @@
 // what happened since: lifetime = checkpoint + newer nulls, and the 24h/7d/30d
 // columns come from the same recent read. Without a usable checkpoint it reads
 // the whole history instead, so the table never depends on that file.
+// Recent nulls already read on this device are kept (nullRecentCache), so a
+// reopen reads only the newest stretch instead of the whole 30 days again.
 //
 // Coverage note: single Hyperion providers regularly hold only a fraction of a
 // contract's transfer history (measured: 3 vs 52 records for the same query on
@@ -15,10 +17,19 @@
 
 import { fetchContractStats, parseAssetAmount } from './cheeseNullApi';
 import { fetchActionsUnion, DEFAULT_HYPERION_ENDPOINTS } from './hyperionHistory';
-import { readActionsSince } from './hyperionCursor';
+import { readActionsSince, cursorFetchWithin } from './hyperionCursor';
 import { STATIC_ENDPOINTS, resolveEndpoints, benchEndpoint, clearBench, BENCH_MS } from './endpointHealth';
 import { chainPost, MAX_CONCURRENT } from './chainRequest';
 import { loadNullCheckpoint } from './nullCheckpoint';
+import {
+  SETTLE_MS,
+  buildRecentCache,
+  cachedExecutions,
+  loadRecentCache,
+  resumeFromMs,
+  saveRecentCache,
+  usableRecentCache,
+} from './nullRecentCache';
 import {
   NULL_CONTRACTS,
   CRYPT_ROUTER,
@@ -88,7 +99,12 @@ async function fetchCheesepowerzNulled(): Promise<number | null> {
 
 const FIRST_SEEN_KEY = 'cheesenull-first-seen-v1';
 const READ_TIMEOUT_MS = 20000;
+/** A provider that has not begun to answer a request by now is treated as timed out, so it cannot hold the table for the whole budget. */
+const RESPONSE_TIMEOUT_MS = 6000;
+const fetchPage = cursorFetchWithin(RESPONSE_TIMEOUT_MS);
 const BROAD_QUERY = 'act.account=cheeseburger&act.name=transfer&transfer.to=eosio.null';
+/** The busiest sender (most of all nulls): read once, through the broad sweep, instead of twice. */
+const SWEEP_ONLY_CONTRACT = 'cheesepowerz';
 const contractQuery = (account: string) =>
   `act.account=cheeseburger&act.name=transfer&transfer.from=${account}&transfer.to=eosio.null`;
 /** Exact memos for CHEESECrypt legs paid directly by users; their earliest record starts the Crypt span. */
@@ -141,16 +157,19 @@ interface HistoryRead {
   complete: number;
   /** A provider ran out of time part-way, so its older rows may be missing. */
   cutShort: boolean;
+  /** Newest block time a provider that completed this read says it has indexed, when reported. */
+  indexedMs: number | null;
 }
 
 /** One query read from `fromMs` on every provider. Null when no provider completed it. */
 async function readSince(hosts: string[], query: string, fromMs: number): Promise<HistoryRead | null> {
   const reads = await readActionsSince<NullActionRecord>({
-    hosts, query, fromMs, pageSize: PAGE_SIZE, timeoutMs: READ_TIMEOUT_MS, concurrency: MAX_CONCURRENT,
+    hosts, query, fromMs, pageSize: PAGE_SIZE, timeoutMs: READ_TIMEOUT_MS, concurrency: MAX_CONCURRENT, fetchPage,
   });
   const actions: NullActionRecord[] = [];
   let complete = 0;
   let cutShort = false;
+  let indexedMs: number | null = null;
   for (const read of reads) {
     if (read.timedOut) cutShort = true;
     // Rows from a provider that failed part-way are kept: a union keyed by
@@ -159,6 +178,9 @@ async function readSince(hosts: string[], query: string, fromMs: number): Promis
     if (read.complete) {
       complete += 1;
       clearBench(read.host);
+      if (typeof read.lastIndexedMs === 'number' && (indexedMs === null || read.lastIndexedMs > indexedMs)) {
+        indexedMs = read.lastIndexedMs;
+      }
     } else if (!read.timedOut) {
       // A provider that just failed is sidelined briefly; one that merely ran
       // out of time on a long read may still be the best host for short ones.
@@ -166,25 +188,34 @@ async function readSince(hosts: string[], query: string, fromMs: number): Promis
       console.warn(`Hyperion history read failed for ${read.host}:`, read.error);
     }
   }
-  return complete > 0 ? { actions, complete, cutShort } : null;
+  return complete > 0 ? { actions, complete, cutShort, indexedMs } : null;
 }
 
 export async function fetchNullBreakdown(): Promise<NullBreakdownResult> {
   const now = Date.now();
   const cachedStarts = readFirstSeenCache();
-  const [checkpoint, hosts] = await Promise.all([
+  const [checkpoint, hosts, storedRecent] = await Promise.all([
     loadNullCheckpoint(),
     resolveEndpoints('hyperion-v2', DEFAULT_HYPERION_ENDPOINTS),
+    loadRecentCache().catch(() => null),
   ]);
   const fromMs = liveReadStartMs(checkpoint, now);
+  // Remembered recent nulls are only used beside a checkpoint: without one the
+  // window is the whole history, which is never stored on the device.
+  const recent = checkpoint ? usableRecentCache(storedRecent, fromMs, now) : null;
+  const readFromMs = recent ? resumeFromMs(recent, fromMs) : fromMs;
 
-  // Each contract is read on its own filtered query, so one busy sender (e.g.
-  // cheesepowerz or tiny Crypt copies) can never push another contract's
-  // history past a read deadline. The broad sweep is what finds direct user
-  // CHEESECrypt fee legs, whose senders are not contracts.
-  const queries = [...NULL_CONTRACTS.map(({ account }) => contractQuery(account)), BROAD_QUERY];
+  // Each quiet contract is read on its own filtered query, so the busy sender
+  // can never push another contract's history past a read deadline. The broad
+  // sweep finds direct user CHEESECrypt fee legs, whose senders are not
+  // contracts; it returns every null, so the busy sender's rows come from it
+  // rather than from a second read of the same (largest) set of records.
+  const queries = [
+    ...NULL_CONTRACTS.filter(({ account }) => account !== SWEEP_ONLY_CONTRACT).map(({ account }) => contractQuery(account)),
+    BROAD_QUERY,
+  ];
   const historyReads = Promise.all(
-    queries.map((query) => readSince(hosts, query, fromMs).catch(() => null)),
+    queries.map((query) => readSince(hosts, query, readFromMs).catch(() => null)),
   );
 
   // With a checkpoint the contract starts are already recorded. Without one
@@ -227,6 +258,7 @@ export async function fetchNullBreakdown(): Promise<NullBreakdownResult> {
   startKeys.forEach((key, i) => rememberStart(key, starts[i]));
 
   const executions = new Map<string, NullExecution>();
+  if (recent) for (const execution of cachedExecutions(recent, fromMs)) executions.set(execution.key, execution);
   for (const read of successfulReads) collectExecutions(read.actions, executions);
 
   const knownStarts: Record<string, number> = {};
@@ -283,8 +315,26 @@ export async function fetchNullBreakdown(): Promise<NullBreakdownResult> {
   // Without a checkpoint the lifetime totals depend on the one provider that
   // holds the oldest history; if any provider was cut short, say so.
   const deepReadCutShort = !checkpoint && successfulReads.some((read) => read.cutShort);
-  return {
-    entries,
-    isPartial: successfulReads.length < reads.length || avgComplete < 2 || deepReadCutShort,
-  };
+  // The sweep is the only read of the busiest sender and of direct Crypt legs,
+  // so it is held to the two-provider standard on its own, not on average.
+  const sweepThin = (reads[reads.length - 1]?.complete ?? 0) < 2;
+  const isPartial = successfulReads.length < reads.length || avgComplete < 2 || deepReadCutShort || sweepThin;
+
+  if (checkpoint) {
+    // Final means: older than the newest block the completing providers have
+    // indexed (or this device's clock, whichever is earlier), less a margin.
+    let reference = now;
+    for (const read of successfulReads) {
+      if (read.indexedMs !== null && read.indexedMs < reference) reference = read.indexedMs;
+    }
+    const settledMs = reference - SETTLE_MS;
+    // A thin read adds the rows it found but never extends what is trusted as complete.
+    const coveredToMs = isPartial ? recent?.coveredToMs : settledMs;
+    const next = coveredToMs === undefined
+      ? null
+      : buildRecentCache({ executions: executions.values(), fromMs, settledMs, coveredToMs });
+    if (next) void saveRecentCache(next).catch(() => {});
+  }
+
+  return { entries, isPartial };
 }

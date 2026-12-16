@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { readActionsSince, demandedPageSize, DeadlineError, type CursorFetch } from '../lib/hyperionCursor';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { readActionsSince, demandedPageSize, cursorFetchWithin, DeadlineError, type CursorFetch } from '../lib/hyperionCursor';
 
 const T0 = Date.UTC(2026, 10, 1);
 const stamp = (ms: number) => new Date(ms).toISOString().replace('Z', '');
@@ -115,5 +115,42 @@ describe('readActionsSince', () => {
     });
     expect(reads.map((r) => r.complete)).toEqual([true, false]);
     expect(reads[0].actions).toHaveLength(11); // minutes 10..20; callers drop the row on the end bound
+  });
+});
+
+describe('cursorFetchWithin', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A fetch that only ever ends when its request is aborted. */
+  const untilAborted = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+
+  it('gives up on a host that never starts answering, long before the read budget ends', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: { signal: AbortSignal }) => untilAborted(init.signal));
+    const [[read]] = await Promise.all([
+      readActionsSince({ hosts: ['https://silent'], query: 'a=b', fromMs: T0, timeoutMs: 20_000, fetchPage: cursorFetchWithin(6_000) }),
+      vi.advanceTimersByTimeAsync(6_000),
+    ]);
+    expect(read.timedOut).toBe(true);
+    expect(read.complete).toBe(false);
+  });
+
+  it('keeps waiting for a host that has started answering', async () => {
+    vi.useFakeTimers();
+    const body = JSON.stringify({ actions: rows(3), total: { value: 3, relation: 'eq' } });
+    vi.stubGlobal('fetch', async () => ({
+      ok: true, status: 200,
+      text: () => new Promise<string>((resolve) => setTimeout(() => resolve(body), 10_000)),
+    }));
+    const [[read]] = await Promise.all([
+      readActionsSince({ hosts: ['https://slow'], query: 'a=b', fromMs: T0, timeoutMs: 20_000, fetchPage: cursorFetchWithin(6_000) }),
+      vi.advanceTimersByTimeAsync(10_000),
+    ]);
+    expect(read.complete).toBe(true);
+    expect(read.actions).toHaveLength(3);
   });
 });

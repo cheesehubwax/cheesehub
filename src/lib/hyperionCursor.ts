@@ -79,12 +79,18 @@ function recordId(action: CursorActionRecord, fallback: string): string {
   return fallback;
 }
 
-export const defaultCursorFetch: CursorFetch = async (url, timeoutMs) => {
+async function cursorFetch(url: string, timeoutMs: number, responseTimeoutMs?: number): Promise<CursorResponse> {
   if (timeoutMs <= 0) throw new DeadlineError();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // A host that sends nothing at all is given up on early; one that has begun
+  // answering keeps the whole budget, however long its body takes to arrive.
+  const silence = responseTimeoutMs !== undefined && responseTimeoutMs < timeoutMs
+    ? setTimeout(() => controller.abort(), responseTimeoutMs)
+    : null;
   try {
     const response = await fetch(url, { signal: controller.signal });
+    if (silence) clearTimeout(silence);
     const text = await response.text();
     let body: unknown = null;
     try { body = JSON.parse(text); } catch { /* not JSON: an error page */ }
@@ -94,8 +100,20 @@ export const defaultCursorFetch: CursorFetch = async (url, timeoutMs) => {
     throw error;
   } finally {
     clearTimeout(timer);
+    if (silence) clearTimeout(silence);
   }
-};
+}
+
+export const defaultCursorFetch: CursorFetch = (url, timeoutMs) => cursorFetch(url, timeoutMs);
+
+/**
+ * A fetch that also stops waiting on a host whose response has not started
+ * within `responseTimeoutMs`. Without it one unresponsive host holds a read
+ * open for the full time budget after every other host has finished.
+ */
+export function cursorFetchWithin(responseTimeoutMs: number): CursorFetch {
+  return (url, timeoutMs) => cursorFetch(url, timeoutMs, responseTimeoutMs);
+}
 
 export class DeadlineError extends Error {
   constructor() { super('Hyperion host ran out of time'); }

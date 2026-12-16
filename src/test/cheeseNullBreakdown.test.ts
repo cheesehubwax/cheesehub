@@ -24,6 +24,7 @@ vi.mock('../lib/hyperionHistory', () => ({
 }));
 vi.mock('../lib/hyperionCursor', () => ({
   readActionsSince: (...args: unknown[]) => readActionsSince(...args),
+  cursorFetchWithin: () => undefined,
 }));
 vi.mock('../lib/nullCheckpoint', () => ({
   loadNullCheckpoint: (...args: unknown[]) => loadNullCheckpoint(...args),
@@ -45,12 +46,14 @@ vi.mock('../lib/chainRequest', () => ({
 }));
 
 import { fetchNullBreakdown } from '../lib/cheeseNullBreakdown';
+import { OVERLAP_MS, SETTLE_MS, resetRecentCacheMemory } from '../lib/nullRecentCache';
 
 beforeEach(() => {
   fetchActionsUnion.mockReset();
   readActionsSince.mockReset();
   loadNullCheckpoint.mockReset();
   loadNullCheckpoint.mockResolvedValue(null);
+  resetRecentCacheMemory();
   localStorage.clear();
   fetchContractStats.mockReset();
   chainPost.mockReset();
@@ -212,7 +215,7 @@ describe('fetchNullBreakdown tracked span', () => {
     mockHistory([nullAction('cheesenftwax', 5, 3)]);
     const base = readActionsSince.getMockImplementation()!;
     readActionsSince.mockImplementation(async (options: { query: string; hosts: string[] }) => {
-      if (options.query.includes('transfer.from=cheesepowerz')) return hostReads(options.hosts, [], false);
+      if (options.query.includes('transfer.from=cheesefeefee')) return hostReads(options.hosts, [], false);
       return base(options);
     });
     const { isPartial, entries } = await fetchNullBreakdown();
@@ -299,5 +302,110 @@ describe('fetchNullBreakdown with the monthly checkpoint', () => {
     }]);
     const { entries } = await fetchNullBreakdown();
     expect(entries.find((e) => e.contract === 'cheesepowerz')!.amount24h).toBeCloseTo(3, 4);
+  });
+
+  it('reads the busiest sender once, through the sweep, and holds the sweep to two providers', async () => {
+    loadNullCheckpoint.mockResolvedValue(checkpoint);
+    mockHistory([nullAction('cheesepowerz', 12, 3)]);
+    const first = await fetchNullBreakdown();
+    expect(first.isPartial).toBe(false);
+    expect(first.entries.find((e) => e.contract === 'cheesepowerz')!.amount7d).toBeCloseTo(12, 4);
+    const queries = readActionsSince.mock.calls.map(([options]) => options.query as string);
+    expect(queries.some((q) => q.includes('transfer.from=cheesepowerz'))).toBe(false);
+    expect(queries.filter((q) => !q.includes('transfer.from='))).toHaveLength(1);
+
+    // Only one provider completes the sweep; every contract read completes on all three.
+    resetRecentCacheMemory();
+    const base = readActionsSince.getMockImplementation()!;
+    readActionsSince.mockImplementation(async (options: { query: string; hosts: string[] }) => {
+      const reads = await base(options);
+      if (options.query.includes('transfer.from=')) return reads;
+      return reads.map((read: { complete: boolean }, i: number) => (i === 0 ? read : { ...read, complete: false, error: 'HTTP 500' }));
+    });
+    expect((await fetchNullBreakdown()).isPartial).toBe(true);
+  });
+
+  describe('remembered recent nulls', () => {
+    const starts = () => readActionsSince.mock.calls.map(([options]) => options.fromMs as number);
+
+    it('reads only the newest stretch on a reopen and keeps every figure', async () => {
+      loadNullCheckpoint.mockResolvedValue(checkpoint);
+      const earlier = [nullAction('cheesenftwax', 40, 2), nullAction('cheesepowerz', 3, 10), memoNull('carol', 80, 5, 'CRYPTROOM1:{"i":"r1"}')];
+      mockHistory(earlier);
+      const first = await fetchNullBreakdown();
+      expect(first.entries.find((e) => e.contract === 'cheesenftwax')!.amount).toBeCloseTo(53_040, 4);
+      for (const from of starts()) expect(from).toBe(cutoffMs);
+
+      // One new null an hour ago. The mock only returns rows from the requested
+      // start, so the older figures below can only come from the remembered rows.
+      readActionsSince.mockClear();
+      mockHistory([...earlier, nullAction('cheesenftwax', 7, 1 / 24)]);
+      const before = Date.now();
+      const second = await fetchNullBreakdown();
+      for (const from of starts()) {
+        expect(from).toBeGreaterThanOrEqual(before - SETTLE_MS - OVERLAP_MS - 60_000);
+        expect(from).toBeLessThanOrEqual(Date.now() - SETTLE_MS - OVERLAP_MS);
+      }
+      const nft = second.entries.find((e) => e.contract === 'cheesenftwax')!;
+      expect(nft.amount).toBeCloseTo(53_047, 4);
+      expect(nft.amount24h).toBeCloseTo(7, 4);
+      expect(nft.amount7d).toBeCloseTo(47, 4);
+      expect(second.entries.find((e) => e.contract === 'cheesepowerz')!.amount30d).toBeCloseTo(3, 4);
+      expect(second.entries.find((e) => e.contract === 'crypt.cheese')!.amount7d).toBeCloseTo(80, 4);
+      expect(second.isPartial).toBe(false);
+    });
+
+    it('never trusts a thin read as complete', async () => {
+      loadNullCheckpoint.mockResolvedValue(checkpoint);
+      const failing = async ({ hosts }: { hosts: string[] }) => hostReads(hosts, [], false);
+
+      // A thin first read starts no memory: the next open reads from the cutoff again.
+      readActionsSince.mockImplementation(failing);
+      expect((await fetchNullBreakdown()).isPartial).toBe(true);
+      readActionsSince.mockClear();
+      mockHistory([nullAction('cheesenftwax', 40, 2)]);
+      await fetchNullBreakdown();
+      for (const from of starts()) expect(from).toBe(cutoffMs);
+
+      // A thin later read does not move the covered point forward.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const base = Date.now();
+        const covered = base - SETTLE_MS; // set by the complete read at `base`
+        vi.setSystemTime(base);
+        await fetchNullBreakdown();
+
+        vi.setSystemTime(base + 2 * 60 * 60 * 1000);
+        readActionsSince.mockClear();
+        readActionsSince.mockImplementation(failing);
+        const thin = await fetchNullBreakdown();
+        expect(thin.isPartial).toBe(true);
+        expect(thin.entries.find((e) => e.contract === 'cheesenftwax')!.amount).toBeCloseTo(53_040, 4);
+        for (const from of starts()) expect(from).toBe(covered - OVERLAP_MS);
+
+        // Two hours later the next read still resumes from the old covered point.
+        readActionsSince.mockClear();
+        mockHistory([nullAction('cheesenftwax', 40, 2)]);
+        await fetchNullBreakdown();
+        for (const from of starts()) expect(from).toBe(covered - OVERLAP_MS);
+
+        // That complete read moved it to its own time.
+        readActionsSince.mockClear();
+        await fetchNullBreakdown();
+        for (const from of starts()) expect(from).toBe(base + 2 * 60 * 60 * 1000 - SETTLE_MS - OVERLAP_MS);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('is not used without a checkpoint', async () => {
+      loadNullCheckpoint.mockResolvedValue(checkpoint);
+      mockHistory([nullAction('cheesenftwax', 40, 2)]);
+      await fetchNullBreakdown();
+      loadNullCheckpoint.mockResolvedValue(null);
+      readActionsSince.mockClear();
+      await fetchNullBreakdown();
+      for (const from of starts()) expect(from).toBe(0);
+    });
   });
 });
