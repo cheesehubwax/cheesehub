@@ -32,6 +32,17 @@ describe('CHEESECrypt FAQ', () => {
     expect(await screen.findByRole('dialog', { name: 'CHEESECrypt FAQ' })).toBeInTheDocument();
   });
 
+  it('links the privacy answers to the site-wide Privacy Policy', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><CryptFaq><button type="button">FAQ test</button></CryptFaq></MemoryRouter>);
+
+    await user.click(screen.getByRole('button', { name: 'FAQ test' }));
+    const dialog = await screen.findByRole('dialog', { name: 'CHEESECrypt FAQ' });
+    await user.click(within(dialog).getByRole('button', { name: 'Does CHEESECrypt hide my IP address?' }));
+
+    expect(within(dialog).getByRole('link', { name: 'CHEESEHub Privacy Policy' })).toHaveAttribute('href', '/privacy');
+  });
+
   it('opens external further-reading links without sharing the opener or referrer', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><CryptFaq><button type="button">FAQ test</button></CryptFaq></MemoryRouter>);

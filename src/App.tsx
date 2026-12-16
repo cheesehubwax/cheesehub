@@ -25,6 +25,7 @@ import CheeseCrypt from "./pages/CheeseCrypt";
 import BannerAds from "./pages/BannerAds";
 import Disclaimer from "./pages/Disclaimer";
 import Terms from "./pages/Terms";
+import Privacy from "./pages/Privacy";
 import Admin from "./pages/Admin";
 import AdminGuide from "./pages/AdminGuide";
 import NotFound from "./pages/NotFound";
@@ -75,6 +76,7 @@ const App = () => {
 
                 <Route path="/disclaimer" element={<Disclaimer />} />
                 <Route path="/terms" element={<Terms />} />
+                <Route path="/privacy" element={<Privacy />} />
                 <Route path="/admin" element={<Admin />} />
                 <Route path="/admin/guide" element={<AdminGuide />} />
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

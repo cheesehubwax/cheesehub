@@ -31,13 +31,17 @@ export function Footer() {
           <Megaphone className="h-3.5 w-3.5" />
           Advertise with CHEESEHub
         </Link>
-        <div className="flex justify-center gap-4 mb-3">
+        <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 mb-3">
           <Link to="/disclaimer" className="text-muted-foreground hover:text-cheese transition-colors">
             Disclaimer
           </Link>
           <span className="text-muted-foreground">•</span>
           <Link to="/terms" className="text-muted-foreground hover:text-cheese transition-colors">
             Terms of Use
+          </Link>
+          <span className="text-muted-foreground">•</span>
+          <Link to="/privacy" className="text-muted-foreground hover:text-cheese transition-colors">
+            Privacy Policy
           </Link>
         </div>
         <p>

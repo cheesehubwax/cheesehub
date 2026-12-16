@@ -82,6 +82,7 @@ const faqGroups: FaqGroup[] = [
           <>
             <p>Not by default. A directly connected node or media gateway can see your IP address. The optional local Tor helper routes supported history, account, NFT and transaction requests through Tor with separate circuits, and an exclusive helper fails closed rather than silently switching to a direct connection.</p>
             <p>A running helper or open port does not prove Tor is connected. Website loading, Anchor’s own connections and permitted video playback are separate and may remain outside this protection.</p>
+            <p>For site-wide analytics, browser storage, hosting and third-party requests, read the <Link to="/privacy" className="text-cheese underline underline-offset-2">CHEESEHub Privacy Policy</Link>.</p>
             <FurtherReading><ExternalLink href="https://www.torproject.org/">The Tor Project</ExternalLink>, or open <strong className="font-medium text-foreground">Privacy settings → Your own history server</strong>.</FurtherReading>
           </>
         ),
