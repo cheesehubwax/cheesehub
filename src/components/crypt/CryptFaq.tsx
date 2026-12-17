@@ -118,12 +118,24 @@ const faqGroups: FaqGroup[] = [
     title: '3. Cryptography, trust & keys',
     entries: [
       {
+        id: 'private-key-storage',
+        question: 'How are my private messaging keys protected on my device?',
+        answer: (
+          <>
+            <p>All messaging keys must be wallet-locked before use. Your private messaging key is encrypted in your browser using TweetNaCl secretbox (XSalsa20-Poly1305), with a 256-bit key derived using SHA-256 from an Anchor wallet signature, a random salt and a CHEESECrypt-specific label. Setup verifies two matching signatures and checks that the locked file reopens correctly; unlocking later needs the same signing key.</p>
+            <p>Locked backups contain encrypted secrets, not a plain private key. Retired messaging keys and any Quantum Shield seed and session secrets are also sealed under the active messaging secret. New key setups include Quantum Shield material; older keys may need the upgrade. This storage protection applies to private messaging keys, not just public-room keys.</p>
+            <p>While unlocked, secret keys are kept in masked memory and opened briefly for cryptographic operations. Panic Lock and idle auto-lock overwrite these handles on a best-effort basis. This does not guarantee erasure of browser or OS traces, or protect an unlocked, compromised device.</p>
+            <FurtherReading><ExternalLink href="https://tweetnacl.js.org/#/secretbox">TweetNaCl secretbox encryption</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
         id: 'curve-broken',
         question: 'Is elliptic-curve encryption such as Curve25519 already broken?',
         answer: (
           <>
             <p>There is no public evidence of a practical classical break of Curve25519, and rumours on social media are not proof. A sufficiently capable future quantum computer running Shor’s algorithm would threaten Curve25519 and similar classical public-key systems.</p>
-            <p>That future risk is why Quantum Shield adds a post-quantum layer for supported public rooms. It does not prove that every device, key or message is safe from every attack.</p>
+            <p>That future risk is why Quantum Shield adds a post-quantum layer to direct chats with a completed shield handshake and to shared-key delivery in rooms that require it. Having shield material in your locked key file does not automatically shield every conversation or earlier message.</p>
             <FurtherReading><ExternalLink href="https://cr.yp.to/ecdh.html">Daniel J. Bernstein’s Curve25519 overview</ExternalLink>.</FurtherReading>
           </>
         ),
@@ -133,8 +145,10 @@ const faqGroups: FaqGroup[] = [
         question: 'What is Quantum Shield, and how does ML-KEM help?',
         answer: (
           <>
-            <p>In a Quantum Shield public room, the owner delivers the shared room key through a hybrid ML-KEM-768 + Curve25519 link. The design retains a post-quantum key-encapsulation layer even if the classical curve layer is later defeated; ML-KEM-768 is NIST’s FIPS 203 standard.</p>
-            <p>Quantum Shield is <strong className="font-medium text-foreground">experimental and not independently reviewed</strong>. It does not cover member lists, names or moderation notices, and it cannot stop a member or compromised device from revealing plaintext.</p>
+            <p>Quantum Shield is not limited to public rooms. It combines ML-KEM-768 and Curve25519 shared secrets using HKDF-SHA256 to derive a hybrid messaging key. ML-KEM-768 is NIST’s FIPS 203 key-encapsulation standard; it adds a post-quantum layer rather than replacing wallet signing or the encryption used to store your private key.</p>
+            <p><strong className="font-medium text-foreground">Private chats:</strong> both contacts must complete the experimental shield handshake before direct text uses the hybrid key. Open the private chat’s options and choose “Turn on Quantum Shield”. Without a completed link, ordinary chats still use classical encryption; older messages are not retroactively shielded.</p>
+            <p><strong className="font-medium text-foreground">Public rooms:</strong> a room that requires Quantum Shield delivers its shared room key through each member’s hybrid link. That shared key protects room text and reactions; member lists, names and moderation notices remain outside this post-quantum protection.</p>
+            <p>Quantum Shield is <strong className="font-medium text-foreground">experimental and not independently reviewed</strong>. It cannot stop a recipient or compromised device from revealing plaintext, and it does not make WAX account signing quantum-resistant.</p>
             <FurtherReading><ExternalLink href="https://csrc.nist.gov/pubs/fips/203/final">NIST FIPS 203: ML-KEM</ExternalLink>.</FurtherReading>
           </>
         ),
@@ -208,6 +222,53 @@ const faqGroups: FaqGroup[] = [
       },
     ],
   },
+  {
+    id: 'safety',
+    title: '5. Safety, blocking & reporting',
+    entries: [
+      {
+        id: 'block-account',
+        question: 'How do I block or unblock an account?',
+        answer: (
+          <>
+            <p>Open a private chat’s options and choose “Block”, or block the account from its profile or an incoming message request. You can also open “Block List” in the sidebar and enter a WAX account; the “Blocked accounts” window lets you unblock it later.</p>
+            <p>Blocking is free and local to this device. Messages and group messages from that account are skipped before decryption. It does not send an on-chain block, remove someone from a room, change your keys or erase anything they already received. Use the block list on each device where you want the filter.</p>
+          </>
+        ),
+      },
+      {
+        id: 'remove-block-rotate',
+        question: 'What is the difference between removing a friend, blocking and rotating keys?',
+        answer: (
+          <>
+            <p><strong className="font-medium text-foreground">Remove friend:</strong> removes their local contact details and stops automatic friend-backup updates; chat history and rooms are kept. It cannot erase the copy of your public key on their device.</p>
+            <p><strong className="font-medium text-foreground">Block:</strong> filters that account’s messages on this device without changing keys or making a transaction.</p>
+            <p><strong className="font-medium text-foreground">Rotate key:</strong> explicitly creates a new messaging key and can notify remaining contacts, with wallet approvals and applicable fees. It is not triggered by friend removal. Someone who only knows the old public key cannot encrypt to the new key, but retained old keys may still open old-key traffic, and rooms can retain pinned older keys. Rotation does not revoke previous access or guarantee isolation; block unwanted accounts too.</p>
+          </>
+        ),
+      },
+      {
+        id: 'report-message',
+        question: 'How do I report a message inside a room?',
+        answer: (
+          <>
+            <p>Open the message’s context menu (right-click on desktop) and choose “Report to admins”, where available. Room admins can use “Report to owner” to escalate. These are encrypted notifications to the room’s moderators, not automatic punishments or reports to CHEESEHub.</p>
+            <p>Admins can mute members and collapse messages within their permissions; the owner can ban eligible members. Founder protections apply. Moderation changes what compatible clients display or deliver in future—it cannot delete historical chain records or erase copies people already hold.</p>
+          </>
+        ),
+      },
+      {
+        id: 'report-room',
+        question: 'How do I report a public room or its owner to CHEESEHub?',
+        answer: (
+          <>
+            <p>Open the public room’s options and choose “Report group”. Select a reason in the report window and approve the 0.0001 CHEESE report transaction. The window also offers the official Telegram group and an email option.</p>
+            <p>The in-app report records your WAX account, the room reference and a fixed reason code publicly on chain—not private chat text or free-form evidence. It goes to CHEESEHub admins, separately from reports to the room’s own moderators. A report does not automatically hide a room; an admin can suppress its Discover listing, but cannot delete chain history or revoke membership and keys.</p>
+          </>
+        ),
+      },
+    ],
+  },
 ];
 
 export function CryptFaq({ children }: { children: ReactNode }) {
@@ -218,7 +279,7 @@ export function CryptFaq({ children }: { children: ReactNode }) {
         <DialogHeader className="border-b border-cheese/20 p-5 pr-12 text-left sm:p-6 sm:pr-12">
           <DialogTitle className="flex items-center gap-2 text-cheese"><span aria-hidden="true">❓</span> CHEESECrypt FAQ</DialogTitle>
           <DialogDescription>
-            Short answers about encryption, public metadata, keys, costs and CHEESECrypt’s browser-based design.
+            Short answers about encryption, public metadata, keys, costs, blocking, reporting and CHEESECrypt’s browser-based design.
           </DialogDescription>
         </DialogHeader>
         <div className="overflow-y-auto px-5 py-5 sm:px-6">
