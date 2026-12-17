@@ -16,5 +16,10 @@ mkdir -p /tmp/lp-data/days
 LP_HISTORY_DIR=/tmp/lp-data bun run sample.ts
 ```
 
+Alcor positions are valued here from their token amounts and the shared USD
+price table (a token missing from the table uses the pool's own rate). Alcor's
+own `totalValue` is only a fallback, because it drops a leg Alcor cannot price.
+Snapshots already recorded are never re-valued.
+
 The run aborts without writing anything if a tracked pool cannot be read, so a
 partial day is never stored as real data. `FORCE=1` re-records the current day.

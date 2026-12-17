@@ -7,6 +7,7 @@ import {
   assetSymbol,
   alcorCheesePairs,
   buildPoolSnapshot,
+  alcorPositionUsd,
   balanceInRange,
   resolveInRange,
   tickInRange,
@@ -104,6 +105,55 @@ describe('alcorCheesePairs', () => {
     expect(pairs).toHaveLength(0); // no HOLE pools in this fixture
     const asCheese = alcorCheesePairs(pools, undefined, new Map());
     expect(asCheese[0].tvlUsd).toBe(250);
+  });
+});
+
+describe('Alcor positions are valued from their own token amounts', () => {
+  const holePair = venuePair('alcor', pairFor('HOLE', 'hole.cheese'));
+  // Pool 11051 as Alcor served it once it stopped pricing HOLE: 1 CHEESE = 0.343909 HOLE.
+  const pool: RawPool = { id: 11051, fee: 3000, active: true, tokenA: cheese, tokenB: hole, priceA: 0.343909, priceB: 2.90774 };
+  // Alcor's totalValue here is the CHEESE leg alone (93,016.28 × $0.0040577).
+  const position: RawPosition = {
+    owner: 'liquidcheese', liquidity: '10', totalValue: 377.44,
+    amountA: '93016.2800 CHEESE', amountB: '35704.35000000 HOLE',
+  };
+
+  it('counts both legs when Alcor reports only the CHEESE leg', () => {
+    const snap = buildPoolSnapshot(holePair, [{ pool, positions: [position] }], { cheeseUsd: 0.004, pairedUsd: 0.012 });
+    // 93,016.28 × 0.004 + 35,704.35 × 0.012
+    expect(snap.usd).toBeCloseTo(372.0651 + 428.4522, 3);
+    expect(snap.providers[0].usd).toBeCloseTo(800.5173, 3);
+  });
+
+  it('values a token with no USD price at the pool\'s own rate, without doubling', () => {
+    const snap = buildPoolSnapshot(holePair, [{ pool, positions: [position] }], { cheeseUsd: 0.004 });
+    // HOLE = 0.004 ÷ 0.343909 per token.
+    expect(snap.usd).toBeCloseTo(372.0651 + 35704.35 * (0.004 / 0.343909), 3);
+    // A position sitting entirely in CHEESE is worth its CHEESE, not twice that.
+    expect(alcorPositionUsd(100, 0, { cheeseUsd: 0.004 }, 0.343909)).toBeCloseTo(0.4, 10);
+    expect(alcorPositionUsd(0, 50, { pairedUsd: 0.012 })).toBeCloseTo(0.6, 10);
+  });
+
+  it('derives the base price from the paired one when only that is known', () => {
+    expect(alcorPositionUsd(100, 50, { pairedUsd: 0.012 }, 0.5)).toBeCloseTo(100 * 0.006 + 50 * 0.012, 10);
+  });
+
+  it('keeps Alcor\'s figure only when a held leg cannot be priced at all', () => {
+    expect(alcorPositionUsd(100, 50, {}, 0.343909)).toBeUndefined();
+    expect(alcorPositionUsd(100, 50, { cheeseUsd: 0.004 })).toBeUndefined();
+    expect(alcorPositionUsd(0, 0, { cheeseUsd: 0.004, pairedUsd: 0.012 })).toBeUndefined();
+    const snap = buildPoolSnapshot(holePair, [{ pool: { ...pool, priceA: undefined }, positions: [position] }], { cheeseUsd: 0.004 });
+    expect(snap.usd).toBeCloseTo(377.44, 2);
+  });
+
+  it('counts an unpriced reserve at the pool rate when choosing pairs to record', () => {
+    const pairs = alcorCheesePairs(
+      [{ ...pool, tvlUSD: 372, tokenA: { ...cheese, quantity: 100000 }, tokenB: { ...hole, quantity: 34390.9 } }],
+      undefined,
+      new Map([['CHEESE-cheeseburger', 0.004]]),
+    );
+    // 100,000 × 0.004 on each side of a balanced pool.
+    expect(pairs[0].tvlUsd).toBeCloseTo(800, 3);
   });
 });
 

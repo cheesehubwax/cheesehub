@@ -404,8 +404,10 @@ export function alcorPairVolume(pools: RawPool[], base: LpToken = CHEESE_TOKEN):
  *
  * TVL is derived from the pool reserves and the given USD prices — Alcor's own
  * `tvlUSD` is not trustworthy (it reports 0 for real pools, e.g. HOLE/CHEESE
- * pool 11051 with ~$2,300 of positions). Alcor's figure is only a fallback for
- * tokens with no known USD price.
+ * pool 11051 with ~$2,300 of positions, and later counted only its CHEESE leg).
+ * A leg without a USD price is valued at the pool's own exchange rate against
+ * the priced leg. Alcor's figure is only a fallback when neither token has a
+ * known USD price.
  */
 export function alcorCheesePairs(
   pools: RawPool[],
@@ -418,8 +420,13 @@ export function alcorCheesePairs(
     return price && price > 0 ? price : undefined;
   };
   const poolTvlUsd = (pool: RawPool): number => {
-    const a = priceOf(pool.tokenA);
-    const b = priceOf(pool.tokenB);
+    let a = priceOf(pool.tokenA);
+    let b = priceOf(pool.tokenB);
+    // priceA is tokenA in tokenB, so 1 B is worth (USD of A) ÷ priceA.
+    const rateA = Number(pool.priceA);
+    const rateB = Number(pool.priceB);
+    if (a !== undefined && b === undefined && rateA > 0 && Number.isFinite(rateA)) b = a / rateA;
+    else if (b !== undefined && a === undefined && rateB > 0 && Number.isFinite(rateB)) a = b / rateB;
     const qtyA = Number(pool.tokenA?.quantity ?? 0);
     const qtyB = Number(pool.tokenB?.quantity ?? 0);
     let derived = 0;
@@ -484,6 +491,40 @@ export function positionUsdValue(
   if (cheeseUsd && cheeseUsd > 0) return cheese * cheeseUsd * 2;
   if (pairedUsd && pairedUsd > 0) return paired * pairedUsd * 2;
   return 0;
+}
+
+/**
+ * USD value of one Alcor position from its own token amounts, or undefined when
+ * it cannot be valued here.
+ *
+ * Alcor's `totalValue` is not used when this returns a figure: it silently
+ * drops a leg Alcor has no route to price (the CHEESE/HOLE pool lost half its
+ * recorded value on 23 Nov 2026 with no liquidity leaving). Each leg is valued
+ * with the shared USD price table, the same one Taco and Defibox use. A leg
+ * missing from the table is valued at this pool's own exchange rate against the
+ * other leg (`priceInPaired` = paired token per 1 CHEESE); it is never doubled,
+ * because a concentrated position can sit entirely in one token.
+ */
+export function alcorPositionUsd(
+  cheese: number,
+  paired: number,
+  prices: { cheeseUsd?: number; pairedUsd?: number },
+  priceInPaired?: number,
+): number | undefined {
+  const known = (value: number | undefined): number | undefined =>
+    value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
+  let cheeseUsd = known(prices.cheeseUsd);
+  let pairedUsd = known(prices.pairedUsd);
+  const rate = known(priceInPaired);
+  if (cheeseUsd !== undefined && pairedUsd === undefined && rate !== undefined) pairedUsd = cheeseUsd / rate;
+  else if (pairedUsd !== undefined && cheeseUsd === undefined && rate !== undefined) cheeseUsd = pairedUsd * rate;
+  const heldCheese = Math.max(0, cheese);
+  const heldPaired = Math.max(0, paired);
+  // A leg that is not held needs no price.
+  if (heldCheese > 0 && cheeseUsd === undefined) return undefined;
+  if (heldPaired > 0 && pairedUsd === undefined) return undefined;
+  if (!(heldCheese > 0) && !(heldPaired > 0)) return undefined;
+  return heldCheese * (cheeseUsd ?? 0) + heldPaired * (pairedUsd ?? 0);
 }
 
 /* -------------------------------------------------------- in-range resolution */
@@ -607,9 +648,10 @@ function finaliseProviders(byAccount: Map<string, LpProviderRow>): LpProviderRow
  * Aggregate the open positions of one Alcor pair into a day snapshot.
  *
  * Open positions count whether or not they are in range: the funds sit in the
- * pool either way, which is what Alcor's own totals reflect. USD value comes
- * from each position's current `totalValue`, falling back to `depositedUSDTotal`
- * only when the API omits it. Positions with no liquidity, closed positions and
+ * pool either way, which is what Alcor's own totals reflect. USD value is worked
+ * out here from each position's token amounts (`alcorPositionUsd`); Alcor's
+ * `totalValue`, then `depositedUSDTotal`, are used only for a position that
+ * cannot be valued that way. Positions with no liquidity, closed positions and
  * ownerless rows are dropped.
  *
  * The in-range count is worked out from the pool's tick against each position's
@@ -631,6 +673,8 @@ export function buildPoolSnapshot(
 
   for (const { pool, positions: rows } of pools) {
     const cheeseFirst = cheeseIsTokenA(pool, base);
+    // Paired token per 1 base token in this fee tier, for a leg with no USD price.
+    const poolRate = Number(cheeseFirst ? pool.priceA : pool.priceB);
 
     for (const row of rows) {
       const account = (row.owner ?? '').trim();
@@ -638,7 +682,7 @@ export function buildPoolSnapshot(
       if (row.closed === true) continue;
       if (!(Number(row.liquidity ?? 0) > 0)) continue;
 
-      const usd = Number(row.totalValue ?? row.depositedUSDTotal ?? 0);
+      const alcorUsd = Number(row.totalValue ?? row.depositedUSDTotal ?? 0);
       const amountA = assetAmount(row.amountA);
       const amountB = assetAmount(row.amountB);
       // Prefer the asset symbol when present — it is authoritative about which
@@ -647,6 +691,7 @@ export function buildPoolSnapshot(
       const cheeseSideIsA = symbolA ? symbolA === base.symbol.toUpperCase() : cheeseFirst;
       const cheese = cheeseSideIsA ? amountA : amountB;
       const paired = cheeseSideIsA ? amountB : amountA;
+      const usd = alcorPositionUsd(cheese, paired, prices, poolRate) ?? alcorUsd;
 
       if (!(usd > 0) && !(cheese > 0) && !(paired > 0)) continue;
 
