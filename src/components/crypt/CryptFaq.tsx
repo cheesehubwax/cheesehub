@@ -118,6 +118,18 @@ const faqGroups: FaqGroup[] = [
     title: '3. Cryptography, trust & keys',
     entries: [
       {
+        id: 'tweetnacl-choice',
+        question: 'Why does CHEESECrypt use TweetNaCl, and are upgrades planned?',
+        answer: (
+          <>
+            <p>TweetNaCl provides a small, open-source implementation of established encryption tools that run locally in your browser. Its JavaScript implementation has undergone an independent security audit. The age of a library alone does not tell you whether its encryption is secure; an audit of the library is not an audit of CHEESECrypt’s complete messaging protocol.</p>
+            <p>It is a low-level cryptography library, not a complete secure messenger. Its documented limits include no secret-key commitment (a specially constructed ciphertext can be valid under different keys) and no guarantee of constant-time execution or complete memory erasure in JavaScript. CHEESECrypt’s masked keys and lock controls are best-effort safeguards, not a cure for those limits.</p>
+            <p>CHEESECrypt is keeping TweetNaCl for now. An encryption upgrade is being considered as part of the privacy and security roadmap.</p>
+            <FurtherReading><ExternalLink href="https://github.com/dchest/tweetnacl-js#readme">TweetNaCl documentation, audit and security considerations</ExternalLink>.</FurtherReading>
+          </>
+        ),
+      },
+      {
         id: 'private-key-storage',
         question: 'How are my private messaging keys protected on my device?',
         answer: (
