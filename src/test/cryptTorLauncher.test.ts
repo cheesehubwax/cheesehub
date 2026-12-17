@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const launcher = readFileSync('public/downloads/start-tor-helper.bat', 'utf8');
@@ -23,5 +26,52 @@ describe('Windows Tor helper launcher safeguards', () => {
     expect(launcher.indexOf('pause >nul')).toBeLessThan(run);
     expect(commands).toContain('if errorlevel 1 goto failed');
     expect(commands).toContain('pause');
+  });
+});
+
+describe('Mac Tor helper launcher safeguards', () => {
+  const mac = readFileSync('public/downloads/start-tor-helper.command', 'utf8');
+
+  it('ships exact sources in a ZIP with executable Mac permissions', () => {
+    execFileSync('python3', ['-c', `
+from pathlib import Path
+from zipfile import ZipFile
+d = Path('public/downloads')
+with ZipFile(d / 'cheesecrypt-tor-helper-mac.zip') as z:
+    assert z.testzip() is None
+    assert set(z.namelist()) == {'cheesecrypt-tor-helper-mac/start-tor-helper.command', 'cheesecrypt-tor-helper-mac/cheesecrypt-tor-proxy-v1.8.mjs'}
+    for i in z.infolist():
+        assert z.read(i) == (d / Path(i.filename).name).read_bytes()
+        assert i.create_system == 3
+    assert (z.getinfo('cheesecrypt-tor-helper-mac/start-tor-helper.command').external_attr >> 16) & 0o777 == 0o755
+`]);
+  });
+
+  it.each(['success', 'old-node', 'missing-helper', 'helper-error'])('handles %s without installing Tor or retrying', scenario => {
+    const folder = mkdtempSync(join(tmpdir(), 'crypt mac launcher '));
+    try {
+      writeFileSync(join(folder, 'start-tor-helper.command'), mac);
+      writeFileSync(join(folder, 'node'), `#!/bin/bash\nif [ "$1" = '-e' ]; then exit ${scenario === 'old-node' ? 1 : 0}; fi\nprintf '%s\\n' "$1" >> "$CALLS"\nexit ${scenario === 'helper-error' ? 7 : 0}\n`);
+      chmodSync(join(folder, 'node'), 0o755);
+      if (scenario !== 'missing-helper') writeFileSync(join(folder, 'cheesecrypt-tor-proxy-v1.8.mjs'), 'test fixture');
+      const calls = join(folder, 'calls');
+      const result = spawnSync('/bin/bash', [join(folder, 'start-tor-helper.command')], { input: '\n\n', encoding: 'utf8', env: { ...process.env, PATH: `${folder}:/usr/bin:/bin`, CALLS: calls } });
+      expect(result.status).toBe(scenario === 'success' ? 0 : scenario === 'helper-error' ? 7 : 1);
+      if (scenario === 'old-node' || scenario === 'missing-helper') {
+        expect(() => readFileSync(calls)).toThrow();
+        expect(result.stdout).toContain(scenario === 'old-node' ? 'Node.js 18 or newer is required' : 'was not found');
+      } else {
+        expect(readFileSync(calls, 'utf8')).toBe('cheesecrypt-tor-proxy-v1.8.mjs\n');
+        expect(result.stdout).toContain('This launcher does not start, install or stop Tor.');
+        if (scenario === 'helper-error') expect(result.stdout).toContain('does not retry');
+      }
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  it('waits for manual confirmation and never contains Tor-management commands', () => {
+    const run = mac.indexOf("node 'cheesecrypt-tor-proxy-v1.8.mjs'");
+    expect(mac.indexOf('read -r _', mac.indexOf('Open Tor Browser yourself'))).toBeLessThan(run);
+    expect(mac).not.toMatch(/^\s*(?:open|brew|curl|sudo|kill|tor|osascript|xattr)\b/m);
+    expect(mac.match(/^node '.*\.mjs'$/gm)).toHaveLength(1);
   });
 });

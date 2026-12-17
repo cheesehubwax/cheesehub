@@ -85,6 +85,8 @@ describe('privacy checkbox persistence', () => {
     const launcher = screen.getByRole('link', { name: 'Download the Windows launcher' });
     expect(launcher.getAttribute('download')).toBe('start-tor-helper.bat');
     expect(launcher.getAttribute('href')).toContain('downloads/start-tor-helper.bat');
+    expect(screen.getByRole('link', { name: 'Download the Mac bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
+    expect(screen.getByRole('link', { name: 'Download the Mac launcher (.command)' })).toHaveAttribute('download', 'start-tor-helper.command');
     expect(screen.getByText('node cheesecrypt-tor-proxy-v1.8.mjs', { exact: false })).toBeInTheDocument();
   });
 });

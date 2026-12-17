@@ -45,8 +45,10 @@ it('offers recovery while locked without invoking wallet unlock', () => {
   expect(screen.getByRole('button', { name: 'Unlock saved key with Anchor' })).toBeEnabled();
 });
 
-it('provides both downloads before entering the first-run privacy setup', () => {
+it('provides Windows and both Mac downloads before entering the first-run privacy setup', () => {
   render(<CryptPrivacyGate onDone={vi.fn()} />);
   expect(screen.getByRole('link', { name: 'Download the helper' })).toHaveAttribute('download', 'cheesecrypt-tor-proxy-v1.8.mjs');
   expect(screen.getByRole('link', { name: 'Download the Windows launcher (.bat)' })).toHaveAttribute('href', `${import.meta.env.BASE_URL}downloads/start-tor-helper.bat`);
+  expect(screen.getByRole('link', { name: 'Download the Mac launcher (.command)' })).toHaveAttribute('download', 'start-tor-helper.command');
+  expect(screen.getByRole('link', { name: 'Download the Mac bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
 });
