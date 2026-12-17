@@ -45,10 +45,12 @@ it('offers recovery while locked without invoking wallet unlock', () => {
   expect(screen.getByRole('button', { name: 'Unlock saved key with Anchor' })).toBeEnabled();
 });
 
-it('provides Windows and both Mac downloads before entering the first-run privacy setup', () => {
+it('provides Windows and only the ZIP-based Mac download before entering the first-run privacy setup', () => {
   render(<CryptPrivacyGate onDone={vi.fn()} />);
   expect(screen.getByRole('link', { name: 'Download the helper' })).toHaveAttribute('download', 'cheesecrypt-tor-proxy-v1.8.mjs');
   expect(screen.getByRole('link', { name: 'Download the Windows launcher (.bat)' })).toHaveAttribute('href', `${import.meta.env.BASE_URL}downloads/start-tor-helper.bat`);
-  expect(screen.getByRole('link', { name: 'Download the Mac launcher (.command)' })).toHaveAttribute('download', 'start-tor-helper.command');
-  expect(screen.getByRole('link', { name: 'Download the Mac bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
+  expect(screen.getByRole('link', { name: 'Download the Mac helper bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
+  expect(screen.getByText(/the ZIP is the only Mac download/i)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Download the Mac launcher (.command)' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/chmod \+x/)).not.toBeInTheDocument();
 });

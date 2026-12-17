@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,18 +30,23 @@ describe('Windows Tor helper launcher safeguards', () => {
 });
 
 describe('Mac Tor helper launcher safeguards', () => {
-  const mac = readFileSync('public/downloads/start-tor-helper.command', 'utf8');
+  const mac = readFileSync('scripts/start-tor-helper.command', 'utf8');
 
-  it('ships exact sources in a ZIP with executable Mac permissions', () => {
+  it('ships exact sources only in a ZIP with executable Mac permissions', () => {
+    expect(existsSync('public/downloads/start-tor-helper.command')).toBe(false);
     execFileSync('python3', ['-c', `
 from pathlib import Path
 from zipfile import ZipFile
 d = Path('public/downloads')
+sources = {
+    'start-tor-helper.command': Path('scripts/start-tor-helper.command'),
+    'cheesecrypt-tor-proxy-v1.8.mjs': d / 'cheesecrypt-tor-proxy-v1.8.mjs',
+}
 with ZipFile(d / 'cheesecrypt-tor-helper-mac.zip') as z:
     assert z.testzip() is None
     assert set(z.namelist()) == {'cheesecrypt-tor-helper-mac/start-tor-helper.command', 'cheesecrypt-tor-helper-mac/cheesecrypt-tor-proxy-v1.8.mjs'}
     for i in z.infolist():
-        assert z.read(i) == (d / Path(i.filename).name).read_bytes()
+        assert z.read(i) == sources[Path(i.filename).name].read_bytes()
         assert i.create_system == 3
     assert (z.getinfo('cheesecrypt-tor-helper-mac/start-tor-helper.command').external_attr >> 16) & 0o777 == 0o755
 `]);

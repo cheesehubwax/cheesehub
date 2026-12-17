@@ -24,7 +24,7 @@ Open tasks only. Completed work lives in git history.
 
 ## Existing verification and activation tasks
 
-- [ ] Tor helper Mac launcher: verify Finder double-click startup and macOS security prompts on Intel and Apple Silicon Macs with Node.js and manually connected Tor. Seventeen focused tests pass, including single-launch/prerequisite/failure checks and exact ZIP sources/executable permissions; desktop/phone Chromium downloads match the shipped files. Real macOS/Tor execution is unavailable in this sandbox.
+- [ ] Tor helper Mac ZIP launcher: verify Finder double-click startup and macOS security prompts on Intel and Apple Silicon Macs with Node.js and manually connected Tor. Seventeen focused tests pass, including single-launch/prerequisite/failure checks and exact ZIP sources/executable permissions; desktop/phone Chromium downloads match the shipped files. Real macOS/Tor execution is unavailable in this sandbox.
 
 - [ ] CHEESECrypt automatic friend backups: verify a real friendship acceptance and physical friends-folder write in the user's browser on their PC. Folder permission, silent saving, click-only fallback, Skip and public-key download are covered by tests and a Chromium check with simulated folder handles; a real wallet and local disk are unavailable here.
 
