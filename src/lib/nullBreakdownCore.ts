@@ -28,6 +28,7 @@ export const NULL_CONTRACTS = [
   { account: 'cheesefeefee', displayName: 'cheesefeefee' },
   { account: 'cheesepowerz', displayName: 'cheesepowerz' },
   { account: 'ram.chz', displayName: 'ram.chz' },
+  { account: 'rambo.chz', displayName: 'RAMbot' },
   { account: 'cheesebannad', displayName: 'cheesebannad' },
   { account: 'cheesenftwax', displayName: 'cheesenftwax' },
   { account: CRYPT_ROUTER, displayName: 'CHEESECrypt' },
@@ -292,7 +293,7 @@ export function earliestPerRow(
  */
 export function validateCheckpoint(raw: unknown, nowMs = Date.now()): NullCheckpoint | null {
   if (!raw || typeof raw !== 'object') return null;
-  const c = raw as Partial<NullCheckpoint>;
+  let c = raw as Partial<NullCheckpoint>;
   if (c.version !== CHECKPOINT_VERSION) return null;
   const cutoff = isoMs(c.cutoff);
   const builtAt = isoMs(c.builtAt);
@@ -300,6 +301,13 @@ export function validateCheckpoint(raw: unknown, nowMs = Date.now()): NullCheckp
   if (cutoff !== monthStartMs(cutoff) || cutoff > builtAt || cutoff > nowMs) return null;
   if (!isUnits(c.allSenders)) return null;
   if (!c.contracts || typeof c.contracts !== 'object') return null;
+  // Chain get_account confirms rambo.chz was created at this UTC instant.
+  // Older checkpoints cannot contain its transfers: extend only those with
+  // a zero baseline, keeping the existing fast path without inventing history.
+  if (!Object.prototype.hasOwnProperty.call(c.contracts, 'rambo.chz') &&
+      cutoff <= Date.parse('2026-12-10T06:38:01.500Z')) {
+    c = { ...c, contracts: { ...c.contracts, 'rambo.chz': { total: 0, firstSeen: null } } };
+  }
   if (!Array.isArray(c.months)) return null;
 
   const sums: Record<string, number> = {};

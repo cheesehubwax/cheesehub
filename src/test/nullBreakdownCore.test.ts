@@ -61,6 +61,18 @@ const build = (records: NullActionRecord[], cutoffMs: number, previous: NullChec
 };
 
 describe('counting rules', () => {
+  it('counts only RAMbot transfers to eosio.null and keeps ram.chz separate', () => {
+    const { rows } = computeRowFigures({ checkpoint: null, nowMs: DEC + DAY_MS, executions: execs([
+      record('rambo.chz', 12.5, DEC + 1000),
+      record('rambo.chz', 7, DEC + 2000, { to: 'xcheeseliqst' }),
+      record('ram.chz', 3, DEC + 3000),
+    ]) });
+    expect(rows.find((r) => r.contract === 'rambo.chz')).toMatchObject({
+      displayName: 'RAMbot', amount: 12.5, amount24h: 12.5, amount7d: 12.5, amount30d: 12.5,
+    });
+    expect(rows.find((r) => r.contract === 'ram.chz')?.amount).toBe(3);
+  });
+
   it('keeps the CHEESECrypt memo labels in step with the messenger constants', () => {
     expect([...CRYPT_MEMO_EXACT].sort()).toEqual([FEE_MEMO, KEY_CREATION_MEMO, 'GPK messaging fee'].sort());
     expect([...CRYPT_MEMO_PREFIXES].sort()).toEqual(
@@ -102,6 +114,28 @@ describe('counting rules', () => {
 });
 
 describe('checkpoint', () => {
+  it('extends checkpoints from before RAMbot existed without changing or mutating their totals', () => {
+    const old = build([record('ram.chz', 3, NOV + 1000)], DEC);
+    delete old.contracts['rambo.chz'];
+    const accepted = validateCheckpoint(old, DEC + DAY_MS)!;
+    expect(accepted).not.toBeNull();
+    expect(accepted.contracts['rambo.chz']).toEqual({ total: 0, firstSeen: null });
+    expect(old.contracts['rambo.chz']).toBeUndefined();
+    expect(accepted.allSenders).toBe(old.allSenders);
+    const { rows } = computeRowFigures({ checkpoint: accepted, nowMs: DEC + 20 * DAY_MS,
+      executions: execs([record('rambo.chz', 5, DEC + 12 * DAY_MS)]) });
+    expect(rows.find((r) => r.contract === 'rambo.chz')?.amount).toBe(5);
+  });
+
+  it('rejects a missing RAMbot baseline after its creation or a contradictory earlier aggregate', () => {
+    const later = build([record('rambo.chz', 5, DEC + 12 * DAY_MS)], JAN);
+    delete later.contracts['rambo.chz'];
+    expect(validateCheckpoint(later, JAN + DAY_MS)).toBeNull();
+    const inconsistent = build([record('rambo.chz', 5, NOV + DAY_MS)], DEC);
+    delete inconsistent.contracts['rambo.chz'];
+    expect(validateCheckpoint(inconsistent, DEC + DAY_MS)).toBeNull();
+  });
+
   const history = [
     record('cheesenftwax', 100, NOV - 40 * DAY_MS),
     record('cheesenftwax', 50, NOV + 5 * DAY_MS),
