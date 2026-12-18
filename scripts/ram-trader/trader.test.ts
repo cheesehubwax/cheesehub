@@ -262,12 +262,12 @@ describe('live cycle', () => {
     expect(w.sent).toEqual([]);
   });
 
-  test('profitable RAM is sold, the profit split 50/50, then the due buy made', async () => {
+  test('a sale inside the buy cooldown confirms the profit split before one replacement buy and resets the timer', async () => {
     const w = world({ chain: { wallet: ['4950.0000 CHEESE'], ramQuota: 4_399 + 340_000 } });
     let state = initState(w.statePath, ACCOUNT);
     const old = createHash('sha256').update('old buy').digest('hex');
-    state = beginPending(state, { kind: 'buy', txId: old, createdAtMs: HEAD_MS - 10 * DAY, expiresAtMs: HEAD_MS - 10 * DAY + 60_000 });
-    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - 10 * DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    state = beginPending(state, { kind: 'buy', txId: old, createdAtMs: HEAD_MS - DAY, expiresAtMs: HEAD_MS - DAY + 60_000 });
+    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
     saveState(w.statePath, state);
 
     expect(await runCycle(w.deps, newMemory())).toEqual(['sell:executed', 'distribute:executed', 'buy:executed']);
@@ -284,6 +284,32 @@ describe('live cycle', () => {
     expect(w.sent[1]!.actions.map((action) => action.data.to)).toEqual(['eosio.null', 'xcheeseliqst']);
     expect(after.tranches).toHaveLength(1);
     expect(after.tranches[0]!.boughtAtMs).toBe(HEAD_MS);
+    expect(after.nextBuyCheckAtMs).toBe(HEAD_MS + 3 * DAY);
+    expect(w.sent[2]!.actions[0]!.data.quantity).toBe('100.0000 CHEESE');
+    expect(await runCycle(w.deps, newMemory())).toEqual([]);
+  });
+
+  test.each(['reject', 'never-settles'] as const)('a %s profit distribution blocks re-buy; restart distributes before buying', async (fate) => {
+    const w = world({ chain: { wallet: ['4950.0000 CHEESE'], ramQuota: 4_399 + 340_000 }, fates: ['execute', fate] });
+    let state = initState(w.statePath, ACCOUNT);
+    const old = createHash('sha256').update('recent buy').digest('hex');
+    state = applyConfirmedBuy(state, { txId: old, blockTimeMs: HEAD_MS - DAY, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    saveState(w.statePath, state);
+    if (fate === 'reject') {
+      expect(await runCycle(w.deps, newMemory())).toEqual(['sell:executed', 'distribute:absent']);
+    } else {
+      await expect(runCycle(w.deps, newMemory())).rejects.toBeInstanceOf(RetryLater);
+      const pending = loadState(w.statePath, ACCOUNT).pending!;
+      // Resolve the earlier attempt as absent on restart, never rebroadcast it.
+      w.txs.get(pending.txId)!.fate = 'reject';
+    }
+    expect(w.sent).toHaveLength(2);
+    expect(loadState(w.statePath, ACCOUNT).nextBuyCheckAtMs).toBe(HEAD_MS);
+    const events = await runCycle(w.deps, newMemory());
+    expect(events.slice(-2)).toEqual(['distribute:executed', 'buy:executed']);
+    expect(w.sent[2]!.actions.map((action) => action.data.to)).toEqual(['eosio.null', 'xcheeseliqst']);
+    expect(w.sent[3]!.actions[0]!.data.to).toBe('ram.chz');
+    expect(loadState(w.statePath, ACCOUNT).nextBuyCheckAtMs).toBe(HEAD_MS + 3 * DAY);
   });
 
   test('a top-up above 5,000 CHEESE is never split away', async () => {

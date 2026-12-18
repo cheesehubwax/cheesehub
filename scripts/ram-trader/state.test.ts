@@ -97,9 +97,9 @@ describe('confirmed sales', () => {
     expect(state.tranches.map((t) => t.id)).toEqual([tx(2)]);
     expect(realisedProfitUnits(state)).toBe(12_345n);
     expect(state.totals).toMatchObject({ saleCount: 1, soldUnits: 1_012_345n, bytesSold: 300_000n, soldCostBasisUnits: 1_000_000n });
-    // A sale never touches the buy timers.
+    // A sale makes a replacement buy due, without inventing a successful buy.
     expect(state.lastSuccessfulBuyAtMs).toBe(NOW + BUY_INTERVAL_MS);
-    expect(state.nextBuyCheckAtMs).toBe(NOW + 2 * BUY_INTERVAL_MS);
+    expect(state.nextBuyCheckAtMs).toBe(NOW + 100 * HOUR);
   });
 
   test('a partial sale keeps the remaining bytes and cost basis on the same tranche', () => {

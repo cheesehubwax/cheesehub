@@ -50,6 +50,24 @@ describe('buy decisions on live figures', () => {
     expect(report.buy!.decision).toEqual({ action: 'wait', reason: 'not-due', nextCheckAtMs: HEAD_MS - HOUR + BUY_RETRY_MS });
   });
 
+  test('a confirmed sale bypasses the previous buy cooldown but preserves reserve checks and retry timing', async () => {
+    const bought = buy(createInitialState(ACCOUNT), 1, HEAD_MS - HOUR, 1_000_000n, 340_000n);
+    const sold = applyConfirmedSale(bought, {
+      txId: tx(2), blockTimeMs: HEAD_MS, irreversible: true, bytes: 340_000n, payoutUnits: 1_020_000n,
+    });
+    expect((await run(sold)).buy!.decision).toMatchObject({ action: 'buy', cheeseUnits: 1_000_000n });
+    expect((await run(sold, { liquidWax: ['114.00000000 WAX'] })).buy!.decision)
+      .toMatchObject({ action: 'wait', reason: 'reserve' });
+    const deferred = applyDeferredBuy(sold, HEAD_MS);
+    expect((await run(deferred)).buy!.decision).toMatchObject({ action: 'wait', reason: 'not-due' });
+    const snapshot = await snapshotOf();
+    const later = inspect({ state: deferred, ledgerSource: 'file', snapshot: {
+      ...snapshot, headBlockTimeMs: HEAD_MS + BUY_RETRY_MS,
+      votes: { ...snapshot.votes, lastClaimAtMs: HEAD_MS + BUY_RETRY_MS },
+    } });
+    expect(later.buy!.decision).toMatchObject({ action: 'buy', cheeseUnits: 1_000_000n });
+  });
+
   test('vote rewards are claimed first only when a buy is due and the contract cooldown has passed', async () => {
     // Last claim 24h05m ago: past 24 hours but inside the contract's 87,000-second cooldown.
     const inside = Math.floor((HEAD_MS - (24 * HOUR + 5 * 60_000)) / 1000);

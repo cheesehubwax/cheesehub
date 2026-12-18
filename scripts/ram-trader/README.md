@@ -1,6 +1,6 @@
 # RAM/CHEESE Trader
 
-A **self-hosted, non-custodial** RAM/CHEESE trader you start yourself on your own computer. It buys RAM from `ram.chz` with CHEESE every 72 hours, sells RAM back when a lot clears the 1% profit hurdle, and splits trading profit above 5,000 CHEESE 50/50 between `eosio.null` and `xcheeseliqst`.
+A **self-hosted, non-custodial** RAM/CHEESE trader you start yourself on your own computer. It buys RAM from `ram.chz` with CHEESE every 72 hours or immediately after a confirmed profitable sale, sells RAM back when a lot clears the 1% profit hurdle, and splits trading profit above 5,000 CHEESE 50/50 between `eosio.null` and `xcheeseliqst` before buying again.
 
 It signs only with a dedicated permission (default `ramtrader`) that is linked to exactly `cheeseburger::transfer`, `eosio::ramtransfer` and `ram.chz::claimvotes`. It refuses owner/active, a key that is on any other permission, and any extra or missing link. CHEESEHub does not host, run or hold anything for it.
 
@@ -25,8 +25,8 @@ Each cycle, from fresh chain reads:
 2. Checks the key and permission on chain.
    - If something below is about to be signed and the account has under 6,000 µs of CPU, it first rents CPU through CHEESEUp (see "CPU top-up").
 3. Sells profitable RAM, oldest lot first (up to 3 sales a cycle, each from a fresh read). A sale that does not go through pauses sales for 6 hours in that run.
-4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split.
-5. When a buy is due: claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier. A buy that cannot happen is retried in 24 hours.
+4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split. A failed or unresolved distribution blocks the buy until the distribution confirms and no split remains due.
+5. When a buy is due (including immediately after a confirmed sale): claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier, up to 100 CHEESE. At most one buy per cycle, even after multiple sales. The 72-hour timer starts from the confirmed buy. A buy that cannot happen is retried in 24 hours.
 
 ### Windows launcher
 
@@ -65,7 +65,7 @@ Tested policy, local ledger and read-only dry run (Stages 1–3) are described b
 
 - CHEESE uses integer 0.0001 units and WAX uses integer 0.00000001 units; no floating-point token math.
 - Equal-weight Bancor RAM buy estimates, with conservative spread, slippage and network-fee deductions.
-- 72-hour spacing after successful buys. Deferred buys retry after 24 hours without resetting the successful-buy timer.
+- Normal buys have 72-hour spacing; confirmed sales make a replacement buy due immediately, after confirmed due profit distribution. Deferred buys retry after 24 hours without resetting the successful-buy timer.
 - Vote rewards are claimed only when a buy is due. The live contract cooldown must be supplied when it exceeds 24 hours; after a claim, the caller must refresh reserves and plan again.
 - Reserve tiers: 100 / 50 / 25 / 15 CHEESE at 300 / 200 / 150 / 115 WAX. Every quote also has to preserve the contract's 100 WAX floor and reserve buffer, so a tier can safely defer.
 - FIFO tranche accounting with a 1% minimum profit hurdle and confirmed transaction IDs.
@@ -81,7 +81,7 @@ All prices and payouts are estimates until a transaction is confirmed. The on-ch
 - **What it records:** open RAM tranches oldest-first (confirmed bytes, remaining CHEESE cost basis, buy transaction ID and block time), the last successful buy, the next buy check, lifetime CHEESE bought/sold, lifetime CHEESE sent to `eosio.null` and `xcheeseliqst`, and CPU top-ups (count, CHEESE paid, time of the last one).
 - **Format version 2:** a ledger written before CPU top-ups existed (version 1) is still read, after passing its own checksum, and is saved as version 2 from then on. An older copy of the trader refuses a version 2 file.
 - **Confirmed transactions only:** the ledger changes through receipts for transactions that are already irreversible. Amounts come from the receipt, never from a quote. A transaction ID can be recorded once.
-- **Timers:** a confirmed buy sets the next check to its block time + 72 hours. A deferral sets it to now + 24 hours and leaves the last successful buy alone. Sales never move either timer.
+- **Timers:** a confirmed buy sets the next check to its block time + 72 hours. A deferral sets it to now + 24 hours and leaves the last successful buy alone. A confirmed sale sets the next check to its block time, bypassing the prior buy cooldown; this eligibility survives restarts in the existing ledger format.
 - **Sales:** confirmed bytes are released oldest-first; a partial sale keeps the remaining bytes and cost basis on the same tranche.
 - **Pending marker:** saved before any broadcast. While it exists nothing else may be recorded or signed. It clears when its own confirmed receipt is applied, or once the transaction's expiry is irreversible and it is proven absent from the chain. It is never retried automatically.
 - **Safe files:** saves go to a synced temporary file, then an atomic rename, then a read-back. The previous version is kept as `state.json.bak`. Amounts are whole-number strings and the file carries a checksum.

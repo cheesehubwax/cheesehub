@@ -9,7 +9,8 @@
  *      rent CPU through CHEESEUp (at most one confirmed top-up per 6 hours);
  *   2. sell profitable RAM, oldest lot first;
  *   3. split recorded trading profit held above working capital;
- *   4. when a buy is due: claim ram.chz vote rewards if eligible, then buy.
+ *   4. when a buy is due (including after a sale): claim eligible vote rewards,
+ *      then buy, but only after all due profit distribution is confirmed.
  *
  * Every transaction follows the same path: sign locally, save its ID to the
  * ledger, send it once, then prove on chain that it executed irreversibly or
@@ -220,9 +221,16 @@ export async function runCycle(deps: TraderDeps, memory: Memory): Promise<string
   const split = report.distributionNow;
   if (split !== null && split.excessUnits > 0n) {
     deps.log(`Splitting ${cheese(split.excessUnits)} of trading profit: ${cheese(split.nulledUnits)} nulled, ${cheese(split.xcheeseUnits)} to xcheeseliqst.`);
-    await execute('distribute', distributionActions(deps.account, deps.permission, split));
+    const outcome = await execute('distribute', distributionActions(deps.account, deps.permission, split));
     report = await look();
     if (blocked()) return events;
+    if (outcome !== 'executed') {
+      deps.log('Profit distribution did not execute. Leaving the buy due for a later cycle, after distribution succeeds.');
+      return events;
+    }
+    if (report.distributionNow !== null && report.distributionNow.excessUnits > 0n) {
+      throw new RetryLater('Profit distribution is still due on the refreshed balances. No buy will be signed until it is cleared.');
+    }
   }
 
   // 4. The buy, when one is due.

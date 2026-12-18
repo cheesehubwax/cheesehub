@@ -387,6 +387,8 @@ export function applyConfirmedSale(state: TraderState, receipt: SaleReceipt): Tr
   next.totals.soldUnits += receipt.payoutUnits;
   next.totals.bytesSold += receipt.bytes;
   next.totals.soldCostBasisUnits += releasedBasis;
+  // Persist replacement-buy eligibility so a restart cannot lose it.
+  next.nextBuyCheckAtMs = receipt.blockTimeMs;
   return finish(next);
 }
 

@@ -190,7 +190,9 @@ export function inspect(input: DryRunInput): DryRunReport {
     const due = isBuyCheckDue(state, nowMs);
     const live = planBuyCycle({
       ...buyInput,
-      lastBuyAtMs: state.lastSuccessfulBuyAtMs,
+      // The persisted schedule includes the confirmed-sale exception as well
+      // as normal 72-hour buys and 24-hour deferred retries.
+      lastBuyAtMs: due ? null : state.lastSuccessfulBuyAtMs,
       lastVoteClaimAtMs: snapshot.votes.lastClaimAtMs,
     });
     const decision: BuyView['decision'] = !due && state.nextBuyCheckAtMs !== null
