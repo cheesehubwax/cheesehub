@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { ChainError } from './chain';
-import { broadcastOnce, fallbackPost, postTo, withReadNode } from './rpc';
+import { broadcastOnce, fallbackPost, historyAnswers, postTo, withReadNode } from './rpc';
 
 afterEach(() => { fetchSpy?.mockRestore(); fetchSpy = undefined; });
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, 'fetch'>> | undefined;
-const FIRST = 'https://api.waxsweden.org';
-const SECOND = 'https://wax.eosusa.io';
+const FIRST = 'https://wax.eosusa.io';
+const SECOND = 'https://wax.cryptolions.io';
 
 function mockFetch(handler: (url: string) => Promise<Response>) {
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((input) => handler(String(input)));
@@ -63,6 +63,17 @@ describe('read transport recovery', () => {
     mockFetch(async () => { throw new TypeError('ECONNRESET private-request-data'); });
     await expect(withReadNode((post) => post('get_info', {}))).rejects.toThrow('No WAX node gave a complete answer');
     await expect(fallbackPost(FIRST)('get_block', {})).rejects.toBeInstanceOf(ChainError);
+  });
+
+  test('removed nodes are never contacted for reads, confirmations or history', async () => {
+    const urls: string[] = [];
+    mockFetch(async (url) => { urls.push(url); throw new TypeError('ECONNRESET'); });
+    await expect(withReadNode((post) => post('get_info', {}))).rejects.toThrow('No WAX node gave a complete answer');
+    await expect(fallbackPost(FIRST)('get_block', {})).rejects.toBeInstanceOf(ChainError);
+    await historyAnswers('a'.repeat(64));
+    expect(urls.some((url) => url.includes('waxsweden'))).toBe(false);
+    expect(urls.filter((url) => url.includes('/v1/chain/get_info')).length).toBeGreaterThan(0);
+    expect(urls.filter((url) => url.includes('/v2/history/get_transaction')).length).toBeGreaterThan(0);
   });
 });
 

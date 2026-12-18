@@ -13,8 +13,10 @@ import { applyHealthOrder } from '../shared/herdcheck';
 import { ChainError, parseInfo, type ChainPost } from './chain';
 import type { SignedTx } from './signer';
 
+// api.waxsweden.org is deliberately absent: it drops connections from the
+// owner's network while HerdCheck still ranks it healthy, so every cycle would
+// stall on it before rotating to a node that answers.
 const ENDPOINTS = [
-  'https://api.waxsweden.org',
   'https://wax.eosusa.io',
   'https://wax.cryptolions.io',
   'https://wax.greymass.com',
@@ -22,7 +24,6 @@ const ENDPOINTS = [
 ];
 const HISTORY_ENDPOINTS = [
   'https://wax.eosusa.io',
-  'https://api.waxsweden.org',
   'https://wax.eosphere.io',
   'https://wax.cryptolions.io',
 ];

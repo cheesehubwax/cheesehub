@@ -48,7 +48,7 @@ describe('live cycle recovery', () => {
   const options = parseArgs(['--live', '--account', 'rambo.chz']);
   const key = loadKey(String(PrivateKey.generate('K1')));
   const runtime = (overrides: Partial<CycleRuntime>): CycleRuntime => ({
-    pickNode: async () => 'https://api.waxsweden.org',
+    pickNode: async () => 'https://wax.eosusa.io',
     deps: () => { throw new Error('deps must be supplied before executing'); },
     runCycle: async () => [], log: () => {}, ...overrides,
   });
@@ -59,7 +59,7 @@ describe('live cycle recovery', () => {
     const logs: string[] = [];
     let attempts = 0;
     const rt = runtime({
-      pickNode: async (previous) => { after.push(previous); return previous ? 'https://wax.eosusa.io' : 'https://api.waxsweden.org'; },
+      pickNode: async (previous) => { after.push(previous); return previous ? 'https://wax.cryptolions.io' : 'https://wax.eosusa.io'; },
       // The fake executor below does not need chain dependencies.
       deps: () => ({}) as ReturnType<CycleRuntime['deps']>,
       runCycle: async () => { attempts += 1; if (attempts === 1) throw new ChainError('get_account connection failed or timed out'); return []; },
@@ -68,7 +68,7 @@ describe('live cycle recovery', () => {
     expect(await cycle(options, key, memory, rt)).toBe(300_000);
     expect(await cycle(options, key, memory, rt)).toBe(CYCLE_MS);
     expect(await cycle(options, key, memory, rt)).toBe(CYCLE_MS);
-    expect(after).toEqual([undefined, 'https://api.waxsweden.org', undefined]);
+    expect(after).toEqual([undefined, 'https://wax.eosusa.io', undefined]);
     expect(logs[0]).toContain('pending transaction must be settled');
     expect(logs[0]).not.toContain('Nothing new was signed');
   });
