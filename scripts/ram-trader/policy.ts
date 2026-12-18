@@ -30,8 +30,9 @@ export const POWERUP_ACCOUNT = 'cheesepowerz';
 export const POWERUP_UNITS = 100n; // 0.0100 CHEESE, about a day of rented CPU
 /**
  * Below this many microseconds of available CPU the trader tops itself up
- * before trading. A full cycle (three sales at about 1,255 each, a profit
- * split, a vote claim, a buy and the top-up itself) measured about 5,000.
+ * before trading. Three sales at about 1,255 each, a profit split, a vote
+ * claim, a buy and the top-up itself measured about 5,000. Sales are not
+ * limited per cycle, so the trader checks again between sales.
  */
 export const CPU_LOW_US = 6_000n;
 /** At most one confirmed top-up in this window. */

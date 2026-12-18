@@ -7,7 +7,8 @@
  *   1. check the signing key can do nothing beyond the trader's three actions;
  *      then, only when something below is about to be signed and CPU is low,
  *      rent CPU through CHEESEUp (at most one confirmed top-up per 6 hours);
- *   2. sell profitable RAM, oldest lot first;
+ *   2. sell every profitable RAM lot, oldest first, for as long as ram.chz can
+ *      pay above its CHEESE floor (renting CPU again between sales if it runs low);
  *   3. split recorded trading profit held above working capital;
  *   4. when a buy is due (including after a sale): claim eligible vote rewards,
  *      then buy, but only after all due profit distribution is confirmed.
@@ -33,8 +34,6 @@ import {
 } from './state';
 import { loadState, saveState } from './stateStore';
 
-/** Sales in one cycle; each is planned from a fresh read after the previous one is final. */
-export const MAX_SALES_PER_CYCLE = 3;
 /** After a sale that did not go through, sales pause this long (this run only). */
 export const SALE_RETRY_MS = 6 * 60 * 60 * 1000;
 
@@ -181,26 +180,37 @@ export async function runCycle(deps: TraderDeps, memory: Memory): Promise<string
   };
   if (blocked()) return events;
 
-  // CPU, only when something is about to be signed.
-  const topUp = report.powerup!;
-  if (topUp.action === 'powerup' && plansTransaction(report, report.asOfMs >= memory.saleRetryAtMs)) {
+  /**
+   * CPU, only when something is about to be signed. Returns true when the
+   * cycle must stop. The ledger allows one confirmed top-up per 6 hours, so
+   * calling this again between sales cannot pay twice.
+   */
+  const topUpIfLow = async (announceRetry: boolean): Promise<boolean> => {
+    const topUp = report.powerup!;
+    if (topUp.action !== 'powerup' || !plansTransaction(report, report.asOfMs >= memory.saleRetryAtMs)) return false;
     const available = `${amount(report.snapshot.cpuAvailableUs, 0, 'µs')} of CPU available`;
     if (report.asOfMs < memory.powerupRetryAtMs) {
-      deps.log(`CPU is low (${available}), but the last top-up did not go through. Trying again after ${utc(memory.powerupRetryAtMs)}.`);
-    } else {
-      deps.log(`CPU is low (${available}). Renting more through CHEESEUp with ${cheese(topUp.cheeseUnits)} before trading.`);
-      const outcome = await execute('powerup', powerupActions(deps.account, deps.permission, topUp.cheeseUnits));
-      report = await look();
-      if (outcome !== 'executed') {
-        memory.powerupRetryAtMs = report.asOfMs + POWERUP_COOLDOWN_MS;
-        deps.log(`Carrying on without the top-up. If trades are refused for CPU, power up ${deps.account} by hand.`);
-      }
-      if (blocked()) return events;
+      if (announceRetry) deps.log(`CPU is low (${available}), but the last top-up did not go through. Trying again after ${utc(memory.powerupRetryAtMs)}.`);
+      return false;
     }
-  }
+    deps.log(`CPU is low (${available}). Renting more through CHEESEUp with ${cheese(topUp.cheeseUnits)} before trading.`);
+    const outcome = await execute('powerup', powerupActions(deps.account, deps.permission, topUp.cheeseUnits));
+    report = await look();
+    if (outcome !== 'executed') {
+      memory.powerupRetryAtMs = report.asOfMs + POWERUP_COOLDOWN_MS;
+      deps.log(`Carrying on without the top-up. If trades are refused for CPU, power up ${deps.account} by hand.`);
+    }
+    return blocked();
+  };
+  if (await topUpIfLow(true)) return events;
 
-  // 2. Sales, oldest lot first.
-  for (let sales = 0; sales < MAX_SALES_PER_CYCLE; sales += 1) {
+  // 2. Sales, oldest lot first, with no limit on how many. Each is planned from
+  // a fresh read after the previous one is final, so the loop ends by itself:
+  // when the oldest lot is no longer profitable, when ram.chz is at its CHEESE
+  // floor, when a sale does not go through, or when the ledger holds no RAM
+  // (every confirmed sale removes bytes from it).
+  for (let sales = 0; ; sales += 1) {
+    if (sales > 0 && await topUpIfLow(false)) return events;
     const sale = report.sale;
     if (sale === null || sale.action !== 'sell') break;
     if (report.asOfMs < memory.saleRetryAtMs) {

@@ -46,7 +46,9 @@ type Fate = 'execute' | 'reject' | 'unclear-then-execute' | 'never-settles' | 'b
  * A small simulated WAX world: the chain answers come from the fixtures, and
  * every executed transaction changes balances the way ram.chz would.
  */
-function world(options: { chain?: Partial<FakeChain>; fates?: Fate[]; links?: typeof LINKS } = {}) {
+function world(options: { chain?: Partial<FakeChain>; fates?: Fate[]; links?: typeof LINKS; salePayoutPer500k?: bigint } = {}) {
+  // CHEESE units paid per 500,000 bytes sold. The default pays a little above the trader's own upper estimate.
+  const salePayoutPer500k = options.salePayoutPer500k ?? 1_469_075n;
   const chain = fakeChain({ ramQuota: 4_399, ramUsage: 4_376, ...options.chain });
   const { post } = fakePost(chain, ACCOUNT);
   const fates = [...(options.fates ?? [])];
@@ -71,9 +73,11 @@ function world(options: { chain?: Partial<FakeChain>; fates?: Fate[]; links?: ty
     }
     if (first.name === 'ramtransfer') {
       const bytes = BigInt(first.data.bytes!);
-      const payout = 1_469_075n * bytes / 500_000n;
+      const payout = salePayoutPer500k * bytes / 500_000n;
       chain.ramQuota -= Number(bytes);
       chain.wallet = [formatCheese(units(chain.wallet[0]!) + payout)];
+      chain.cheesePool = [formatCheese(units(chain.cheesePool[0]!) - payout)];
+      chain.cpuAvailableUs = Math.max(0, chain.cpuAvailableUs - 1_255);
       return [root('eosio', 'ramtransfer', first.data), {
         account: 'cheeseburger', name: 'transfer', actors: ['ram.chz'], ordinal: 7, creatorOrdinal: 5,
         data: { from: 'ram.chz', to: ACCOUNT, quantity: formatCheese(payout), memo: `CHEESERam: ${bytes} bytes sold` },
@@ -287,6 +291,73 @@ describe('live cycle', () => {
     expect(after.nextBuyCheckAtMs).toBe(HEAD_MS + 3 * DAY);
     expect(w.sent[2]!.actions[0]!.data.quantity).toBe('100.0000 CHEESE');
     expect(await runCycle(w.deps, newMemory())).toEqual([]);
+  });
+
+  /** A ledger of equal lots bought a day ago, each 340,000 bytes for 50 CHEESE. */
+  const seedLots = (w: ReturnType<typeof world>, count: number) => {
+    let state = initState(w.statePath, ACCOUNT);
+    for (let lot = 0; lot < count; lot += 1) {
+      const txId = createHash('sha256').update(`seed lot ${lot}`).digest('hex');
+      const at = HEAD_MS - DAY + lot;
+      state = beginPending(state, { kind: 'buy', txId, createdAtMs: at, expiresAtMs: at + 60_000 });
+      state = applyConfirmedBuy(state, { txId, blockTimeMs: at, irreversible: true, cheeseUnits: 500_000n, bytes: 340_000n });
+    }
+    saveState(w.statePath, state);
+  };
+
+  test('every profitable lot is sold in one cycle, then one profit split and one replacement buy', async () => {
+    const w = world({ chain: { wallet: ['4750.0000 CHEESE'], ramQuota: 4_399 + 5 * 340_000 } });
+    seedLots(w, 5);
+    expect(await runCycle(w.deps, newMemory())).toEqual([
+      'sell:executed', 'sell:executed', 'sell:executed', 'sell:executed', 'sell:executed', 'distribute:executed', 'buy:executed',
+    ]);
+    expect(w.sent.slice(0, 5).map((item) => item.actions[0]!.data.bytes)).toEqual(['340000', '340000', '340000', '340000', '340000']);
+    const after = loadState(w.statePath, ACCOUNT);
+    expect(after.totals.saleCount).toBe(5);
+    // Only the replacement buy is left in the ledger.
+    expect(after.tranches).toHaveLength(1);
+    expect(after.tranches[0]!.boughtAtMs).toBe(HEAD_MS);
+    expect(after.nextBuyCheckAtMs).toBe(HEAD_MS + 3 * DAY);
+  });
+
+  test('sales stop at the 100 CHEESE pool floor, keeping the unsold RAM and its cost', async () => {
+    const w = world({ chain: { wallet: ['4750.0000 CHEESE'], ramQuota: 4_399 + 5 * 340_000, cheesePool: ['350.0000 CHEESE'] }, salePayoutPer500k: 1_440_000n });
+    seedLots(w, 5);
+    const events = await runCycle(w.deps, newMemory());
+    const sales = events.filter((event) => event === 'sell:executed').length;
+    expect(sales).toBeGreaterThanOrEqual(2);
+    expect(sales).toBeLessThan(5);
+    // The last sale is a partial one, sized to what the pool can pay above its floor.
+    expect(BigInt(w.sent[sales - 1]!.actions[0]!.data.bytes!)).toBeLessThan(340_000n);
+    expect(units(w.chain.cheesePool[0]!)).toBeGreaterThanOrEqual(1_000_000n);
+    const after = loadState(w.statePath, ACCOUNT);
+    const sold = after.totals.soldCostBasisUnits;
+    const kept = after.tranches.filter((lot) => lot.boughtAtMs < HEAD_MS);
+    expect(kept.length).toBeGreaterThan(0);
+    expect(sold + kept.reduce((sum, lot) => sum + lot.costBasisUnits, 0n)).toBe(5n * 500_000n);
+    // The next cycle has nothing more the pool can pay for.
+    expect((await runCycle(w.deps, newMemory())).filter((event) => event.startsWith('sell'))).toEqual([]);
+  });
+
+  test('a sale that does not go through ends the run of sales and pauses them', async () => {
+    const w = world({ chain: { wallet: ['4750.0000 CHEESE'], ramQuota: 4_399 + 5 * 340_000 }, fates: ['execute', 'execute', 'reject'] });
+    seedLots(w, 5);
+    const memory = newMemory();
+    const events = await runCycle(w.deps, memory);
+    expect(events.slice(0, 3)).toEqual(['sell:executed', 'sell:executed', 'sell:absent']);
+    expect(events.filter((event) => event.startsWith('sell'))).toHaveLength(3);
+    expect(memory.saleRetryAtMs).toBe(HEAD_MS + 6 * 60 * 60 * 1000);
+    expect(loadState(w.statePath, ACCOUNT).totals.saleCount).toBe(2);
+  });
+
+  test('CPU that runs low part-way through the sales is topped up once before the next sale', async () => {
+    const w = world({ chain: { wallet: ['4750.0000 CHEESE'], ramQuota: 4_399 + 5 * 340_000, cpuAvailableUs: 8_000 } });
+    seedLots(w, 5);
+    const events = await runCycle(w.deps, newMemory());
+    expect(events.slice(0, 4)).toEqual(['sell:executed', 'sell:executed', 'powerup:executed', 'sell:executed']);
+    expect(events.filter((event) => event === 'powerup:executed')).toHaveLength(1);
+    expect(events.filter((event) => event === 'sell:executed')).toHaveLength(5);
+    expect(loadState(w.statePath, ACCOUNT).totals.powerupCount).toBe(1);
   });
 
   test.each(['reject', 'never-settles'] as const)('a %s profit distribution blocks re-buy; restart distributes before buying', async (fate) => {

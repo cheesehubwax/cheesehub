@@ -24,7 +24,7 @@ Each cycle, from fresh chain reads:
 1. Settles any transaction an earlier run left unresolved. Nothing else happens until it is proven executed (and recorded) or proven unable to execute.
 2. Checks the key and permission on chain.
    - If something below is about to be signed and the account has under 6,000 µs of CPU, it first rents CPU through CHEESEUp (see "CPU top-up").
-3. Sells profitable RAM, oldest lot first (up to 3 sales a cycle, each from a fresh read). A sale that does not go through pauses sales for 6 hours in that run.
+3. Sells every profitable RAM lot, oldest first, each from a fresh read, with no limit on how many in one cycle. It stops when the oldest remaining lot is not yet profitable or when `ram.chz` is down to its 100 CHEESE floor (the last sale is then a partial one). A sale that does not go through pauses sales for 6 hours in that run.
 4. Splits recorded trading profit held above 5,000 CHEESE. CHEESE you top up is never split. A failed or unresolved distribution blocks the buy until the distribution confirms and no split remains due.
 5. When a buy is due (including immediately after a confirmed sale): claims `ram.chz` vote rewards first if eligible, reads again, then buys at the reserve tier, up to 100 CHEESE. At most one buy per cycle, even after multiple sales. The 72-hour timer starts from the confirmed buy. A buy that cannot happen is retried in 24 hours.
 
@@ -36,7 +36,7 @@ After the steps above have worked once, double-click `start-trader.bat` instead 
 
 With a small CPU stake the account can run short when WAX is busy. Before trading, the trader then sends **0.0100 CHEESE** to `cheesepowerz` with the trading account as the memo, which rents about a day of CPU for it. This is an ordinary CHEESE transfer, so `ramtrader` needs no extra link.
 
-- **Only when needed:** CPU below 6,000 µs *and* a sale, profit split, vote claim or buy planned in this cycle. An idle trader never pays for CPU. 6,000 µs covers a full cycle: a sale used 1,255 µs, a buy 337 µs and a vote claim 250 µs in real transactions.
+- **Only when needed:** CPU below 6,000 µs *and* a sale, profit split, vote claim or buy planned in this cycle. An idle trader never pays for CPU. 6,000 µs covers about three sales, a split, a claim and a buy: a sale used 1,255 µs, a buy 337 µs and a vote claim 250 µs in real transactions. When many lots sell in one cycle, CPU is checked again between sales.
 - **At most one confirmed top-up every 6 hours**, counted from the ledger, so a restart cannot repeat it. One that did not go through is not retried for 6 hours in that run.
 - **Same send rules as a trade:** ID saved first, sent once, recorded only when irreversible. The ledger records it as a running cost (count and CHEESE); it changes no RAM lot, cost basis or profit figure.
 - **It needs a little CPU itself** (about 400 µs). If the account has none at all, the top-up is refused, the trader says so, and you power the account up by hand; nothing is lost.
