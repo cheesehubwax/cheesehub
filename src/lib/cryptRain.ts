@@ -72,6 +72,25 @@ export function encodeRain(r: Rain): string {
   return s;
 }
 export const rainTotal = (r: Rain) => rainAmount(r.recipients.reduce((n,x) => n + amountUnits(x.amount, RAIN_TOKENS[r.token].precision), 0n), RAIN_TOKENS[r.token].precision);
+/** History providers can reverse same-block actions; keep each atomic rain's command before its receipt. */
+export function orderRainMessages<T extends { from: string; txId: string; text: string | null }>(rows: readonly T[]): T[] {
+  const out = [...rows];
+  for (const receipt of rows) {
+    const rain = parseRain(receipt.text);
+    if (!rain) continue;
+    const cardIndex = out.indexOf(receipt);
+    const commandIndex = out.findIndex((m, i) => {
+      if (i <= cardIndex || m.from !== receipt.from || m.txId !== receipt.txId || !isRainCommand(m.text ?? '')) return false;
+      try {
+        const request = parseRainCommand(m.text!);
+        return request.token === rain.token && request.units === amountUnits(rainTotal(rain), RAIN_TOKENS[rain.token].precision)
+          && request.spots >= rain.recipients.length;
+      } catch { return false; }
+    });
+    if (commandIndex >= 0) out.splice(cardIndex, 0, out.splice(commandIndex, 1)[0]);
+  }
+  return out;
+}
 export function buildRainTransfers(sender: string, rain: Rain, authorization: unknown[]) {
   if (!parseRain(encodeRain(rain)) || rain.recipients.some(r => r.account === sender)) throw new Error('Invalid rain recipients.');
   const t = RAIN_TOKENS[rain.token];

@@ -1,8 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { buildRainTransfers, encodeRain, makeRain, parseRain, parseRainCommand, rainChatters, rainTotal, verifyRain } from '@/lib/cryptRain';
+import { buildRainTransfers, encodeRain, makeRain, orderRainMessages, parseRain, parseRainCommand, rainChatters, rainTotal, verifyRain } from '@/lib/cryptRain';
 import { buildSendMessageActions, routeCryptActions } from '@/lib/cheeseCrypt';
 import { sponsorCryptActions } from '@/lib/cryptSponsor';
 describe('multi-token rain', () => {
+  it('places the matching command before its completed card without changing identities', () => {
+    const card = {from:'alice',txId:'rain-tx',text:encodeRain(makeRain(parseRainCommand('/rain 50 4'), ['bob','carol']))};
+    const command = {from:'alice',txId:'rain-tx',text:'/rain 50 4'};
+    expect(orderRainMessages([card,command])).toEqual([command,card]);
+    expect(orderRainMessages([command,card])[0]).toBe(command);
+    for (const other of [{...command,from:'bob'},{...command,txId:'other'},{...command,text:'/rain 51 4'}]) {
+      expect(orderRainMessages([card,other])).toEqual([card,other]);
+    }
+  });
   it.each(['/rain 50 4','/rain 50 cheese 4','/RAIN 50 ChEeSe 4'])('defaults and parses case-insensitively: %s', s => {
     expect(parseRainCommand(s)).toEqual({ token: 'cheese', units: 500000n, spots: 4 });
   });

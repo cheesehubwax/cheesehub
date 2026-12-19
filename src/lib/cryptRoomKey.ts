@@ -157,13 +157,22 @@ export function decodeRoomStream(rows: readonly ChainMemo[], keys: readonly Room
   }
   const out: ConversationEntry[] = [];
   const seen = new Set<string>();
-  for (const m of assembleMessages(opened)) {
+  const assembled = assembleMessages(opened);
+  const singles = new Map<string, Set<string>>();
+  for (const m of assembled) if (m.parts === 1) {
+    const scope = `${m.txId}:${m.from}`, keys = singles.get(scope) ?? new Set<string>();
+    keys.add(m.key); singles.set(scope, keys);
+  }
+  for (const m of assembled) {
     if (m.missing || m.text == null) continue;
     const control = parseCg2(m.text);
     const src = opened.find(o => o.txId === m.txId && o.from === m.from);
     if (!src || control?.kind !== 'msg' || control.id !== src.room) continue;
     const usedKey = memberKey(invites[src.room], m.from);
-    const key = `cg2r:${m.txId}:${m.from}:${src.room}:${m.key.split(':')[2] ?? ''}`;
+    // Keep existing identities for single-message transactions, but do not collapse two
+    // short messages (e.g. a rain command and receipt) sharing one atomic transaction.
+    const multipleSingles = m.parts === 1 && (singles.get(`${m.txId}:${m.from}`)?.size ?? 0) > 1;
+    const key = `cg2r:${m.txId}:${m.from}:${src.room}:${multipleSingles ? m.key : m.key.split(':')[2] ?? ''}`;
     if (!usedKey || seen.has(key)) continue;
     seen.add(key);
     out.push({ ...m, key, text: control.text, group: null, igroup: src.room, control, usedKey });

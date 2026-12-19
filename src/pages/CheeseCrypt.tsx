@@ -33,7 +33,7 @@ import { encodeReply, parseReply, quoteOf, type ReplyRef } from '@/lib/cryptRepl
 import { useCryptReplyNavigation } from '@/hooks/useCryptReplyNavigation';
 import { useCryptReactionNavigation } from '@/hooks/useCryptReactionNavigation';
 import { buildTipTransfer, encodeTip, isTipCommand, parseTipCommand, type Tip } from '@/lib/cryptTips';
-import { amountUnits, buildRainTransfers, encodeRain, isRainCommand, makeRain, parseRainCommand, rainTotal, RAIN_TOKENS, type Rain } from '@/lib/cryptRain';
+import { amountUnits, buildRainTransfers, encodeRain, isRainCommand, makeRain, orderRainMessages, parseRainCommand, rainTotal, RAIN_TOKENS, type Rain } from '@/lib/cryptRain';
 import { findRainRecipients } from '@/lib/cryptRainHistory';
 import { cryptChainPost } from '@/lib/cryptChainRead';
 import { cryptTokenBalance } from '@/lib/cryptChainRead';
@@ -1447,7 +1447,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     ? m.group?.id === activeGroup.id && m.group.members.join(',') === activeGroup.members.join(',')
     : isDirectMessage(m, account, active);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const thread = useMemo(() => (burnPeer ? allConversations : conversations).filter(inThread), [allConversations, conversations, activeInvite, activeGroup, account, active]);
+  const thread = useMemo(() => orderRainMessages((burnPeer ? allConversations : conversations).filter(inThread)), [allConversations, conversations, activeInvite, activeGroup, account, active]);
   // Ephemeral threads: unread counts live in memory only, and a thread closes itself once its session is gone.
   const burnerUnread = useMemo(() => {
     const out: Record<string, number> = {};
@@ -2045,16 +2045,21 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
       // An ephemeral thread carries nothing but its own text: no key-change notice rides along.
       const notices = activeInvite || burnPeer ? { list: [], parts: 0, actions: [] } : rotationNotices(recipients, stealthHere);
-      let actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, messageOut), [permission], hasNft)
-        : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, messageOut), [permission], hasNft)
-        : activeGroup ? buildGroupMessageActions(key, activeGroup, messageOut, contacts, [permission], hasNft)
-        : buildSendMessageActions(account, directTo, sealDirectSend(key, burnPeer ?? active, messageOut, notices.parts), [permission], hasNft);
+      const messageActions = (content: string) => roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, content), [permission], hasNft)
+        : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, content), [permission], hasNft)
+        : activeGroup ? buildGroupMessageActions(key, activeGroup, content, contacts, [permission], hasNft)
+        : buildSendMessageActions(account, directTo, sealDirectSend(key, burnPeer ?? active, content, notices.parts), [permission], hasNft);
+      let actions = messageActions(messageOut);
       // Tips stay wallet-to-wallet; only the encrypted card and its message fee go through crypt.cheese.
       actions.unshift(...notices.actions);
       if (confirmedTip) actions.unshift(buildTipTransfer(account, confirmedTip, [permission]));
       if (confirmedRain) {
-        // Route only message fees, then prepend direct payments: no rain funds enter the router or sponsor.
-        actions = [...buildRainTransfers(account, confirmedRain, [permission]), ...(CRYPT_ROUTER_ENABLED ? routeCryptActions(actions) : actions)] as typeof actions;
+        // One signature, atomic order: encrypted command → direct payments → encrypted receipt.
+        // Route each message separately to preserve its part cap and shared fee; rain funds never enter the router.
+        const commandActions = messageActions(text.trim());
+        actions = [...(CRYPT_ROUTER_ENABLED ? routeCryptActions(commandActions) : commandActions),
+          ...buildRainTransfers(account, confirmedRain, [permission]),
+          ...(CRYPT_ROUTER_ENABLED ? routeCryptActions(actions) : actions)] as typeof actions;
         const scope = rainScope.current;
         const budgets = new Map<string, { contract: string; symbol: string; precision: number; units: bigint }>();
         for (const a of actions as any[]) if (a.name === 'transfer' && a.data.from === account) {
@@ -2642,7 +2647,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
             <p>{rainTotal(pendingRain.rain)} {RAIN_TOKENS[pendingRain.rain.token].symbol} shared between {pendingRain.rain.recipients.length} recent unique chatters.</p>
             {pendingRain.rain.recipients.length < pendingRain.requested && <p className="text-primary">Only {pendingRain.rain.recipients.length} eligible chatters were found in readable history. The full amount will be split between these accounts.</p>}
             <ul className="max-h-60 overflow-y-auto">{pendingRain.rain.recipients.map(r => <li key={r.account}>@{r.account} — {r.amount} {RAIN_TOKENS[pendingRain.rain.token].symbol}</li>)}</ul>
-            <p className="text-muted-foreground">Payments are final. Sender, recipients and amounts are public on WAX, even in a shared-key room. The normal message fee is additional and paid in CHEESE. An indivisible base-unit remainder goes to the most recent chatters.</p>
+            <p className="text-muted-foreground">Your command is posted before the payments and receipt card, all in one approval. Payments are final. Sender, recipients and amounts are public on WAX, even in a shared-key room. Both the command and card have normal message fees paid in CHEESE. An indivisible base-unit remainder goes to the most recent chatters.</p>
           </div>}
           <div className="flex gap-2"><Button variant="outline" onClick={() => setPendingRain(null)}>Cancel</Button><Button disabled={busy} onClick={() => { const p = pendingRain; setPendingRain(null); if (p && p.chat === active && p.draft === text) void send(undefined, p.rain); }}>Rain & send</Button></div>
         </DialogContent>

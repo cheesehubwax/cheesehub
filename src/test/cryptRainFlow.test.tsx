@@ -3,8 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
-import { generateKey, encryptMemo, splitMessage } from '@/lib/cheeseCrypt';
-import { encodeGroupText, saveInvites } from '@/lib/cryptInviteGroups';
+import { generateKey, encryptMemo, splitMessage, expandRouterActions } from '@/lib/cheeseCrypt';
+import { decodeConversations } from '@/lib/cryptGroups';
+import { orderRainMessages, parseRain } from '@/lib/cryptRain';
+import { encodeGroupText, encodeRoomKeyControl, saveInvites } from '@/lib/cryptInviteGroups';
+import { decodeRoomStream, newRoomKeyBytes } from '@/lib/cryptRoomKey';
 import { Messenger } from '@/pages/CheeseCrypt';
 const calls = vi.hoisted(() => ({ fetch: vi.fn(), transact: vi.fn(), find: vi.fn(), balance: vi.fn() }));
 vi.mock('@/context/WaxContext', () => ({ useWax: vi.fn() }));
@@ -40,10 +43,17 @@ it.each([['cheese','cheeseburger','12.5000 CHEESE'],['hole','hole.cheese','12.50
   fireEvent.click(within(dialog).getByRole('button',{name:'Rain & send'}));
   await waitFor(()=>expect(calls.transact).toHaveBeenCalledTimes(1));
   const actions=calls.transact.mock.calls[0][0];
-  expect(actions.slice(0,2).map((a:any)=>a.account)).toEqual([contract,contract]);
-  expect(actions[0].data).toMatchObject({from:'alice',to:'bob',quantity});
-  expect(actions[2].data.to).toBe('crypt.cheese');
-  expect(actions[3].name).toBe('sendmsg');
+  expect(actions[0].data.to).toBe('crypt.cheese');
+  expect(actions[1].name).toBe('sendmsg');
+  expect(actions.slice(2,4).map((a:any)=>a.account)).toEqual([contract,contract]);
+  expect(actions[2].data).toMatchObject({from:'alice',to:'bob',quantity});
+  expect(actions[4].data.to).toBe('crypt.cheese');
+  expect(actions[5].name).toBe('sendmsg');
+  const memos = expandRouterActions('rain-tx', Date.now(), actions.map((act:any)=>({act})));
+  const decoded = orderRainMessages(decodeConversations(memos.reverse(), bob, {}, Date.now(), [{account:'alice',publicKey:alice.publicKey,groupId:id}]));
+  expect(decoded).toHaveLength(2);
+  expect(decoded[0].text).toBe(`/rain 25 ${token} 2`);
+  expect(parseRain(decoded[1].text)?.recipients).toEqual([{account:'bob',amount:quantity.split(' ')[0]},{account:'carol',amount:quantity.split(' ')[0]}]);
   expect(actions.every((a:any)=>a.name!=='sendfree')).toBe(true);
 });
 it('blocks insufficient balances before signing',async()=>{
@@ -55,6 +65,33 @@ it('blocks insufficient balances before signing',async()=>{
 it('lets the sender cancel without payment',async()=>{
   const dialog=await preview('/rain 25 2');fireEvent.click(within(dialog).getByRole('button',{name:/^Cancel$/}));
   expect(calls.transact).not.toHaveBeenCalled();
+});
+
+it('does not publish a local receipt or clear the command after declined payment',async()=>{
+  calls.transact.mockResolvedValue({success:false,error:{message:'Payment declined'}});
+  const dialog=await preview('/rain 25 2');fireEvent.click(within(dialog).getByRole('button',{name:'Rain & send'}));
+  expect(await screen.findByText('Your message was not sent. Payment declined')).toBeInTheDocument();
+  expect(screen.getByPlaceholderText('Message group')).toHaveValue('/rain 25 2');
+  expect(screen.queryByText(/made it rain/)).not.toBeInTheDocument();
+});
+
+it('posts a one-person shared-key rain command before its short receipt to eosio.null',async()=>{
+  const roomKey={room:id,epoch:1,key:newRoomKeyBytes(),since:at};
+  saveInvites('alice',{[id]:{id,name:'Rain room',creator:'alice',created:at-1000,publicRoom:true,members:[alice,bob].map(k=>({account:k.account,publicKey:k.publicKey}))}});
+  const previous=await calls.fetch();
+  calls.fetch.mockResolvedValue([...previous,{from:'alice',to:'bob',time:at,txId:'room-key',quantity:'0.0001 CHEESE',memo:encryptMemo(encodeRoomKeyControl(id,1,roomKey.key),bob.publicKey,alice.secretKey)}]);
+  calls.find.mockResolvedValue(['bob']);
+  const dialog=await preview('/rain 1 1');fireEvent.click(within(dialog).getByRole('button',{name:'Rain & send'}));
+  await waitFor(()=>expect(calls.transact).toHaveBeenCalledTimes(1));
+  const actions=calls.transact.mock.calls[0][0];
+  const sends=actions.filter((a:any)=>a.name==='sendmsg');
+  expect(sends).toHaveLength(2);
+  expect(sends.map((a:any)=>a.data.copies.map((c:any)=>c.to))).toEqual([['eosio.null'],['eosio.null']]);
+  const rows=expandRouterActions('rain-tx',Date.now(),actions.map((act:any)=>({act})));
+  const invites={[id]:{id,name:'Rain room',creator:'alice',created:at-1000,publicRoom:true,members:[alice,bob].map(k=>({account:k.account,publicKey:k.publicKey}))}};
+  const decoded=orderRainMessages(decodeRoomStream(rows.reverse(),[roomKey],invites,'bob'));
+  expect(decoded.map(m=>m.text)).toEqual(['/rain 1 1','\u0007RAIN1:{"token":"cheese","recipients":[{"account":"bob","amount":"1.0000"}]}']);
+  expect(new Set(decoded.map(m=>m.key)).size).toBe(2);
 });
 
 it('blocks a HOLE rain when the separate CHEESE message-fee balance is insufficient',async()=>{
