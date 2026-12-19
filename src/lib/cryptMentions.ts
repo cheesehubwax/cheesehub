@@ -1,6 +1,7 @@
 import { parseReply, repliesTo } from '@/lib/cryptReply';
 import { parseNftMessage } from '@/lib/cryptNft';
 import { splitYoutube } from '@/lib/cryptYoutube';
+import { parseRain } from '@/lib/cryptRain';
 
 export interface CryptMention { account: string; start: number; end: number }
 
@@ -31,9 +32,10 @@ export function mentionsAccount(text: string | null | undefined, account: string
       parseMentions(part.text).some(mention => mention.account === account)));
 }
 
-/** One receipt per message even when both a quote-reply and repeated mentions target the reader. */
+/** One receipt per message for replies, mentions and rain recipients; never parse display names. */
 export const alertsAccount = (text: string | null | undefined, account: string): boolean =>
-  repliesTo(text, account) || mentionsAccount(text, account);
+  repliesTo(text, account) || mentionsAccount(text, account)
+  || !!parseRain(parseReply(text)?.body ?? text)?.recipients.some(r => r.account === account);
 
 export interface MentionQuery { start: number; end: number; query: string }
 

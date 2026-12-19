@@ -3,6 +3,7 @@ import { StrictMode, useCallback, useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCryptReplyNavigation } from '@/hooks/useCryptReplyNavigation';
 import { encodeReply } from '@/lib/cryptReply';
+import { encodeRain, makeRain, parseRainCommand } from '@/lib/cryptRain';
 
 const messages = Array.from({ length: 6 }, (_, i) => ({ key: `reply-${i}`, from: 'bob', time: i + 10,
   text: encodeReply({ author: 'alice', time: 1, quote: 'hello' }, `answer ${i}`), missing: 0 }));
@@ -27,6 +28,27 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('in-room reply navigation', () => {
+  it('restores an unseen rain on sign-in, jumps to its card, and does not resurface it after viewing', () => {
+    const text = encodeRain(makeRain(parseRainCommand('/rain 50 2'), ['alice', 'carol']));
+    const rows = [{ ...messages[0], key: 'rain-card', text }, { ...messages[1], text: 'busy room message' }];
+    const first = render(<Room thread={rows} />);
+    expect(screen.getByRole('button')).toHaveTextContent('@1');
+    first.unmount();
+    const restored = render(<Room thread={rows} resumeAt={100} />);
+    expect(screen.getByRole('button')).toHaveTextContent('@1');
+    const list = screen.getByRole('list');
+    const scroll = vi.fn();
+    Object.defineProperty(list, 'scrollTo', { value: scroll, configurable: true });
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(bounds(100, 500));
+    vi.spyOn(screen.getByText('rain-card'), 'getBoundingClientRect').mockReturnValue(bounds(900, 950));
+    fireEvent.click(screen.getByRole('button'));
+    expect(scroll).toHaveBeenCalledWith({ top: 788, behavior: 'auto' });
+    expect(screen.getByText('rain-card')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByRole('button')).toHaveTextContent('@0');
+    restored.unmount();
+    render(<Room thread={rows} resumeAt={5} />);
+    expect(screen.getByRole('button')).toHaveTextContent('@0');
+  });
   it('queues mentions with replies once per message and persists consumed mention receipts', () => {
     const rows = [
       { ...messages[0], text: '@alice @alice' },

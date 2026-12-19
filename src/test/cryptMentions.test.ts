@@ -3,8 +3,31 @@ import { alertsAccount, applyMention, mentionQuery, mentionsAccount, parseMentio
 import { encodeReply } from '@/lib/cryptReply';
 import { unreadReplies } from '@/lib/cryptUnread';
 import { saveReplyViews } from '@/lib/cryptReplyViews';
+import { encodeRain, makeRain, parseRainCommand } from '@/lib/cryptRain';
 
 describe('WAX account mentions', () => {
+  it.each(['cheese', 'hole', 'xcheese'])('alerts exact %s rain recipients, not other room members', token => {
+    const text = encodeRain(makeRain(parseRainCommand(`/rain 50 ${token} 2`), ['eventhorizon', 'qu.ug.wam']));
+    expect(alertsAccount(text, 'eventhorizon')).toBe(true);
+    expect(alertsAccount(text, 'qu.ug.wam')).toBe(true);
+    expect(alertsAccount(text, 'qu.ug')).toBe(false);
+    expect(alertsAccount(text, 'alice')).toBe(false);
+  });
+  it('counts unseen incoming rain cards once and respects seen receipts and read markers', () => {
+    const text = encodeRain(makeRain(parseRainCommand('/rain 50 2'), ['eventhorizon', 'qu.ug.wam']));
+    saveReplyViews('eventhorizon', { 'group:rainroom': { pending: ['pending-rain'], seen: ['seen-rain'] } });
+    const row = { from: 'bob', to: 'eosio.null', time: 10, group: null, igroup: 'rainroom', text, missing: 0 };
+    expect(unreadReplies([
+      { ...row, key: 'pending-rain' }, { ...row, key: 'seen-rain', time: 30 },
+      { ...row, key: 'old-rain' }, { ...row, key: 'own-rain', from: 'eventhorizon', time: 30 },
+      { ...row, key: 'missing-rain', missing: 1, time: 30 },
+    ], 'eventhorizon', { 'group:rainroom': 20 })).toEqual({ 'group:rainroom': 1 });
+  });
+  it('does not alert from a quoted or malformed rain card', () => {
+    const text = encodeRain(makeRain(parseRainCommand('/rain 50 1'), ['alice']));
+    expect(alertsAccount(encodeReply({ author: 'bob', time: 1, quote: text }, 'hello'), 'alice')).toBe(false);
+    expect(alertsAccount('\u0007RAIN1:{"token":"cheese","recipients":[{"account":"alice","amount":"invalid"}]}', 'alice')).toBe(false);
+  });
   it('recognizes eventhorizon and dotted qu.ug.wam with sentence punctuation', () => {
     const text = 'Hello @eventhorizon, please ask @qu.ug.wam.';
     expect(parseMentions(text).map(m => m.account)).toEqual(['eventhorizon', 'qu.ug.wam']);
