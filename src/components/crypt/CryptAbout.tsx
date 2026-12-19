@@ -219,6 +219,7 @@ function AboutBody() {
             ['Appoint admins', Y, N, N, N],
             ['Mute (15m–24h)', 'Anyone', 'Not the owner', N, N],
             ['Collapse a message', 'Anyone’s', 'Not owner’s or founders’', N, N],
+            ['📌 Pin or unpin messages', Y, Y, N, N],
             ['Ban', 'Not founders', N, N, N],
             ['🚩 Report a message', '—', 'To owner', 'To owner + admins', 'To owner + admins'],
             ['See the 72-hour edit log', Y, N, N, N],

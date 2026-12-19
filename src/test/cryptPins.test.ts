@@ -60,6 +60,16 @@ describe('encrypted room pin policy', () => {
     expect(pins(...events)).toHaveLength(2);
   });
   it('regular members cannot pin', () => { expect(pins(pin(true, 3000, 'bob'))).toEqual([]); });
+  it('founder status alone cannot authorize pinning or unpinning', () => {
+    const founderPolicy = event(encodeRoomPolicy(id, true, ['alice', 'carol', 'bob']), 1000);
+    expect(canPinMessage(deriveModeration([founderPolicy], { [id]: g }, 'carol')[id], g, 'bob', 3000)).toBe(false);
+    expect(deriveRoomPins([founderPolicy, pin(true, 3000, 'bob')], { [id]: g }, 'carol')[id]).toBeUndefined();
+    const out = deriveRoomPins([founderPolicy, pin(), pin(false, 4000, 'bob')], { [id]: g }, 'carol')[id];
+    expect(latestPins(out)[0]).toMatchObject({on:true,by:'alice'});
+  });
+  it('regular members cannot unpin the owner’s message', () => {
+    expect(latestPins(pins(pin(), pin(false, 4000, 'bob')))[0]).toMatchObject({on:true,by:'alice'});
+  });
   it('a later admin appointment cannot authorize an earlier pin', () => { expect(pins(pin(true, 1200, 'dave'), appoint)).toEqual([]); });
   it('dismissed admins cannot unpin; their earlier pin remains', () => {
     const out = pins(appoint, pin(true, 3000, 'dave'), event(encodeAdmin(id, 'dave', false), 4000), pin(false, 5000, 'dave'));
