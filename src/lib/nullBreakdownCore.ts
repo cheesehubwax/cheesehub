@@ -29,6 +29,7 @@ export const NULL_CONTRACTS = [
   { account: 'cheesepowerz', displayName: 'cheesepowerz' },
   { account: 'ram.chz', displayName: 'ram.chz' },
   { account: 'rambo.chz', displayName: 'RAMbot' },
+  { account: 'xcheeseliqst', displayName: 'xCHEESE' },
   { account: 'cheesebannad', displayName: 'cheesebannad' },
   { account: 'cheesenftwax', displayName: 'cheesenftwax' },
   { account: CRYPT_ROUTER, displayName: 'CHEESECrypt' },

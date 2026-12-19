@@ -61,6 +61,19 @@ const build = (records: NullActionRecord[], cutoffMs: number, previous: NullChec
 };
 
 describe('counting rules', () => {
+  it('counts xCHEESE nulls separately, not transfers into its liquidity pool', () => {
+    const { rows } = computeRowFigures({ checkpoint: null, nowMs: DEC + DAY_MS, executions: execs([
+      record('xcheeseliqst', 0.05, DEC + 1000),
+      record('xcheeseliqst', 2, DEC + 2000, { to: 'alice' }),
+      record('rambo.chz', 7, DEC + 3000, { to: 'xcheeseliqst' }),
+      record('rambo.chz', 3, DEC + 4000),
+    ]) });
+    expect(rows.find((r) => r.contract === 'xcheeseliqst')).toMatchObject({
+      displayName: 'xCHEESE', amount: 0.05, amount24h: 0.05, amount7d: 0.05, amount30d: 0.05,
+    });
+    expect(rows.find((r) => r.contract === 'rambo.chz')?.amount).toBe(3);
+  });
+
   it('counts only RAMbot transfers to eosio.null and keeps ram.chz separate', () => {
     const { rows } = computeRowFigures({ checkpoint: null, nowMs: DEC + DAY_MS, executions: execs([
       record('rambo.chz', 12.5, DEC + 1000),
