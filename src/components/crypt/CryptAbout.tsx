@@ -111,6 +111,7 @@ function Grid({ label, head, rows }: { label: string; head: string[]; rows: Reac
 
 const Y = <span aria-label="Yes">✅</span>;
 const N = <span aria-label="No">❌</span>;
+const withCaveat = (text: string) => <>{Y} {text}</>;
 const REPORT_URL = 'https://t.me/cheeseonwaxofficial';
 
 function AboutBody() {
@@ -217,11 +218,11 @@ function AboutBody() {
           rows={[
             ['Admit members, list or unlist', Y, N, N, N],
             ['Appoint admins', Y, N, N, N],
-            ['Mute (15m–24h)', 'Anyone', 'Not the owner', N, N],
-            ['Collapse a message', 'Anyone’s', 'Not owner’s or founders’', N, N],
+            ['Mute (15m–24h)', withCaveat('Anyone'), withCaveat('Not the owner'), N, N],
+            ['Collapse a message', withCaveat('Anyone’s'), withCaveat('Not owner’s or founders’'), N, N],
             ['📌 Pin or unpin messages', Y, Y, N, N],
-            ['Ban', 'Not founders', N, N, N],
-            ['🚩 Report a message', '—', 'To owner', 'To owner + admins', 'To owner + admins'],
+            ['Ban', withCaveat('Not founders'), N, N, N],
+            ['🚩 Report a message', '—', withCaveat('To owner'), withCaveat('To owner + admins'), withCaveat('To owner + admins')],
             ['See the 72-hour edit log', Y, N, N, N],
           ]}
         />
