@@ -20,6 +20,8 @@ import { parseNftMessage } from '@/lib/cryptNft';
 import type { CryptAvatar } from '@/lib/cryptAvatar';
 import { PixelAvatar } from '@/components/crypt/PixelAvatar';
 import { CryptTrustBadge } from '@/components/crypt/CryptTrustBadge';
+import { parseRain } from '@/lib/cryptRain';
+import { CryptRainCard } from '@/components/crypt/CryptRainCard';
 import { parseTip } from '@/lib/cryptTips';
 import { CryptTipCard } from '@/components/crypt/CryptTipCard';
 import { groupMessageCost, type ConversationEntry, type CryptGroup } from '@/lib/cryptGroups';
@@ -76,7 +78,8 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   const reply = parseReply(m.text);
   const body = reply ? reply.body : m.text;
   const tip = parseTip(body);
-  const segments = body != null && !tip ? parseNftMessage(body) : null;
+  const rain = parseRain(body);
+  const segments = body != null && !tip && !rain ? parseNftMessage(body) : null;
   const soloAssetId = segments && segments.length === 1 && segments[0].type === 'nft' ? segments[0].assetId : null;
   const { data } = useQuery({
     queryKey: ['crypt-nft', soloAssetId], queryFn: () => { if (!soloAssetId) throw new Error('Missing asset'); return fetchCryptAsset(soloAssetId); },
@@ -116,7 +119,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
         <span className="block truncate opacity-80">{reply.quote || '…'}</span>
       </button>}
       <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-        {tip ? <CryptTipCard tip={tip} sender={m.from} txId={m.txId} nameFor={nameFor} /> : body != null ? parseNftMessage(body).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} autoplayKey={`${account}|${m.key}:${i}`} txId={m.txId} /> : <span key={i} className="block">{splitYoutube(seg.text).map((y, j) => y.type === 'youtube' ? <CryptYoutubeEmbed key={j} link={y.link} /> : <CryptMentionText key={j} text={y.text} account={account} />)}</span>) : <em className="opacity-70">{contacts[active] ? "Can't read this one: it was sent with a different key." : `Can't read yet: load ${active}'s public key first.`}</em>}
+        {rain ? <CryptRainCard rain={rain} sender={m.from} txId={m.txId} nameFor={nameFor} /> : tip ? <CryptTipCard tip={tip} sender={m.from} txId={m.txId} nameFor={nameFor} /> : body != null ? parseNftMessage(body).map((seg, i) => seg.type === 'nft' ? <CryptNftCard key={i} assetId={seg.assetId} autoplayKey={`${account}|${m.key}:${i}`} txId={m.txId} /> : <span key={i} className="block">{splitYoutube(seg.text).map((y, j) => y.type === 'youtube' ? <CryptYoutubeEmbed key={j} link={y.link} /> : <CryptMentionText key={j} text={y.text} account={account} />)}</span>) : <em className="opacity-70">{contacts[active] ? "Can't read this one: it was sent with a different key." : `Can't read yet: load ${active}'s public key first.`}</em>}
       </div>
       {body != null && <CryptUnverifiedLinkNotice text={body} />}
       </>}

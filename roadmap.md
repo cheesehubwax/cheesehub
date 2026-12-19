@@ -24,6 +24,8 @@ Open tasks only. Completed work lives in git history.
 
 ## Existing verification and activation tasks
 
+- [ ] CHEESECrypt Rain: verify one real Anchor-approved room rain and recipient readback on WAX. CHEESE/HOLE/xCHEESE command parsing, no-time-cutoff history search, exact splits, paid atomic transfers and balance checks pass tests; desktop/mobile Chromium uses a simulated signer and matching receipt fixtures. Requires the owner’s wallet and room keys. Drop vault remains deferred.
+
 - [ ] Tor helper Mac ZIP launcher: verify Finder double-click startup and macOS security prompts on Intel and Apple Silicon Macs with Node.js and manually connected Tor. Seventeen focused tests pass, including single-launch/prerequisite/failure checks and exact ZIP sources/executable permissions; desktop/phone Chromium downloads match the shipped files. Real macOS/Tor execution is unavailable in this sandbox.
 
 - [ ] CHEESECrypt automatic friend backups: verify a real friendship acceptance and physical friends-folder write in the user's browser on their PC. Folder permission, silent saving, click-only fallback, Skip and public-key download are covered by tests and a Chromium check with simulated folder handles; a real wallet and local disk are unavailable here.

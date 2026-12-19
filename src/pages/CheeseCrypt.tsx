@@ -33,6 +33,9 @@ import { encodeReply, parseReply, quoteOf, type ReplyRef } from '@/lib/cryptRepl
 import { useCryptReplyNavigation } from '@/hooks/useCryptReplyNavigation';
 import { useCryptReactionNavigation } from '@/hooks/useCryptReactionNavigation';
 import { buildTipTransfer, encodeTip, isTipCommand, parseTipCommand, type Tip } from '@/lib/cryptTips';
+import { amountUnits, buildRainTransfers, encodeRain, isRainCommand, makeRain, parseRainCommand, rainTotal, RAIN_TOKENS, type Rain } from '@/lib/cryptRain';
+import { findRainRecipients } from '@/lib/cryptRainHistory';
+import { cryptChainPost } from '@/lib/cryptChainRead';
 import { cryptTokenBalance } from '@/lib/cryptChainRead';
 import { activeReactions, encodeReaction, reactionOpen, isReaction, reactionPills, targetRef, type ReactionEmoji } from '@/lib/cryptReactions';
 import { useCryptJoinAlerts } from '@/hooks/useCryptJoinAlerts';
@@ -297,6 +300,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, []);
   const [sendDeclined, setSendDeclined] = useState<string | null>(null);
   const [pendingTip, setPendingTip] = useState<{ tip: Tip; balance: number | null } | null>(null);
+  const [pendingRain, setPendingRain] = useState<{ rain: Rain; chat: string; draft: string; requested: number } | null>(null);
+  const rainScope = useRef('');
   const permission = session.permissionLevel;
   const [candidateKey, setKey] = useState<MessagingKey | null>(() => loadKey(account));
   // Wallet-locked envelope of the current key (no secret inside); present once the key's backup is locked.
@@ -412,6 +417,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const [loaded, setLoaded] = useState(false);
   const [readMarks, setReadMarks] = useState<ReadMarks | null>(() => loadReadMarks(account));
   const [text, setText] = useState('');
+  rainScope.current = `${account}|${active}|${text}|${key?.publicKey ?? 'locked'}`;
   const [editingMessage, setEditingMessage] = useState<ConversationEntry | null>(null);
   const [editLogRoom, setEditLogRoom] = useState<string | null>(null);
   const [pendingPin, setPendingPin] = useState<RoomPin | null>(null);
@@ -1411,6 +1417,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [editingMessage, key, visibleMemos, account, contacts, clock, scoped, previousKeys, burnPeer]);
   const recipients = (editingMessage ? originalRecipients : currentRecipients).filter(a => activeModeration?.bans[a] === undefined);
   const missingKeys = activeInvite || burnPeer ? [] : recipients.filter(m => !contacts[m]);
+  rainScope.current += `|${JSON.stringify([currentRecipients, blocked, activeModeration, activeInvite ? roomKeysNow[activeInvite.invite.id]?.epoch : null])}`;
   // Stealth delivery and size padding (cryptStealth.ts). Padding covers the single-copy sends only: private
   // chats and shared-key rooms; per-member group copies are left as they are.
   const privateChat = !!active && !activeInvite && !activeGroup && !burnPeer;
@@ -1981,10 +1988,41 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     finally { setBusy(false); }
   };
 
-  const send = async (confirmedTip?: Tip) => {
+  const send = async (confirmedTip?: Tip, confirmedRain?: Rain) => {
     if (!key || !active || missingKeys.length || !agreed || !text.trim() || tooLong) return;
     if (activeInvite && (activeInvite.status !== 'joined' || restrictedAt(activeModeration, account, Date.now()))) return;
     if (shieldBlocked) { toast({ title: 'This room requires Quantum Shield', description: 'You can send once the shielded room key reaches you.', variant: 'destructive' }); return; }
+    if (isRainCommand(text)) {
+      if (editingMessage || replyingTo || burnPeer || (!activeInvite && !activeGroup)) { toast({ title: 'Rain is for rooms and groups', description: 'Send /rain as a new room message, not a reply or edit.', variant: 'destructive' }); return; }
+      if (!confirmedRain) {
+        setBusy(true);
+        const scope = rainScope.current;
+        try {
+          const request = parseRainCommand(text);
+          const eligible = new Set(currentRecipients.filter(a => !blocked.includes(a) && !restrictedAt(activeModeration, a, Date.now()) && activeModeration?.bans[a] === undefined));
+          const accounts = await findRainRecipients({ account, maximum: privacyMode === 'maximum', spots: request.spots, eligible,
+            seed: mergeMemos(visibleMemos, nullStream), cancelled: () => !alive.current || rainScope.current !== scope,
+            decode: rows => {
+              const decodedHistory = decodeConversations(rows.filter(m => !blocked.includes(m.from)), key, contacts, Date.now(), scoped, previousKeys);
+              const historyEvents: Cg2Event[] = decodedHistory.flatMap(c => c.control && c.usedKey ? [{ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: c.control, usedKey: c.usedKey }] : []);
+              const events = [...new Map([...allGroupEvents, ...historyEvents].map(e => [e.key, e])).values()];
+              const historyPolicy = deriveModeration(events, invites, account, roomPins);
+              const historicalKeys = [...roomKeyList, ...collectRoomKeys(events, invites, account), ...ownedRoomKeys(events, invites, account)];
+              const entries = [...decodedHistory, ...decodeRoomStream(rows.filter(m => !blocked.includes(m.from)), historicalKeys, invites, account)]
+                .filter(inThread).filter(c => !c.igroup || !!eventFromMember({ key: c.key, txId: c.txId, time: c.time, from: c.from, to: c.to, control: { kind: 'joined', id: c.igroup }, usedKey: c.usedKey }, invites, account))
+                .filter(c => !activeInvite || historyPolicy[activeInvite.invite.id]?.bans[c.from] === undefined && !restrictedAt(historyPolicy[activeInvite.invite.id], c.from, Date.now()));
+              const originals = moderateMessages(entries, historyPolicy);
+              return applyCollapses(applyEdits(originals).messages, collapsedKeys(originals, historyPolicy)).map(m => ({ ...m, text: parseReply(m.text)?.body ?? m.text }));
+            } });
+          if (rainScope.current !== scope) return;
+          const rain = makeRain(request, accounts);
+          setPendingRain({ rain, chat: active, draft: text, requested: request.spots });
+        } catch (e) { if (rainScope.current === scope) toast({ title: 'Rain not ready', description: (e as Error).message, variant: 'destructive' }); }
+        finally { setBusy(false); }
+        return;
+      }
+      if (confirmedRain.recipients.some(r => !currentRecipients.includes(r.account) || blocked.includes(r.account) || restrictedAt(activeModeration, r.account, Date.now()) || activeModeration?.bans[r.account] !== undefined)) { toast({ title: 'Room membership changed', description: 'Please preview the rain again.', variant: 'destructive' }); return; }
+    }
     if (tipCommand) {
       if (editingMessage) { toast({ title: 'Tips cannot be sent as an edit', variant: 'destructive' }); return; }
       if (tipCommand.ok === false) { toast({ title: 'Invalid tip', description: tipCommand.error, variant: 'destructive' }); return; }
@@ -2003,18 +2041,41 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     if (burnPeer && !burnerKey) { toast({ title: 'This Ephemeral (Burner) Chat has ended', description: 'Nothing more can be sent or changed in it.', variant: 'destructive' }); return; }
     setBusy(true);
     try {
+      const messageOut = confirmedRain ? encodeRain(confirmedRain) : outgoing;
       const roomKey = activeInvite ? roomKeysNow[activeInvite.invite.id] : undefined;
       // An ephemeral thread carries nothing but its own text: no key-change notice rides along.
       const notices = activeInvite || burnPeer ? { list: [], parts: 0, actions: [] } : rotationNotices(recipients, stealthHere);
-      const actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, outgoing), [permission], hasNft)
-        : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, outgoing), [permission], hasNft)
-        : activeGroup ? buildGroupMessageActions(key, activeGroup, outgoing, contacts, [permission], hasNft)
-        : buildSendMessageActions(account, directTo, sealDirectSend(key, burnPeer ?? active, outgoing, notices.parts), [permission], hasNft);
+      let actions = roomKey ? buildSendMessageActions(account, ROOM_STREAM_TO, sealRoomSend(roomKey, messageOut), [permission], hasNft)
+        : activeInvite ? buildCg2Actions(key, recipients, inviteKeys, encodeGroupText(activeInvite.invite.id, messageOut), [permission], hasNft)
+        : activeGroup ? buildGroupMessageActions(key, activeGroup, messageOut, contacts, [permission], hasNft)
+        : buildSendMessageActions(account, directTo, sealDirectSend(key, burnPeer ?? active, messageOut, notices.parts), [permission], hasNft);
       // Tips stay wallet-to-wallet; only the encrypted card and its message fee go through crypt.cheese.
       actions.unshift(...notices.actions);
       if (confirmedTip) actions.unshift(buildTipTransfer(account, confirmedTip, [permission]));
+      if (confirmedRain) {
+        // Route only message fees, then prepend direct payments: no rain funds enter the router or sponsor.
+        actions = [...buildRainTransfers(account, confirmedRain, [permission]), ...(CRYPT_ROUTER_ENABLED ? routeCryptActions(actions) : actions)] as typeof actions;
+        const scope = rainScope.current;
+        const budgets = new Map<string, { contract: string; symbol: string; precision: number; units: bigint }>();
+        for (const a of actions as any[]) if (a.name === 'transfer' && a.data.from === account) {
+          const [value, symbol] = a.data.quantity.split(' ');
+          const token = Object.values(RAIN_TOKENS).find(t => t.contract === a.account && t.symbol === symbol);
+          if (!token) throw new Error('Unsupported rain payment.');
+          const k = `${a.account}:${symbol}`, previous = budgets.get(k);
+          budgets.set(k, { ...token, units: (previous?.units ?? 0n) + amountUnits(value, token.precision) });
+        }
+        for (const b of budgets.values()) {
+          const balances = await cryptChainPost<string[]>('/v1/chain/get_currency_balance', { account, code: b.contract, symbol: b.symbol });
+          if (!Array.isArray(balances)) throw new Error('Could not verify your balance. No rain was sent.');
+          const asset = balances.find(x => typeof x === 'string' && x.endsWith(` ${b.symbol}`));
+          const balanceText = asset?.split(' ')[0];
+          const available = balanceText && !/^0(?:\.0+)?$/.test(balanceText) ? amountUnits(balanceText, b.precision) : 0n;
+          if (available < b.units) throw new Error(`Not enough ${b.symbol} for the rain and message fee.`);
+        }
+        if (scope !== rainScope.current) throw new Error('Chat changed. No rain was sent.');
+      }
       // Success is shown by the message appearing in the chat; only a failure gets a popup.
-      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false }, burnPeer ? BURNER_PAID : undefined);
+      const r = await executeTransaction(actions, { showSuccessToast: false, showErrorToast: false }, burnPeer || confirmedRain ? BURNER_PAID : undefined);
       if (r.success && r.txId) noteAnnounced(notices.list);
       if (r.success && r.txId) { setText(''); setReplyingTo(null); if (!editingMessage) nearBottom.current = true; setEditingMessage(null); [2000, 5000, 10000].forEach(ms => setTimeout(poll, ms)); }
       else setSendDeclined(r.error?.message ?? 'The transaction could not be confirmed.');
@@ -2515,7 +2576,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const fillerParts = !footprint.pad ? 0
     : !tooLong && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
   const billedParts = (parts || 1) + fillerParts;
-  const totalCost = !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !text.trim().startsWith('/tip') ? 'Free message'
+  const totalCost = !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !isTipCommand(text) && !isRainCommand(text) ? 'Free message'
     : activeGroup || activeInvite ? groupMessageCost(billedParts, textCopies, hasNft) : messageCost(billedParts, hasNft);
   const fileInput = (
     <input ref={fileRef} type="file" className="hidden"
@@ -2574,6 +2635,18 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       aria-hidden={shielded || undefined}>
       {fileInput}
       {setupApprovalDialog}
+      <Dialog open={!!pendingRain && pendingRain.chat === active && pendingRain.draft === text} onOpenChange={o => { if (!o) setPendingRain(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>🌧️ Make it rain?</DialogTitle><DialogDescription>Review the direct payments before approving them in Anchor.</DialogDescription></DialogHeader>
+          {pendingRain && <div className="space-y-2 text-sm">
+            <p>{rainTotal(pendingRain.rain)} {RAIN_TOKENS[pendingRain.rain.token].symbol} shared between {pendingRain.rain.recipients.length} recent unique chatters.</p>
+            {pendingRain.rain.recipients.length < pendingRain.requested && <p className="text-primary">Only {pendingRain.rain.recipients.length} eligible chatters were found in readable history. The full amount will be split between these accounts.</p>}
+            <ul className="max-h-60 overflow-y-auto">{pendingRain.rain.recipients.map(r => <li key={r.account}>@{r.account} — {r.amount} {RAIN_TOKENS[pendingRain.rain.token].symbol}</li>)}</ul>
+            <p className="text-muted-foreground">Payments are final. Sender, recipients and amounts are public on WAX, even in a shared-key room. The normal message fee is additional and paid in CHEESE. An indivisible base-unit remainder goes to the most recent chatters.</p>
+          </div>}
+          <div className="flex gap-2"><Button variant="outline" onClick={() => setPendingRain(null)}>Cancel</Button><Button disabled={busy} onClick={() => { const p = pendingRain; setPendingRain(null); if (p && p.chat === active && p.draft === text) void send(undefined, p.rain); }}>Rain & send</Button></div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!pendingTip} onOpenChange={o => { if (!o) setPendingTip(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="text-center">
