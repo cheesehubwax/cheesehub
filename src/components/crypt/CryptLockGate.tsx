@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { loadCustomEndpoint } from '@/lib/cryptNetworkPrivacy';
 import { CryptTorRecovery } from './CryptTorRecovery';
+import { CryptAnchorTorButton } from './CryptAnchorTor';
 
 export function CryptLockGate({ account, busy, canLock, onLock, restoring, onRestore, unlock = false }: {
   account: string; busy: boolean; canLock: boolean; restoring: boolean;
@@ -14,6 +15,7 @@ export function CryptLockGate({ account, busy, canLock, onLock, restoring, onRes
     {!canLock && <p className="text-sm text-destructive">Sign in with Anchor for this WAX account to continue.</p>}
     <Button className="w-full" disabled={busy || !canLock} onClick={onLock}>{busy ? (unlock ? 'Unlocking key…' : 'Locking key…') : unlock ? 'Unlock saved key with Anchor' : 'Lock key to continue'}</Button>
     <Button className="w-full" variant="outline" disabled={busy || restoring} onClick={onRestore}>Load another private key file</Button>
+    <CryptAnchorTorButton className="w-full" disabled={busy || restoring} />
     {loadCustomEndpoint() && <CryptTorRecovery disabled={busy || restoring} />}
   </div>;
 }

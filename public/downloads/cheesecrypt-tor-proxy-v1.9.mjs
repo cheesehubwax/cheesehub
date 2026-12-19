@@ -23,6 +23,9 @@
 // moves on when a gateway sends nothing for 15 seconds, and server health is refreshed
 // through Tor every 10 minutes instead of only at startup. Broadcasts are still ONE try.
 // v1.8 adds bounded, read-only YouTube title and thumbnail lookups through Tor; playback stays separate.
+// v1.9 carries the browser's side of the Anchor wallet link (the sealed request it sends and
+// the reply it waits for at cb.anchor.link) through Tor. It reaches that one server only, on
+// fixed paths. It does NOT cover the Anchor app's own connections: use a VPN for those.
 // Those public servers see a Tor exit address instead of your home IP.
 //
 // What it does NOT do: it is not a Tor relay or exit node, it never accepts connections
@@ -30,7 +33,7 @@
 // logs or files. Media is passed through in memory only (never saved to disk). A broadcast is attempted on ONE upstream only, never retried: a lost
 // reply does not prove the chain rejected it. Check the account before manually retrying.
 //
-// Run:  node cheesecrypt-tor-proxy-v1.8.mjs
+// Run:  node cheesecrypt-tor-proxy-v1.9.mjs
 // Then in CHEESECrypt → Menu → Privacy → "Your own history server" enter http://localhost:8088
 // Tick "Use only this server" to route CHEESECrypt's signed broadcasts here too.
 //
@@ -42,6 +45,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import { pathToFileURL } from 'node:url';
 import { randomBytes } from 'node:crypto';
+
 
 const LISTEN_PORT = Number(process.env.PORT || 8088);
 const TOR_PORTS = [9150, 9050];
@@ -72,7 +76,18 @@ export function youtubeRequest(path) {
   return match ? { kind: match[1], id: match[2] } : null;
 }
 const ALCOR_UPSTREAMS = ['https://wax.alcor.exchange'];
-export const HELPER_VERSION = '1.8';
+export const HELPER_VERSION = '1.9';
+// Anchor wallet link (v1.9): one fixed server, channel ids only, never a general proxy.
+const RELAY_UPSTREAM = 'https://cb.anchor.link';
+const RELAY_PATH = /^\/anchor-relay\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\?v=2)?$/i;
+export function relayRequest(path) {
+  const match = RELAY_PATH.exec(path || '');
+  return match ? { channel: match[1].toLowerCase(), listen: !!match[2] } : null;
+}
+export const MAX_RELAY_BODY = 64 * 1024;
+export const MAX_RELAY_SOCKETS = 8;
+/** A waiting wallet reply is closed after this long; the page reconnects if it still needs it. */
+export const RELAY_SOCKET_MS = 15 * 60 * 1000;
 export const MEDIA_LANES = 4;
 // Circuit labels are random per helper run and never leave this computer except as the
 // SOCKS username/password Tor uses to keep circuits apart.
@@ -200,7 +215,7 @@ async function findTor(ports = TOR_PORTS) {
  * are returned to the caller; network failures and malformed JSON are rejected.
  * The dedicated Agent cannot open a direct/DNS connection.
  */
-export function requestViaTor(torPort, upstream, path, { method = 'GET', body, contentType = 'text/plain;charset=UTF-8', timeoutMs = TIMEOUT_MS, headerTimeoutMs = 0, ca, media = false, maxResponseBytes, isolation } = {}) {
+export function requestViaTor(torPort, upstream, path, { method = 'GET', body, contentType = 'text/plain;charset=UTF-8', timeoutMs = TIMEOUT_MS, headerTimeoutMs = 0, ca, media = false, raw: rawReply = false, maxResponseBytes, isolation } = {}) {
   const base = new URL(upstream);
   const u = new URL(path, base);
   if (u.protocol !== 'https:' || u.origin !== base.origin) return Promise.reject(new Error('upstream must stay on the original HTTPS server'));
@@ -246,6 +261,7 @@ export function requestViaTor(torPort, upstream, path, { method = 'GET', body, c
             if ((res.statusCode || 0) >= 200 && (res.statusCode || 0) < 300 && !MEDIA_TYPE.test(type)) return finish(new Error(`not media (${type || 'no type'})`));
             return finish(null, { status: res.statusCode || 502, type: type || 'application/octet-stream', body: responseBody });
           }
+          if (rawReply) return finish(null, { status: res.statusCode || 502, type: 'text/plain', body: responseBody, headers: res.headers });
           try { JSON.parse(responseBody.toString('utf8')); } catch { return finish(new Error('server returned invalid JSON')); }
           finish(null, { status: res.statusCode || 502, type: 'application/json', body: responseBody });
         });
@@ -320,18 +336,42 @@ function readRequestBody(req, limit = MAX_REQUEST_BODY) {
   });
 }
 
-export function createProxyServer({ torPorts = TOR_PORTS, upstreams = UPSTREAMS, chainUpstreams, atomicUpstreams = ATOMIC_UPSTREAMS, ipfsGateways = IPFS_GATEWAYS, alcorUpstreams = ALCOR_UPSTREAMS, youtubeUpstreams = YOUTUBE_UPSTREAMS, ca } = {}) {
-  let lastGood = null, turn = 0;
-  return http.createServer(async (req, res) => {
+export function createProxyServer({ torPorts = TOR_PORTS, upstreams = UPSTREAMS, chainUpstreams, atomicUpstreams = ATOMIC_UPSTREAMS, ipfsGateways = IPFS_GATEWAYS, alcorUpstreams = ALCOR_UPSTREAMS, youtubeUpstreams = YOUTUBE_UPSTREAMS, relayUpstream = RELAY_UPSTREAM, ca } = {}) {
+  let lastGood = null, turn = 0, relaySockets = 0;
+  const relayHost = new URL(relayUpstream).hostname;
+  const proxyServer = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Buoy-Delivery');
     res.setHeader('Cache-Control', 'no-store');
     const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-    if (req.method === 'GET' && req.url === '/v2/helper') return send(200, { helper: 'cheesecrypt-tor', version: HELPER_VERSION, features: ['history', 'broadcast', 'atomic', 'ipfs', 'chain', 'respect', 'isolation', 'rotation', 'prep', 'atomic-list', 'resilience', 'youtube'] });
+    if (req.method === 'GET' && req.url === '/v2/helper') return send(200, { helper: 'cheesecrypt-tor', version: HELPER_VERSION, features: ['history', 'broadcast', 'atomic', 'ipfs', 'chain', 'respect', 'isolation', 'rotation', 'prep', 'atomic-list', 'resilience', 'youtube', 'anchor-relay'] });
+
+    // Anchor wallet link (v1.9): the sealed request this browser hands to the wallet relay.
+    // One attempt on one fixed server; the body is passed on unread and unchanged.
+    const relay = req.method === 'POST' ? relayRequest(req.url) : null;
+    if (relay && !relay.listen) {
+      let body;
+      try {
+        body = await readRequestBody(req, MAX_RELAY_BODY);
+        if (!body.length) throw new Error('empty request');
+      } catch (e) { return send(400, { error: `Wallet request was not forwarded: ${e.message}` }); }
+      const torPort = await findTor(torPorts);
+      if (!torPort) return send(503, { error: 'Tor is not running. Open Tor Browser (or start the Tor service) and try again.' });
+      try {
+        const r = await requestViaTor(torPort, relayUpstream, `/${relay.channel}`, { method: 'POST', body, contentType: 'application/octet-stream', raw: true, maxResponseBytes: 4096, timeoutMs: BROADCAST_TIMEOUT_MS, ca, isolation: isolationFor('relay') });
+        const delivery = String(r.headers?.['x-buoy-delivery'] || '');
+        res.writeHead(r.status, { 'Content-Type': 'text/plain', ...(/^(buffered|delivered)$/.test(delivery) ? { 'X-Buoy-Delivery': delivery } : {}) });
+        return res.end();
+      } catch (e) {
+        console.warn(`  wallet link via Tor failed: ${e.message} — not retried`);
+        return send(502, { error: 'The wallet request did not get through Tor. No direct connection was made.' });
+      }
+    }
 
     // Fixed read-only YouTube paths, never a general URL or iframe proxy.
     const youtube = req.method === 'GET' ? youtubeRequest(req.url) : null;
@@ -471,7 +511,7 @@ export function createProxyServer({ torPorts = TOR_PORTS, upstreams = UPSTREAMS,
     }
     const historyRequest = req.method === 'GET' && ALLOWED_PATH.test(req.url || '');
     const broadcastRequest = req.method === 'POST' && BROADCAST_PATH.test(req.url || '');
-    if (!historyRequest && !broadcastRequest) return send(403, { error: 'Only WAX history reads, Respect lookups, signed transaction broadcasts, NFT lookups and IPFS media are forwarded.' });
+    if (!historyRequest && !broadcastRequest) return send(403, { error: 'Only WAX history reads, Respect lookups, signed transaction broadcasts, NFT lookups, IPFS media and the Anchor wallet link are forwarded.' });
 
     const torPort = await findTor(torPorts);
     if (!torPort) return send(503, { error: 'Tor is not running. Open Tor Browser (or start the Tor service) and try again.' });
@@ -523,6 +563,53 @@ export function createProxyServer({ torPorts = TOR_PORTS, upstreams = UPSTREAMS,
     }
     send(502, { error: 'Every public history server failed through Tor. Try again in a minute (Tor may pick a new route).' });
   });
+
+  // Anchor wallet link (v1.9): the reply this browser waits for. A WebSocket to the one
+  // fixed relay server and a channel id, opened through Tor with certificate checks. Bytes
+  // pass both ways only after that server has accepted the WebSocket; nothing is stored.
+  proxyServer.on('upgrade', async (req, socket, head) => {
+    socket.on('error', () => {});
+    const refuse = (code, text) => socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const relay = req.method === 'GET' ? relayRequest(req.url) : null;
+    const key = String(req.headers['sec-websocket-key'] || '');
+    if (!relay || !relay.listen || String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !/^[A-Za-z0-9+/]{22}==$/.test(key) || head.length) return refuse(403, 'Forbidden');
+    if (relaySockets >= MAX_RELAY_SOCKETS) return refuse(503, 'Busy');
+    relaySockets++;
+    let rawSocket, upstream, closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true; relaySockets--; clearTimeout(life);
+      socket.destroy(); upstream?.destroy(); rawSocket?.destroy();
+    };
+    const life = setTimeout(close, RELAY_SOCKET_MS);
+    socket.on('close', close);
+    try {
+      const torPort = await findTor(torPorts);
+      if (!torPort) throw new Error('Tor is not running');
+      rawSocket = await socksConnect(torPort, relayHost, 443, isolationFor('relay'));
+      if (closed) return rawSocket.destroy();
+      upstream = tls.connect({ socket: rawSocket, servername: relayHost, ...(ca ? { ca } : {}) });
+      upstream.on('error', close); upstream.on('close', close);
+      await new Promise((resolve, reject) => { upstream.once('secureConnect', resolve); upstream.once('error', reject); });
+      upstream.write(`GET /${relay.channel}?v=2 HTTP/1.1\r\nHost: ${relayHost}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: CHEESECrypt-Tor-Helper\r\n\r\n`);
+      let reply = Buffer.alloc(0);
+      const onReply = (chunk) => {
+        reply = Buffer.concat([reply, chunk]);
+        const end = reply.indexOf('\r\n\r\n');
+        if (end < 0) { if (reply.length > 8192) { refuse(502, 'Bad Gateway'); close(); } return; }
+        upstream.removeListener('data', onReply);
+        if (!/^HTTP\/1\.1 101 /.test(reply.toString('latin1', 0, 16))) { refuse(502, 'Bad Gateway'); return close(); }
+        socket.write(reply);
+        upstream.pipe(socket); socket.pipe(upstream);
+      };
+      upstream.on('data', onReply);
+    } catch (e) {
+      console.warn(`  wallet link via Tor failed: ${e.message} — no direct connection was made`);
+      if (!closed) refuse(503, 'Unavailable');
+      close();
+    }
+  });
+  return proxyServer;
 }
 
 export const server = createProxyServer();
@@ -535,6 +622,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log('   History reads, Respect lookups, single-attempt signed broadcasts and chat NFT media use Tor');
   console.log('   Each kind of traffic uses its own Tor circuit; Respect and NFT lookups rotate servers');
   console.log('   Busy or slow servers sit out briefly; server health refreshes every 10 minutes');
+  console.log("   This browser's side of the Anchor wallet link uses Tor; the Anchor app itself does not");
   console.log(tor ? `   Tor port ${tor} is open (connection verified on first request)` : '   ⚠️  Tor not found yet — open Tor Browser or start the Tor service');
   console.log('   Leave this window open. Press Ctrl+C to stop.\n');
   if (tor) void updateHealthOrder(tor);

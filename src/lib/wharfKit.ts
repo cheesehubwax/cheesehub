@@ -5,6 +5,7 @@ import { WalletPluginAnchor } from '@wharfkit/wallet-plugin-anchor';
 import { WalletPluginCloudWallet } from '@wharfkit/wallet-plugin-cloudwallet';
 import { TransactPluginResourceProvider } from '@wharfkit/transact-plugin-resource-provider';
 import { patchAnchorForLockSigning } from './anchorLockSigning';
+import { AnchorRelaySocket, patchAnchorForTor, refuseWalletUnderAnchorTor } from './cryptAnchorTor';
 import { cachedEndpoints } from './endpointHealth';
 import { walletRpcFetch } from './walletRpcFetch';
 
@@ -27,8 +28,10 @@ export const sessionKit = new SessionKit({
   chains: [waxChain],
   ui: webRenderer,
   walletPlugins: [
-    patchAnchorForLockSigning(new WalletPluginAnchor()),
-    new WalletPluginCloudWallet(),
+    // CHEESECrypt "Anchor through Tor": the relay socket and request hand-over go through the
+    // user's own helper while that device option is on; unchanged otherwise and on other pages.
+    patchAnchorForTor(patchAnchorForLockSigning(new WalletPluginAnchor({ buoyWs: AnchorRelaySocket as unknown as WebSocket }))),
+    refuseWalletUnderAnchorTor(new WalletPluginCloudWallet(), 'WAX Cloud Wallet'),
   ],
 }, { fetch: walletRpcFetch });
 

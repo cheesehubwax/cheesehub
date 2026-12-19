@@ -4,6 +4,7 @@ import { VAULT_DIR, vaultSupported } from '@/lib/cryptVault';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { loadCustomEndpoint } from '@/lib/cryptNetworkPrivacy';
 import { CryptTorRecovery } from './CryptTorRecovery';
+import { CryptAnchorTorButton } from './CryptAnchorTor';
 
 /** Locked screen shown until a private key is loaded: restore an existing key or create a new one. */
 export function CryptKeySetup({ account, fileInput, profileEditor, creationDialog, recovery, fileRef, searchingVault, hasSavedVault, openSavedFolder, pickFolder, makeKey, canCreate = true }: {
@@ -54,6 +55,7 @@ export function CryptKeySetup({ account, fileInput, profileEditor, creationDialo
         <Button className="w-full" variant="outline" disabled={!canCreate} onClick={makeKey}>Create a new key</Button>
       </div>
       {recovery}
+      <CryptAnchorTorButton className="w-full" disabled={searchingVault} />
       {loadCustomEndpoint() && <CryptTorRecovery disabled={searchingVault} />}
     </div>
   );

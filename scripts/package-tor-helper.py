@@ -7,7 +7,7 @@ downloads = root / 'public' / 'downloads'
 with ZipFile(downloads / 'cheesecrypt-tor-helper-mac.zip', 'w', compression=ZIP_DEFLATED) as archive:
     sources = {
         'start-tor-helper.command': (root / 'scripts' / 'start-tor-helper.command', 0o100755),
-        'cheesecrypt-tor-proxy-v1.8.mjs': (downloads / 'cheesecrypt-tor-proxy-v1.8.mjs', 0o100644),
+        'cheesecrypt-tor-proxy-v1.9.mjs': (downloads / 'cheesecrypt-tor-proxy-v1.9.mjs', 0o100644),
     }
     for name, (source, mode) in sources.items():
         info = ZipInfo(f'cheesecrypt-tor-helper-mac/{name}', (2026, 1, 1, 0, 0, 0))

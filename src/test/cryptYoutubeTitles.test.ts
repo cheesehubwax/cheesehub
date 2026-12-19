@@ -37,7 +37,7 @@ describe('YouTube titles carried in the message', () => {
 describe('YouTube Tor privacy', () => {
   const helper = 'http://localhost:8088';
   const id = 'dQw4w9WgXcQ';
-  it('routes title lookups exclusively through a v1.8 helper', async () => {
+  it('routes title lookups exclusively through a v1.8+ helper', async () => {
     saveCustomEndpoint(helper, true);
     const f = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/v2/helper') ? { features: ['atomic', 'ipfs', 'chain', 'respect', 'prep', 'atomic-list', 'youtube'] } : { title: 'Song' })));
     expect(await fetchYoutubeTitle(id, f as unknown as typeof fetch)).toBe('Song');

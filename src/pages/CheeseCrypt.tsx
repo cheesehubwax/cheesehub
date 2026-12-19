@@ -64,6 +64,7 @@ import { CryptInstantDialog } from '@/components/crypt/CryptInstantDialog';
 import { CryptPrivacyDialog } from '@/components/crypt/CryptPrivacyDialog';
 import { CryptNightcrawler } from '@/components/crypt/CryptNightcrawler';
 import { CryptPrivacyGate } from '@/components/crypt/CryptPrivacyGate';
+import { CryptAnchorTorButton } from '@/components/crypt/CryptAnchorTor';
 import { privacyGateSatisfied } from '@/lib/cryptNetworkPrivacy';
 import { DeviceTransferSendDialog } from '@/components/crypt/DeviceTransferSendDialog';
 import { DeviceTransferReceiveDialog } from '@/components/crypt/DeviceTransferReceiveDialog';
@@ -184,6 +185,8 @@ const CheeseCrypt = () => {
           <div className="rounded-lg border border-cheese/20 bg-card/80 p-8 text-center space-y-4 max-w-md">
             <p className="text-muted-foreground">Connect your WAX wallet to read and send encrypted messages.</p>
             <Button onClick={login} className="bg-cheese text-primary-foreground hover:bg-cheese/90">Connect wallet</Button>
+            <div><CryptAnchorTorButton /></div>
+            <p className="text-xs text-muted-foreground">Optional: send this page's Anchor wallet link through your own Tor helper. Set it up before connecting.</p>
           </div>
         ) : (
           <CryptMessageBoundary key={`${accountName}:${lockNonce}`}>

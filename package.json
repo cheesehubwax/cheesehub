@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@alcorexchange/alcor-swap-sdk": "^1.1.5",
+    "@greymass/buoy": "1.0.4",
     "@hookform/resolvers": "^3.10.0",
     "@noble/hashes": "^2.4.0",
     "@noble/post-quantum": "^0.7.1",

@@ -9,7 +9,7 @@ where node >nul 2>nul
 if errorlevel 1 goto nonode
 node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 18 ? 0 : 1)" >nul 2>nul
 if errorlevel 1 goto oldnode
-if not exist "cheesecrypt-tor-proxy-v1.8.mjs" goto nohelper
+if not exist "cheesecrypt-tor-proxy-v1.9.mjs" goto nohelper
 
 echo.
 echo Open Tor Browser yourself, press Connect, and leave it open.
@@ -22,7 +22,7 @@ echo.
 echo Leave this window open. Press Ctrl+C to stop the helper.
 echo Use the address printed by the helper in CHEESECrypt.
 echo.
-node "cheesecrypt-tor-proxy-v1.8.mjs"
+node "cheesecrypt-tor-proxy-v1.9.mjs"
 if errorlevel 1 goto failed
 echo.
 echo The helper has stopped.
@@ -38,7 +38,7 @@ echo Node.js 18 or newer is required. Update Node.js from https://nodejs.org
 goto end
 
 :nohelper
-echo The helper file cheesecrypt-tor-proxy-v1.8.mjs was not found.
+echo The helper file cheesecrypt-tor-proxy-v1.9.mjs was not found.
 echo Download the helper and save it in the same folder as this launcher.
 goto end
 

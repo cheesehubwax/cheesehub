@@ -19,14 +19,14 @@ if ! node -e "process.exit(Number(process.versions.node.split('.')[0]) >= 18 ? 0
   printf 'Node.js 18 or newer is required. Update Node.js from https://nodejs.org\n'
   finish 1
 fi
-if [ ! -f 'cheesecrypt-tor-proxy-v1.8.mjs' ]; then
-  printf 'The helper file cheesecrypt-tor-proxy-v1.8.mjs was not found.\nDownload the helper and save it in the same folder as this launcher.\n'
+if [ ! -f 'cheesecrypt-tor-proxy-v1.9.mjs' ]; then
+  printf 'The helper file cheesecrypt-tor-proxy-v1.9.mjs was not found.\nDownload the helper and save it in the same folder as this launcher.\n'
   finish 1
 fi
 printf '\nOpen Tor Browser yourself, press Connect, and leave it open.\nThis launcher does not start, install or stop Tor.\nA running helper alone does not prove Tor is connected.\n\nPress Return once Tor is connected to start the helper.\n'
 read -r _
 printf '\nLeave this window open. Press Ctrl+C to stop the helper.\nUse the address printed by the helper in CHEESECrypt.\n\n'
-node 'cheesecrypt-tor-proxy-v1.8.mjs'
+node 'cheesecrypt-tor-proxy-v1.9.mjs'
 status=$?
 if [ "$status" -ne 0 ]; then
   printf '\nThe helper stopped with an error. Read the message above.\nIf its port is already in use, check whether another helper is running.\nThis launcher does not retry or close other programs.\n'
