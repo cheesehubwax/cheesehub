@@ -12,7 +12,7 @@ export const DEFAULT_RANGE: RangeKey = '30d';
 
 export const METRICS = [
   { key: 'total', label: 'Total treasuries', color: '#FACC15' },
-  { key: 'exOwn', label: 'Without CHEESE and HOLE', color: '#3B82F6' },
+  { key: 'exOwn', label: 'Without CHEESE, HOLE & xCHEESE', color: '#3B82F6' },
   { key: 'pooled', label: 'Pooled liquidity', color: '#22C55E' },
   { key: 'staked', label: 'Staked WAX', color: '#EC4899' },
   { key: 'liquid', label: 'Liquid tokens', color: '#38BDF8' },

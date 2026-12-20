@@ -55,6 +55,7 @@ export const PROTOCOL_ACCOUNTS = [
 export const NULL_ACCOUNT = 'eosio.null';
 export const WAX_KEY = 'eosio.token:WAX';
 export const CHEESE_KEY = 'cheeseburger:CHEESE';
+export const XCHEESE_KEY = 'x.cheese:XCHEESE';
 export const RAM_KEY = 'eosio:RAM';
 /** Accounts read at once, so protocol accounts don't burst every node together. */
 export const ACCOUNT_CONCURRENCY = 3;
@@ -514,10 +515,10 @@ const orNull = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
 
 /**
  * Token contracts read from the chain for every account, whatever the indexer
- * says: CHEESE, HOLE, both pool-share contracts and the main paired tokens.
+ * says: CHEESE, HOLE, xCHEESE, both pool-share contracts and the main paired tokens.
  */
 export const ALWAYS_READ: readonly string[] = [
-  'cheeseburger', 'hole.cheese', TACO_SHARE_CONTRACT, DEFIBOX_SHARE_CONTRACT,
+  'cheeseburger', 'hole.cheese', 'x.cheese', TACO_SHARE_CONTRACT, DEFIBOX_SHARE_CONTRACT,
   'eth.token', 'token.fusion', 'lsw.alcor', 'wrap.alcor',
 ];
 const CONTRACT_CONCURRENCY = 4;
@@ -629,9 +630,9 @@ export async function fetchProtocolReserves(
 }
 
 /** The protocol's own tokens: their value depends on the protocol itself. */
-export const OWN_TOKEN_KEYS: readonly string[] = [CHEESE_KEY, 'hole.cheese:HOLE'];
+export const OWN_TOKEN_KEYS: readonly string[] = [CHEESE_KEY, 'hole.cheese:HOLE', XCHEESE_KEY];
 
-/** Total without the protocol's own tokens (CHEESE and HOLE). */
+/** Total without the protocol's own tokens (CHEESE, HOLE and xCHEESE). */
 export function totalExcludingOwnTokens(snapshot: Pick<ReservesSnapshot, 'totals' | 'byAsset'>): number {
   const own = snapshot.byAsset.filter((a) => OWN_TOKEN_KEYS.includes(a.key)).reduce((s, a) => s + a.wax, 0);
   return snapshot.totals.total - own;

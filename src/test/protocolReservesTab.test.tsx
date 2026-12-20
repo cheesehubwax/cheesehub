@@ -55,7 +55,7 @@ describe('admin Reserves tab', () => {
     // alpha 10 + 100 + 100 + 500 = 710, beta 610
     expect(await screen.findByText('1,320 WAX')).toBeInTheDocument();
     expect(screen.getByText('$13.20')).toBeInTheDocument();
-    expect(screen.getByText('Without CHEESE and HOLE').parentElement).toHaveTextContent('1,220 WAX');
+    expect(screen.getByText('Without CHEESE, HOLE & xCHEESE').parentElement).toHaveTextContent('1,220 WAX');
     expect(screen.getByText(/Permanently out of circulation/).parentElement).toHaveTextContent('1,000 CHEESE, worth 2,000 WAX');
     expect(screen.queryByRole('status')).toBeNull();
 

@@ -9,6 +9,7 @@ import {
 const prices: ReservePrices = pricesFromAlcor([
   { symbol: 'CHEESE', contract: 'cheeseburger', safe_system_price: 2 },
   { symbol: 'HOLE', contract: 'hole.cheese', safe_system_price: 4 },
+  { symbol: 'XCHEESE', contract: 'x.cheese', safe_system_price: 3 },
   { symbol: 'WAXUSDC', contract: 'eth.token', safe_system_price: 250 },
   { symbol: 'JUNK', contract: 'junktoken', safe_system_price: 0 },
 ]);
@@ -30,6 +31,50 @@ const noPools = { taco: [], defibox: [] };
 let HOLE: string[] = [];
 
 describe('protocol reserves', () => {
+  it('excludes liquid and pooled xCHEESE alongside CHEESE and HOLE, including recorded history', async () => {
+    const seen: string[] = [];
+    const io: ReservesIO = {
+      prices: async () => prices,
+      ramPrice: async () => 0.5,
+      account: async () => ({ core_liquid_balance: '10.00000000 WAX', ram_quota: 0, ram_usage: 0 }),
+      balance: async () => 0,
+      contractBalances: async (code) => {
+        seen.push(code);
+        return code === 'x.cheese' ? ['7.0000 XCHEESE'] : [];
+      },
+      tokens: async () => ({ list: [], stale: false }),
+      alcorPoolIds: async () => [],
+      ammPools: async () => [],
+      tableRows: async () => ({ rows: [], more: false }),
+    };
+    const stored = await readReserves(io, ['alpha'], 0);
+    expect(seen.filter((code) => code === 'x.cheese')).toEqual(['x.cheese']);
+    expect(valueStored(stored).totals.total).toBe(31);
+    expect(totalExcludingOwnTokens(valueStored(stored))).toBe(10);
+    expect(historyPoint('2026-12-20', stored)).toMatchObject({ total: 31, exOwn: 10 });
+    const acc = buildAccount(raw({ tokens: { list: [
+      { contract: 'x.cheese', symbol: 'XCHEESE', amount: 7 },
+      { contract: 'hole.cheese', symbol: 'HOLE', amount: 2 },
+      { contract: 'other.token', symbol: 'XCHEESE', amount: 5 },
+    ], stale: false }, alcor: [{ poolId: 1, fee: 3000, tick: 0, tickLower: -10, tickUpper: 10,
+      a: { contract: 'x.cheese', symbol: 'XCHEESE', qty: 4 }, b: { contract: 'eosio.token', symbol: 'WAX', qty: 6 } }],
+    }), pricesFromAlcor([
+      ...[...prices.waxPer].map(([key, safe_system_price]) => {
+        const [contract, symbol] = key.split(':');
+        return { contract, symbol, safe_system_price };
+      }), { contract: 'other.token', symbol: 'XCHEESE', safe_system_price: 2 },
+    ]), 0.5, noPools);
+    const snap = summarize([acc], prices, 0.5, 0, 1);
+    expect(snap.totals.total).toBe(805);
+    expect(totalExcludingOwnTokens(snap)).toBe(664); // WAX, stake, RAM and unrelated same-symbol token stay.
+    const broken = await readReserves({ ...io, contractBalances: async (code) => {
+      if (code === 'x.cheese') throw new Error('unreadable');
+      return [];
+    } }, ['alpha'], 0);
+    expect(broken.accounts[0].failed).toContain('tokens');
+    expect(isCompleteSnapshot(broken)).toBe(false);
+  });
+
   it('includes rambo.chz exactly once in default treasury reads and totals', async () => {
     const seen: string[] = [];
     const io: ReservesIO = {

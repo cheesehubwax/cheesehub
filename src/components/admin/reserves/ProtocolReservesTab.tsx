@@ -213,7 +213,7 @@ export function ProtocolReservesTab({ autoRefresh }: { autoRefresh: boolean }) {
         <li>Values use Alcor's trusted spot prices; USD goes through the WAX/USDC pool, CHEESE uses its Alcor price, and BTC and ETH use the dollar figure with CHEESEFolio's coin prices (live for today, each day's close on the charts). Tokens without a trusted price are listed inside each account but not counted.</li>
         <li>Counted balances are read from the chain itself, not from an indexer.</li>
         <li>The public history files hold amounts and prices only; the totals are worked out here.</li>
-        <li>Spot prices are not sale prices: selling large amounts, especially of CHEESE or HOLE, would fetch less.</li>
+        <li>Spot prices are not sale prices: selling large amounts, especially of CHEESE, HOLE or xCHEESE, would fetch less.</li>
         <li>Pooled amounts are sized at each pool's current price and leave out uncollected fees.</li>
         <li>RAM is valued at the current market price for the whole amount owned, including RAM in use, before the 0.5% sale fee.</li>
         <li>Staked WAX is what each account staked itself, including WAX staked to other accounts and WAX being unstaked. Unclaimed voting rewards are not included.</li>
