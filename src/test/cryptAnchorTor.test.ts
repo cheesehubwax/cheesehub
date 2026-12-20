@@ -14,9 +14,9 @@ beforeEach(() => { localStorage.clear(); go('/crypt'); });
 afterEach(() => { localStorage.clear(); go('/'); vi.unstubAllGlobals(); });
 
 describe('Anchor through Tor setting', () => {
-  it('is on by default, applies on CHEESECrypt only and keeps an explicit off choice', () => {
-    expect(loadAnchorTor()).toBe(true);
-    expect(anchorTorActive()).toBe(true);
+  it('is off by default, applies on CHEESECrypt only and keeps explicit saved choices', () => {
+    expect(loadAnchorTor()).toBe(false);
+    expect(anchorTorActive()).toBe(false);
     saveAnchorTor(true);
     expect(anchorTorActive()).toBe(true);
     expect(anchorTorActive('/cheesehub/crypt')).toBe(true);
@@ -27,7 +27,10 @@ describe('Anchor through Tor setting', () => {
     expect(localStorage.getItem('cheesecrypt-anchor-tor')).toBe('0');
   });
 
-  it('refuses a wallet link by default when no helper is saved, never connecting directly', () => {
+  it('keeps the normal wallet link by default and refuses it without a helper only when enabled', () => {
+    const url = `wss://cb.anchor.link/${ID}?v=2`;
+    expect(routeAnchorSocket(url)).toBe(url);
+    saveAnchorTor(true);
     expect(() => routeAnchorSocket(`wss://cb.anchor.link/${ID}?v=2`)).toThrow(/no Tor helper is saved/);
   });
 

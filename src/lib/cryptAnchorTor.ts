@@ -1,5 +1,5 @@
-// CHEESECrypt "Anchor through Tor": device-local, on by default (owner rule), changeable before
-// wallet connection. Only an explicit confirmed "off" is stored as off; with no helper saved,
+// CHEESECrypt "Anchor through Tor": device-local, off by default (owner rule), changeable before
+// wallet connection. Preserve explicit saved choices; while on with no helper saved,
 // wallet prompts are refused rather than sent directly.
 // Scope (verified against the installed Anchor plugin): the only wallet-service traffic this
 // browser makes for Anchor is to the relay at cb.anchor.link, a POST handing over each sealed
@@ -19,7 +19,7 @@ const CHANNEL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HELPER_PATH = /^\/anchor-relay\/([0-9a-f-]{36})$/i;
 
 /** The remembered choice only; it never means a connection was checked. */
-export const loadAnchorTor = (): boolean => { try { return cryptStorage.getItem(KEY) !== '0'; } catch { return true; } };
+export const loadAnchorTor = (): boolean => { try { return cryptStorage.getItem(KEY) === '1'; } catch { return false; } };
 export function saveAnchorTor(on: boolean) {
   try { cryptStorage.setItem(KEY, on ? '1' : '0'); } catch { /* storage blocked */ }
   try { window.dispatchEvent(new Event(ANCHOR_TOR_EVENT)); } catch { /* no window */ }

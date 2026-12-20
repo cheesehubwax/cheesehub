@@ -96,7 +96,7 @@ export function CryptAnchorTorPanel({ helperSetup = true }: { helperSetup?: bool
           <input type="checkbox" className="mt-0.5" checked={on} disabled={busy} onChange={e => { if (e.target.checked) { saveAnchorTor(true); setCheck(null); } else setConfirmOff(true); }} />
           <span>Send this page's Anchor wallet link only through my Tor helper</span>
         </label>
-        <span className="mt-1 block">Checked by default.{on && !helper ? ' Save your helper in step 3 before connecting your wallet: while this is checked, no wallet request is sent without it.' : ''}</span>
+        <span className="mt-1 block">Unticked by default. Enable it when you want to use your Tor helper for this page's wallet link.{on && !helper ? ' Save your helper in step 3 before connecting your wallet: while this is checked, no wallet request is sent without it.' : ''}</span>
       </li>
       <li>
         <Button size="sm" variant="outline" disabled={busy || !helper} onClick={() => void runCheck()}>{busy ? 'Checking…' : 'Check now'}</Button>
@@ -129,7 +129,7 @@ export function CryptAnchorTorButton({ disabled = false, className = '' }: { dis
       <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>🧅 Anchor through Tor</DialogTitle>
-          <DialogDescription>Checked by default. Set up your helper before you connect your wallet, or switch this option off after reading the warning.</DialogDescription>
+          <DialogDescription>Optional and unticked by default. Set up your helper, then tick the option to use it for this page's Anchor wallet link.</DialogDescription>
         </DialogHeader>
         <CryptAnchorTorPanel />
       </DialogContent>

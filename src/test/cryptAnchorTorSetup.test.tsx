@@ -17,11 +17,11 @@ it('opens before any wallet is connected, including for a returning public-serve
   render(<CryptAnchorTorButton />);
   fireEvent.click(screen.getByRole('button', { name: OPEN }));
   const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveTextContent('switched on for this device (a saved choice, not a connection check)');
-  expect(dialog).toHaveTextContent('Save your helper in step 3 before connecting your wallet');
+  expect(dialog).toHaveTextContent('Anchor through Tor is off on this device.');
+  expect(dialog).toHaveTextContent('Optional and unticked by default.');
   expect(dialog).toHaveTextContent('Not covered: the Anchor app itself');
   expect(within(dialog).getByRole('link', { name: 'Download the helper (v1.9)' })).toHaveAttribute('download', 'cheesecrypt-tor-proxy-v1.9.mjs');
-  expect(within(dialog).getByLabelText(SWITCH)).toBeChecked();
+  expect(within(dialog).getByLabelText(SWITCH)).not.toBeChecked();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -46,7 +46,7 @@ it('saves the helper as the only server from the setup itself, only after it ans
   expect(await screen.findByText(/Helper saved: http:\/\/localhost:8088 · only this server/)).toBeInTheDocument();
   expect(loadCustomEndpoint()).toBe('http://localhost:8088');
   expect(loadCustomOnly()).toBe(true);
-  expect(screen.getByLabelText(SWITCH)).toBeChecked();
+  expect(screen.getByLabelText(SWITCH)).not.toBeChecked();
 });
 
 it('switches back on as a saved choice and words it as a request, not a checked connection', () => {
