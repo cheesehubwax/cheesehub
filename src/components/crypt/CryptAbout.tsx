@@ -46,7 +46,7 @@ function CryptographyDetails() {
             <h3 className="font-semibold text-foreground">Private content versus public activity</h3>
             <dl className="space-y-3">
               <div><dt className="font-medium text-foreground">Encrypted</dt><dd>Message text and chunk contents, including shared NFT references; group membership metadata inside the encrypted group envelope.</dd></div>
-              <div><dt className="font-medium text-foreground">Public on WAX</dt><dd>Sender and recipient accounts, transaction timestamps and IDs, any CHEESE amounts paid, the encrypted message data (in a transfer memo for paid messages, or inside the crypt.cheese action for free messages) and chunk counts. A group’s recipient fanout can reveal likely participants even though the membership envelope is encrypted.</dd></div>
+              <div><dt className="font-medium text-foreground">Public on WAX</dt><dd>The authorising account, transaction timestamps and IDs, public payments, encrypted message data and part counts. Direct delivery names recipients; separate group copies can reveal likely participants. Stealth Delivery and shared-key room text go to eosio.null instead, without naming the friend or room members. Earlier direct records and separate payments remain public.</dd></div>
               <div><dt className="font-medium text-foreground">Avatars and key files</dt><dd>Avatars are not included in encrypted message memos. They are shared through public-key JSON files and saved locally by contacts. Public keys may also be published on-chain; private keys must never be shared.</dd></div>
             </dl>
           </section>
@@ -54,7 +54,7 @@ function CryptographyDetails() {
             <h3 className="font-semibold text-foreground">Important security limits</h3>
             <p>Observers, block producers and history services cannot normally decrypt the content without the relevant keys. However, recipients can copy or share plaintext, and a compromised device, malicious browser extension or exposed private key can reveal messages. Keys must be locked to their owning WAX account with Anchor before use. Only the locked envelope is saved; the opened secret stays in this browser session’s memory. Legacy plain backups must be upgraded, and old copies deleted by you. Keep your locked backup and access to the same Anchor signing key: a changed wallet signing key may not unlock an older backup.</p>
             <p><strong className="font-medium text-foreground">Key rotation and forward secrecy:</strong> Ordinary chats, groups and rooms do not use automatic per-message ratchets like Signal, because they have to stay readable from your key backup (only Ephemeral (Burner) Chats give every message its own one-use key). They get epoch-based forward secrecy through key rotation: once you rotate your key and destroy the retired copy, later compromise of your active key cannot decrypt messages from that retired epoch. Because ciphertext stays on the WAX blockchain permanently, past messages remain readable for as long as the matching keys still exist — so a friend who has not rotated, or who still keeps the old key, can still have that part of the history exposed, and retired keys you keep in your locked backup to read history stay exposed until you destroy them.</p>
-            <p>Group members receive separate encrypted copies. Protect your device and backups, and keep a safe copy of any key you still need to read history — losing it can make those messages unreadable.</p>
+            <p>Private groups and rooms without a shared room key use separate encrypted copies; shared-key room text uses one encrypted copy to eosio.null. Protect your device and backups, and keep a safe copy of any key you still need to read history — losing it can make those messages unreadable.</p>
           </section>
         </div>
       </DialogContent>
@@ -165,7 +165,7 @@ function AboutBody() {
           <><B>NFTs:</B> share pictures, music and sound effects from your own WAX wallet.</>,
           <><B>YouTube:</B> links stay encrypted; videos load only when you press ▶️ Play, through private mirrors first.</>,
           <><B>Direct wallet-to-wallet tips:</B> use /tip 100 cheese in a reply — CHEESE goes straight to the author.</>,
-          <><B>Rain:</B> /rain 50 4 shares CHEESE between the last four unique eligible room chatters, with no time cutoff. Use /rain 50 hole 4 or /rain 50 xcheese 4 for other tokens; names are case-insensitive. Review recipients before approving direct public payments in Anchor. Message fees remain in CHEESE.</>,
+          <><B>Rain:</B> /rain 50 4 shares CHEESE between the last four unique eligible room chatters, with no time cutoff. Use /rain 50 hole 4 or /rain 50 xcheese 4 for other tokens; names are case-insensitive. Review recipients before approving direct public payments in Anchor. The command appears before the completed rain card; recipients get a blue @ alert that jumps to it. Message fees remain in CHEESE.</>,
           <><B>Search, names & avatars:</B> search runs on your screen only; set a name, pixel avatar and private nicknames.</>,
           <><B>Instant Messaging:</B> sends free messages without Anchor popups using a restricted WharfKit session key — no transfers. Kept only in this tab, cleared on panic lock and expired after four idle hours; setup requires Anchor approval.</>,
           <>✔ means in a block, ✔✔ means permanent.</>,
@@ -176,8 +176,10 @@ function AboutBody() {
         <p className={P}>Message content is protected with <CryptographyDetails />.</p>
         <Bullets items={[
           <><B>Private:</B> message text, shared NFT IDs and group details.</>,
-          <><B>Public forever on WAX:</B> who sent to whom, when, fees paid and number of parts.</>,
-          <><B>Tor helper:</B> hides your IP for supported history, account, NFT and transaction requests. Separate circuits reduce linking; if it stops, protected requests stop rather than connect directly.</>,
+          <><B>Public forever on WAX:</B> the sender, time, transaction ID, public payments and part count. Direct delivery names recipients; Stealth Delivery and shared-key room text do not.</>,
+          <><B>Tor helper v1.9:</B> routes supported history, account, NFT and transaction requests through Tor when saved as your only server. Separate circuits reduce linking; if it stops, covered requests stop rather than connect directly.</>,
+          <><B>VPN, Tor & Anchor:</B> follow “Set up Anchor through Tor”, available before sign-in and in Privacy: connect VPN → connect Tor Browser → start helper v1.9 → open Anchor with the Windows partial launcher (normally on Mac) → save the helper → tick Anchor through Tor → Check now. Keep everything running while you chat.</>,
+          <><B>Anchor through Tor:</B> when ticked, the browser’s Anchor request and reply link use helper v1.9 with no direct fallback. It is unticked by default and remembers your choice. The Windows launcher is only partial: Anchor’s own relay remains outside Tor. Keep a whole-device VPN connected on the device running Anchor; this page cannot verify it.</>,
           <>Every part is padded to the same size, so a short "ok" looks like a long message.</>,
           <>Verify compares a safety number with a friend to prove no one is impersonating either of you. Once marked verified, a ⚠️ warning appears if their key ever changes.</>,
           <><B>Screen shield:</B> blurs chats while you’re away from the tab; returning reveals them without unlocking.</>,
@@ -194,7 +196,8 @@ function AboutBody() {
           <>Key rotation privately refreshes your messaging key and manages the old keys you keep.</>,
           <>Nightcrawler Companion schedules off-hours messages locally using a restricted signing key; set it up in Privacy.</>,
           <><B>Fewer metadata leaks:</B> account-blind polling, 24-hour Respect caching and decoy queries reduce tracking; background balance, ad and music scans are paused.</>,
-          <><B>Privacy limits:</B> public WAX activity and requested account/NFT IDs remain visible; website loading, Anchor connections and permitted direct video playback are outside Tor protection.</>,
+          <><B>Check, don’t assume:</B> “Check now” tests the helper and a wallet-link round trip at that moment, not every message, your VPN or Anchor’s own traffic. An open port, checked box or successful on-chain message alone does not prove your IP was concealed. The partial launcher’s traffic coverage has not been verified on a real Windows PC.</>,
+          <><B>Privacy limits:</B> website loading, external links and video playback are outside the helper; a correctly connected whole-device VPN can cover their network path, but provider access and logs cannot be checked here. Public WAX accounts, payments, timing and queried account/NFT IDs remain visible to the relevant services; Tor does not remove them, erase past activity or guarantee anonymity.</>,
           <><B>Already set up?</B> Past activity can't be unlinked. To separate future chats, create a key on a fresh account (500 CHEESE again) and share that one with friends.</>,
           <>Anyone you message can still copy or share it, and a compromised device can expose your messages.</>,
         ]} />

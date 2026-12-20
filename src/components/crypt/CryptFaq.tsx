@@ -60,6 +60,17 @@ const faqGroups: FaqGroup[] = [
         ),
       },
       {
+        id: 'rain',
+        question: 'How does Cheese Rain work, and how do recipients notice it?',
+        answer: (
+          <>
+            <p>In a room, /rain 50 4 shares 50 CHEESE between the last four unique eligible chatters, excluding you. There is no time cutoff. Use /rain 50 hole 4 or /rain 50 xcheese 4 for HOLE or xCHEESE; token names are case-insensitive.</p>
+            <p>Review the recipients before approving direct wallet-to-wallet payments. There is no claim pot or CHEESEHub custody. The typed command is posted before the completed rain card in the same transaction, so a failed rain cannot publish a success card.</p>
+            <p>Recipients get the blue @ alert for an unseen rain card; pressing it jumps to the card. Account names on the card are not clickable. Payments, recipient accounts and amounts remain public on WAX, even when the room uses a shared key.</p>
+          </>
+        ),
+      },
+      {
         id: 'cost',
         question: 'How much does CHEESECrypt cost to use?',
         answer: (
@@ -80,10 +91,32 @@ const faqGroups: FaqGroup[] = [
         question: 'Does CHEESECrypt hide my IP address?',
         answer: (
           <>
-            <p>Not by default. A directly connected node or media gateway can see your IP address. The optional local Tor helper routes supported history, account, NFT and transaction requests through Tor with separate circuits, and an exclusive helper fails closed rather than silently switching to a direct connection.</p>
-            <p>A running helper or open port does not prove Tor is connected. Website loading, Anchor’s own connections and permitted video playback are separate and may remain outside this protection.</p>
+            <p>Not by default. A directly connected node or media gateway can see your IP address. The optional local Tor helper v1.9 routes supported history, account, NFT and transaction requests through Tor when saved as your only server. With “Anchor through Tor” ticked, this browser’s Anchor request and reply link also use the helper, without a direct fallback.</p>
+            <p>Anchor’s own app connection is separate: the Windows partial launcher does not put its relay on Tor. Keep a whole-device VPN connected on the device running Anchor. Website loading, external links and video playback are also outside the helper; their network path depends on your VPN or other device setup. Neither Tor nor a VPN hides public WAX activity or guarantees anonymity.</p>
             <p>For site-wide analytics, browser storage, hosting and third-party requests, read the <Link to="/privacy" className="text-cheese underline underline-offset-2">CHEESEHub Privacy Policy</Link>.</p>
-            <FurtherReading><ExternalLink href="https://www.torproject.org/">The Tor Project</ExternalLink>, or open <strong className="font-medium text-foreground">Privacy settings → Your own history server</strong>.</FurtherReading>
+            <FurtherReading><ExternalLink href="https://www.torproject.org/">The Tor Project</ExternalLink>, or open <strong className="font-medium text-foreground">Set up Anchor through Tor → VPN, Tor & Anchor setup</strong>.</FurtherReading>
+          </>
+        ),
+      },
+      {
+        id: 'anchor-privacy-setup',
+        question: 'How do I protect my IP address when signing with Anchor?',
+        answer: (
+          <>
+            <p>Open “Set up Anchor through Tor” before sign-in or from Privacy. Follow the guide: connect your VPN → connect Tor Browser → start helper v1.9 → open Anchor with the Windows partial launcher (normally on Mac) → save the helper as your only server → tick Anchor through Tor → Check now → sign in.</p>
+            <p>The checkbox is unticked by default and remembers your choice. When enabled, this browser’s Anchor wallet link uses Tor; a missing helper blocks wallet requests instead of sending directly. The partial launcher is an extra, not a replacement for a VPN: Anchor’s own relay connection remains outside Tor, and the launcher’s exact traffic coverage has not been verified on a real Windows PC.</p>
+            <p>Use a VPN covering the whole device, not just a browser extension. Start it before Anchor and keep it connected throughout; Anchor on a phone needs protection on that phone. CHEESECrypt cannot start or detect your VPN, and CHEESEHub runs no VPN or traffic relay.</p>
+          </>
+        ),
+      },
+      {
+        id: 'privacy-checks',
+        question: 'How can I check whether the privacy setup is working?',
+        answer: (
+          <>
+            <p>Save the helper with “Test & save helper”, tick Anchor through Tor, then press “Check now”. The helper result checks wallet-link support; the second result confirms a test message went to Anchor’s relay and came back through your helper at that moment.</p>
+            <p>These checks do not inspect Anchor’s own traffic, verify your VPN or prove the route of a particular sent message. Check the VPN app on the device running Anchor; verifying its actual traffic needs a local network inspection. A checked box, open Tor port or successful blockchain transaction alone is not proof that everything is concealed.</p>
+            <p>Keep the VPN, Tor and helper running. If a transaction response is lost, check its transaction ID before retrying—it may already be on-chain. Do not send another message merely to test a failed connection.</p>
           </>
         ),
       },
@@ -93,7 +126,7 @@ const faqGroups: FaqGroup[] = [
         answer: (
           <>
             <p><strong className="font-medium text-foreground">Encrypted:</strong> message text, replies, reactions, shared NFT references and protected group details.</p>
-            <p><strong className="font-medium text-foreground">Public:</strong> the authorizing WAX account, transaction time and ID, fees, encrypted bytes and part counts. Depending on the delivery method, recipients or a group’s recipient fanout may also be visible. Encryption protects content; it does not make the transaction graph disappear.</p>
+            <p><strong className="font-medium text-foreground">Public:</strong> the authorizing WAX account, transaction time and ID, fees, encrypted bytes and part counts. Direct delivery names recipients and separate group copies can reveal likely participants. Stealth Delivery and shared-key room text go to eosio.null without naming the friend or room members; earlier direct records and tips or rain payments still name accounts. Encryption protects content; it does not make the transaction graph disappear.</p>
           </>
         ),
       },
