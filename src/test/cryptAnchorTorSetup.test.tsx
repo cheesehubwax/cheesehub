@@ -106,3 +106,15 @@ it('guides to a VPN for the Anchor app without contacting anything or claiming t
   for (const a of links) { expect(a).toHaveAttribute('rel', 'noopener noreferrer'); expect(a).not.toHaveAttribute('download'); }
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it('offers the Windows Anchor launcher only as a partial extra on top of a VPN', () => {
+  render(<CryptAnchorTorPanel />);
+  const link = screen.getByRole('link', { name: 'Partial Anchor launcher for Windows (.bat)' });
+  expect(link).toHaveAttribute('download', 'start-anchor-partial-tor.bat');
+  expect(link.getAttribute('href')).toContain('downloads/start-anchor-partial-tor.bat');
+  const box = link.closest('details')!;
+  expect(box).toHaveTextContent("Anchor's relay connection still goes out directly");
+  expect(box).toHaveTextContent('never a replacement for one');
+  expect(box).toHaveTextContent('Not yet traffic-tested on a real PC');
+  expect(box).toHaveTextContent('not made or endorsed by Greymass');
+});

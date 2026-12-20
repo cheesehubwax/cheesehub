@@ -68,6 +68,19 @@ export function CryptAnchorTorPanel({ helperSetup = true }: { helperSetup?: bool
       <p>Anchor Desktop connects to the same relay, and to its own WAX server, by itself. Its relay connection ignores proxy settings (checked in Anchor Desktop 1.4.0), so no launcher or shortcut can put the whole app on Tor. Unless a VPN app is running (a VPN covers every program on the computer, Anchor included), the relay can still see the Anchor app's internet address and the account you approve with. Anchor on a phone uses the phone's own connection.</p>
     </div>
     <CryptVpnGuide />
+    <details className="rounded-md border border-border p-2">
+      <summary className="cursor-pointer font-semibold text-foreground">🪟 Optional extra for Windows: partial Anchor launcher</summary>
+      <div className="mt-2 space-y-2">
+        <p>A small file that opens Anchor Desktop with its built-in browser engine pointed at the Tor port on your computer, so that part of Anchor's own traffic is asked to use Tor. <span className="text-foreground">It is partial: Anchor's relay connection still goes out directly</span>, so it is an extra on top of a VPN, never a replacement for one.</p>
+        <ol aria-label="Partial launcher steps" className="list-decimal space-y-0.5 pl-4">
+          <li>Switch on your VPN, then open Tor Browser and press Connect.</li>
+          <li>Quit Anchor fully, including its icon near the clock.</li>
+          <li>Double-click the launcher, read its notice and press a key. It opens Anchor only when it finds a Tor port, and never starts Tor, a VPN or anything else.</li>
+        </ol>
+        <a className="text-cheese underline" href={`${DOWNLOADS}start-anchor-partial-tor.bat`} download="start-anchor-partial-tor.bat">Partial Anchor launcher for Windows (.bat)</a>
+        <p>Not yet traffic-tested on a real PC, so exactly what it moves onto Tor is unconfirmed. Unofficial: not made or endorsed by Greymass, the makers of Anchor. If Anchor is not in its usual folder, drag “Anchor Wallet.exe” onto the launcher. To go back, quit Anchor and open it the normal way.</p>
+      </div>
+    </details>
     <ol className="list-decimal space-y-2 pl-4">
       <li>Open Tor Browser yourself, press Connect and leave it open. Nothing here starts or installs Tor.</li>
       <li>Start helper v1.9 or newer (older helpers cannot carry the wallet link):

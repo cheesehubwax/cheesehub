@@ -80,3 +80,42 @@ with ZipFile(d / 'cheesecrypt-tor-helper-mac.zip') as z:
     expect(mac.match(/^node '.*\.mjs'$/gm)).toHaveLength(1);
   });
 });
+
+describe('Windows partial Anchor launcher safeguards', () => {
+  const raw = readFileSync('public/downloads/start-anchor-partial-tor.bat', 'latin1');
+  const lines = raw.split('\r\n');
+  const cmds = lines.map(l => l.trim()).filter(l => l && !/^rem\b/i.test(l) && !/^echo\b/i.test(l));
+  const at = (text: string) => { const i = raw.indexOf(text); expect(i, text).toBeGreaterThan(-1); return i; };
+
+  it('is a plain Windows batch file', () => {
+    expect(/^[\x09\x0d\x0a\x20-\x7e]*$/.test(raw)).toBe(true);
+    expect(raw.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+    // No command separators or redirects hidden in the printed notice.
+    expect(lines.filter(l => /^echo\b/i.test(l)).some(l => /[&|<>^]/.test(l))).toBe(false);
+  });
+
+  it('opens only Anchor, once, pointed at the local Tor port with no local name lookups', () => {
+    const starts = cmds.filter(c => /^start\b/i.test(c));
+    expect(starts).toEqual(['start "" "%ANCHOR%" --proxy-server=socks5://127.0.0.1:%PORT% "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"']);
+    expect(cmds.some(c => /\b(tor\.exe|taskkill|sc|net|curl|powershell|winget|msiexec|node|reg|del)\b/i.test(c))).toBe(false);
+    expect([...raw.matchAll(/set "PORT=(\d*)"/g)].map(m => m[1])).toEqual(['', '9150', '9050']);
+  });
+
+  it('refuses when Tor is not found, Anchor is already open or the program is missing', () => {
+    const start = at('start "" "%ANCHOR%"');
+    expect(at('if not defined PORT goto notor')).toBeLessThan(start);
+    expect(at('if not errorlevel 1 goto running')).toBeLessThan(start);
+    expect(at('if not defined ANCHOR goto noanchor')).toBeLessThan(start);
+    expect(at('if /i not "%~x1"==".exe" goto notexe')).toBeLessThan(start);
+    for (const label of [':noanchor', ':notexe', ':running', ':notor', ':failed']) expect(at(`\r\n${label}\r\n`)).toBeGreaterThan(start);
+    expect(raw).toContain('Anchor was NOT opened.');
+    expect(raw).toContain('This launcher does not close other programs.');
+  });
+
+  it('states the gap and the VPN need, then waits for a key before opening Anchor', () => {
+    const start = at('start "" "%ANCHOR%"');
+    const order = ['PARTIAL COVER ONLY', 'NOT COVERED: Anchor\'s own link to its relay service', 'Switch on a VPN app yourself BEFORE you continue', 'does not start, install or stop Tor or a VPN', 'does not make you anonymous', 'not made or endorsed by Greymass', 'pause >nul'].map(text => { const i = raw.indexOf(text, at('\r\n:notice\r\n')); expect(i, text).toBeGreaterThan(-1); return i; });
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[order.length - 1]).toBeLessThan(start);
+  });
+});
