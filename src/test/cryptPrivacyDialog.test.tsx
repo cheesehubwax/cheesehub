@@ -15,7 +15,7 @@ const checkbox = () => screen.getByRole('checkbox', { name: 'Use only this serve
 const renderPrivacy = (ui: ReactNode) => {
   const view = render(ui);
   const expandServer = () => {
-    const trigger = screen.queryByRole('button', { name: /Custom server & Tor helper/ });
+    const trigger = screen.queryByRole('button', { name: /Advanced: custom server & Tor checks/ });
     if (trigger?.getAttribute('aria-expanded') === 'false') fireEvent.click(trigger);
   };
   expandServer();
@@ -79,13 +79,14 @@ describe('privacy checkbox persistence', () => {
 
   it('links the helper download to the versioned file', () => {
     renderPrivacy(<CryptPrivacyDialog {...props} open />);
-    const link = screen.getByRole('link', { name: 'Download the helper' });
+    fireEvent.click(screen.getByRole('button', { name: /VPN, Tor & Anchor setup/ }));
+    const link = screen.getByRole('link', { name: 'Download the helper (v1.9)' });
     expect(link.getAttribute('download')).toBe('cheesecrypt-tor-proxy-v1.9.mjs');
     expect(link.getAttribute('href')).toContain('downloads/cheesecrypt-tor-proxy-v1.9.mjs');
-    const launcher = screen.getByRole('link', { name: 'Download the Windows launcher' });
+    const launcher = screen.getByRole('link', { name: 'Windows helper launcher (.bat)' });
     expect(launcher.getAttribute('download')).toBe('start-tor-helper.bat');
     expect(launcher.getAttribute('href')).toContain('downloads/start-tor-helper.bat');
-    expect(screen.getByRole('link', { name: 'Download the Mac helper bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
+    expect(screen.getByRole('link', { name: 'Mac helper bundle (.zip)' })).toHaveAttribute('download', 'cheesecrypt-tor-helper-mac.zip');
     expect(screen.queryByRole('link', { name: 'Download the Mac launcher (.command)' })).not.toBeInTheDocument();
     expect(screen.queryByText(/chmod \+x/)).not.toBeInTheDocument();
     expect(screen.getByText('node cheesecrypt-tor-proxy-v1.9.mjs', { exact: false })).toBeInTheDocument();

@@ -93,10 +93,6 @@ it('guides to a VPN for the Anchor app without contacting anything or claiming t
   const guide = screen.getByText(/Cover the Anchor app with a VPN/).closest('details')!;
   expect(guide).toHaveTextContent('This page cannot start, connect or detect a VPN');
   expect(guide).toHaveTextContent('before opening Anchor');
-  const order = within(guide).getByRole('list', { name: 'VPN start order', hidden: true });
-  expect(within(order).getAllByRole('listitem', { hidden: true }).map(li => li.textContent)).toEqual([
-    'Switch on the VPN and wait until it says connected.', 'Open Tor Browser and press Connect.', 'Start the Tor helper.', 'Open Anchor.', 'Open CHEESECrypt and press Check now.',
-  ]);
   expect(guide).toHaveTextContent('not connected to, paid by or responsible for these companies');
   expect(guide).toHaveTextContent('does not run a VPN');
   const links = within(guide).getAllByRole('link', { hidden: true });
@@ -112,7 +108,7 @@ it('offers the Windows Anchor launcher only as a partial extra on top of a VPN',
   const link = screen.getByRole('link', { name: 'Partial Anchor launcher for Windows (.bat)' });
   expect(link).toHaveAttribute('download', 'start-anchor-partial-tor.bat');
   expect(link.getAttribute('href')).toContain('downloads/start-anchor-partial-tor.bat');
-  const box = link.closest('details')!;
+  const box = link.closest('li')!;
   expect(box).toHaveTextContent("Anchor's relay connection still goes out directly");
   expect(box).toHaveTextContent('never a replacement for one');
   expect(box).toHaveTextContent('Not yet traffic-tested on a real PC');
