@@ -6,6 +6,7 @@ import { checkHistoryEndpoint, cryptTorBroadcastEndpoint, saveCustomEndpoint, sa
 import { isLoopbackHelper } from '@/lib/cryptMediaProxy';
 import { ANCHOR_TOR_EVENT, anchorTorRoute, checkRelayRoundTrip, loadAnchorTor, saveAnchorTor } from '@/lib/cryptAnchorTor';
 import { CryptConfirmDialog } from './CryptConfirmDialog';
+import { CryptVpnGuide } from './CryptVpnGuide';
 
 const DOWNLOADS = `${import.meta.env.BASE_URL}downloads/`;
 type Check = { helper: string | null; relay: string | null; ok: boolean };
@@ -66,6 +67,7 @@ export function CryptAnchorTorPanel({ helperSetup = true }: { helperSetup?: bool
       <p className="font-semibold text-foreground">⚠️ Not covered: the Anchor app itself</p>
       <p>Anchor Desktop connects to the same relay, and to its own WAX server, by itself. Its relay connection ignores proxy settings (checked in Anchor Desktop 1.4.0), so no launcher or shortcut can put the whole app on Tor. Unless a VPN app is running (a VPN covers every program on the computer, Anchor included), the relay can still see the Anchor app's internet address and the account you approve with. Anchor on a phone uses the phone's own connection.</p>
     </div>
+    <CryptVpnGuide />
     <ol className="list-decimal space-y-2 pl-4">
       <li>Open Tor Browser yourself, press Connect and leave it open. Nothing here starts or installs Tor.</li>
       <li>Start helper v1.9 or newer (older helpers cannot carry the wallet link):
@@ -91,10 +93,10 @@ export function CryptAnchorTorPanel({ helperSetup = true }: { helperSetup?: bool
       </li>
       <li>
         <label className="flex items-start gap-2 text-foreground">
-          <input type="checkbox" className="mt-0.5" checked={on} disabled={busy || (!on && !helper)} onChange={e => { if (e.target.checked) { saveAnchorTor(true); setCheck(null); } else setConfirmOff(true); }} />
+          <input type="checkbox" className="mt-0.5" checked={on} disabled={busy} onChange={e => { if (e.target.checked) { saveAnchorTor(true); setCheck(null); } else setConfirmOff(true); }} />
           <span>Send this page's Anchor wallet link only through my Tor helper</span>
         </label>
-        {!on && !helper && <span className="mt-1 block">Save your helper in step 3 first.</span>}
+        <span className="mt-1 block">Checked by default.{on && !helper ? ' Save your helper in step 3 before connecting your wallet: while this is checked, no wallet request is sent without it.' : ''}</span>
       </li>
       <li>
         <Button size="sm" variant="outline" disabled={busy || !helper} onClick={() => void runCheck()}>{busy ? 'Checking…' : 'Check now'}</Button>
@@ -127,7 +129,7 @@ export function CryptAnchorTorButton({ disabled = false, className = '' }: { dis
       <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>🧅 Anchor through Tor</DialogTitle>
-          <DialogDescription>Optional. Set it up before you connect your wallet.</DialogDescription>
+          <DialogDescription>Checked by default. Set up your helper before you connect your wallet, or switch this option off after reading the warning.</DialogDescription>
         </DialogHeader>
         <CryptAnchorTorPanel />
       </DialogContent>

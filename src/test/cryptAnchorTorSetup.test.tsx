@@ -17,10 +17,11 @@ it('opens before any wallet is connected, including for a returning public-serve
   render(<CryptAnchorTorButton />);
   fireEvent.click(screen.getByRole('button', { name: OPEN }));
   const dialog = screen.getByRole('dialog');
-  expect(dialog).toHaveTextContent('Anchor through Tor is off on this device.');
+  expect(dialog).toHaveTextContent('switched on for this device (a saved choice, not a connection check)');
+  expect(dialog).toHaveTextContent('Save your helper in step 3 before connecting your wallet');
   expect(dialog).toHaveTextContent('Not covered: the Anchor app itself');
   expect(within(dialog).getByRole('link', { name: 'Download the helper (v1.9)' })).toHaveAttribute('download', 'cheesecrypt-tor-proxy-v1.9.mjs');
-  expect(within(dialog).getByLabelText(SWITCH)).toBeDisabled();
+  expect(within(dialog).getByLabelText(SWITCH)).toBeChecked();
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -45,14 +46,14 @@ it('saves the helper as the only server from the setup itself, only after it ans
   expect(await screen.findByText(/Helper saved: http:\/\/localhost:8088 · only this server/)).toBeInTheDocument();
   expect(loadCustomEndpoint()).toBe('http://localhost:8088');
   expect(loadCustomOnly()).toBe(true);
-  expect(loadAnchorTor()).toBe(false);
-  expect(screen.getByLabelText(SWITCH)).toBeEnabled();
+  expect(screen.getByLabelText(SWITCH)).toBeChecked();
 });
 
-it('switches on as a saved choice and words it as a request, not a checked connection', () => {
-  saveCustomEndpoint('http://localhost:8088', true);
+it('switches back on as a saved choice and words it as a request, not a checked connection', () => {
+  saveCustomEndpoint('http://localhost:8088', true); saveAnchorTor(false);
   const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
   render(<CryptAnchorTorPanel />);
+  expect(screen.getByText('Anchor through Tor is off on this device.')).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText(SWITCH));
   expect(loadAnchorTor()).toBe(true);
   expect(screen.getByText(/switched on for this device \(a saved choice, not a connection check\)/)).toBeInTheDocument();
@@ -84,4 +85,24 @@ it('reports a failed helper check without claiming the wallet link or the Anchor
   expect(results).toHaveTextContent('not reachable');
   expect(results).not.toHaveTextContent('✅');
   expect(results).toHaveTextContent('Anchor app: cannot be checked from this page');
+});
+
+it('guides to a VPN for the Anchor app without contacting anything or claiming to connect one', () => {
+  const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+  render(<CryptAnchorTorPanel />);
+  const guide = screen.getByText(/Cover the Anchor app with a VPN/).closest('details')!;
+  expect(guide).toHaveTextContent('This page cannot start, connect or detect a VPN');
+  expect(guide).toHaveTextContent('before opening Anchor');
+  const order = within(guide).getByRole('list', { name: 'VPN start order', hidden: true });
+  expect(within(order).getAllByRole('listitem', { hidden: true }).map(li => li.textContent)).toEqual([
+    'Switch on the VPN and wait until it says connected.', 'Open Tor Browser and press Connect.', 'Start the Tor helper.', 'Open Anchor.', 'Open CHEESECrypt and press Check now.',
+  ]);
+  expect(guide).toHaveTextContent('not connected to, paid by or responsible for these companies');
+  expect(guide).toHaveTextContent('does not run a VPN');
+  const links = within(guide).getAllByRole('link', { hidden: true });
+  expect(links.map(a => a.getAttribute('href'))).toEqual([
+    'https://protonvpn.com/free-vpn', 'https://protonvpn.com/privacy-policy', 'https://windscribe.com/features/use-for-free', 'https://windscribe.com/privacy',
+  ]);
+  for (const a of links) { expect(a).toHaveAttribute('rel', 'noopener noreferrer'); expect(a).not.toHaveAttribute('download'); }
+  expect(fetcher).not.toHaveBeenCalled();
 });

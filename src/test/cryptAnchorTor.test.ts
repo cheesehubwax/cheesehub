@@ -14,15 +14,21 @@ beforeEach(() => { localStorage.clear(); go('/crypt'); });
 afterEach(() => { localStorage.clear(); go('/'); vi.unstubAllGlobals(); });
 
 describe('Anchor through Tor setting', () => {
-  it('is off until chosen and applies on CHEESECrypt only', () => {
-    expect(loadAnchorTor()).toBe(false);
-    expect(anchorTorActive()).toBe(false);
+  it('is on by default, applies on CHEESECrypt only and keeps an explicit off choice', () => {
+    expect(loadAnchorTor()).toBe(true);
+    expect(anchorTorActive()).toBe(true);
     saveAnchorTor(true);
     expect(anchorTorActive()).toBe(true);
     expect(anchorTorActive('/cheesehub/crypt')).toBe(true);
     expect(anchorTorActive('/farm')).toBe(false);
     saveAnchorTor(false);
     expect(loadAnchorTor()).toBe(false);
+    expect(anchorTorActive()).toBe(false);
+    expect(localStorage.getItem('cheesecrypt-anchor-tor')).toBe('0');
+  });
+
+  it('refuses a wallet link by default when no helper is saved, never connecting directly', () => {
+    expect(() => routeAnchorSocket(`wss://cb.anchor.link/${ID}?v=2`)).toThrow(/no Tor helper is saved/);
   });
 
   it('rewrites only the Anchor relay and refuses every other address', () => {
@@ -36,6 +42,7 @@ describe('Anchor through Tor setting', () => {
 
   it('leaves the socket alone when off, and never connects directly when on without a helper', () => {
     const url = `wss://cb.anchor.link/${ID}?v=2`;
+    saveAnchorTor(false);
     expect(routeAnchorSocket(url)).toBe(url);
     saveAnchorTor(true);
     expect(() => routeAnchorSocket(url)).toThrow(/no Tor helper is saved/);
@@ -84,7 +91,7 @@ describe('wallet plugins under Anchor through Tor', () => {
 
   it('changes nothing while the option is off or on another page', async () => {
     const { p, seen } = plugin(); const route = vi.fn(ok);
-    patchAnchorForTor(p, route);
+    patchAnchorForTor(p, route); saveAnchorTor(false);
     expect(await p.login()).toBe('logged-in');
     expect(await p.sign()).toBe('signed');
     saveAnchorTor(true); go('/farm');
@@ -127,7 +134,7 @@ describe('wallet plugins under Anchor through Tor', () => {
   it('refuses a wallet the helper cannot carry only while the option is on', async () => {
     const cloud = { login: vi.fn(async () => 'in'), sign: vi.fn(async () => 'sig') };
     const login = cloud.login;
-    refuseWalletUnderAnchorTor(cloud, 'WAX Cloud Wallet');
+    refuseWalletUnderAnchorTor(cloud, 'WAX Cloud Wallet'); saveAnchorTor(false);
     expect(await cloud.login()).toBe('in');
     saveAnchorTor(true);
     await expect(cloud.login()).rejects.toThrow(/WAX Cloud Wallet cannot use it/);
