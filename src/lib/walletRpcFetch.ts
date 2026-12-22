@@ -8,6 +8,17 @@ export const WALLET_RPC_WRITE_TIMEOUT_MS = 15_000;
 /** Tor adds latency, and the helper already tries several servers per read. */
 export const WALLET_RPC_HELPER_READ_TIMEOUT_MS = 30_000;
 const MAX_READ_ATTEMPTS = 4;
+export class TorWalletReadError extends Error {
+  constructor(reason: 'unreachable' | 'tor-off' | 'unavailable') {
+    const detail = reason === 'tor-off'
+      ? 'Your helper answered, but Tor is not running. Open and connect Tor Browser, keep your helper window open, then try again.'
+      : reason === 'unreachable'
+        ? 'Cannot reach your Tor helper. Open and connect Tor Browser, start your helper and leave its window open, then try again. Allow local-network access if your browser asks.'
+        : 'Your helper could not complete this lookup through Tor. Check that Tor Browser is connected and your helper is running, then try again.';
+    super(`${detail} CHEESECrypt did not use a public server to prepare this transaction, protecting your IP address.`);
+    this.name = 'TorWalletReadError';
+  }
+}
 const READ_PATHS = new Set([
   'get_info', 'get_block', 'get_block_info', 'get_block_header_state',
   'get_account', 'get_abi', 'get_raw_abi', 'get_raw_code_and_abi',
@@ -40,8 +51,9 @@ export function createWalletRpcFetch(nativeFetch: typeof fetch = (input, init) =
     // CHEESECrypt: transaction-prep reads go only through a saved v1.6+ Tor helper (which rotates its
     // own servers) and fail closed while that helper is unreachable. Older helpers keep the public path.
     if (readOnly && privacy.onCrypt()) {
+      if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException('Aborted', 'AbortError');
       const route = await privacy.prepRoute();
-      if (route.kind === 'blocked') throw new Error('Your Tor helper is not reachable, so CHEESECrypt did not prepare this transaction on a public server. Start the helper (and Tor), then try again.');
+      if (route.kind === 'blocked') throw new TorWalletReadError('unreachable');
       if (route.kind === 'tor') {
         const controller = new AbortController();
         const abort = () => controller.abort(init?.signal?.reason);
@@ -52,7 +64,20 @@ export function createWalletRpcFetch(nativeFetch: typeof fetch = (input, init) =
           if (init?.body != null) headers.set('Content-Type', 'text/plain;charset=UTF-8');
           const response = await nativeFetch(`${route.base}${url.pathname}`, { ...init, method: 'POST', body: init?.body ?? '{}', headers, signal: controller.signal });
           const text = await response.text();
+          let json: any;
+          try { json = JSON.parse(text); } catch { throw new TorWalletReadError('unavailable'); }
+          if (!response.ok) {
+            const error = json?.error;
+            const message = typeof error === 'string' ? error : error?.what;
+            // Preserve genuine nodeos errors; translate helper/transport failures, including old helpers.
+            if (!Array.isArray(error?.details) || error.details.length === 0) {
+              throw new TorWalletReadError(typeof message === 'string' && /Tor is not running/i.test(message) ? 'tor-off' : 'unavailable');
+            }
+          }
           return new Response(response.status === 204 ? null : text, { status: response.status, statusText: response.statusText, headers: response.headers });
+        } catch (error) {
+          if (init?.signal?.aborted || error instanceof TorWalletReadError) throw error;
+          throw new TorWalletReadError('unreachable');
         } finally {
           clearTimeout(timer);
           init?.signal?.removeEventListener('abort', abort);

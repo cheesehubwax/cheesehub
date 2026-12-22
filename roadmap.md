@@ -24,6 +24,8 @@ Open tasks only. Completed work lives in git history.
 
 ## Existing verification and activation tasks
 
+- [ ] CHEESECrypt Tor startup guidance: verify a real Anchor unlock with Tor/helper stopped and restarted on the owner’s PC. Clear preparation errors, exclusive local-only connection checks, retries and rebuilt Mac bundle pass 106 focused tests plus desktop/mobile browser checks with simulated failures; the owner’s wallet and real Tor connection are unavailable here.
+
 - [ ] CHEESECrypt Rain: verify one real Anchor-approved room rain and recipient readback on WAX. CHEESE/HOLE/xCHEESE command parsing, no-time-cutoff history search, exact splits, paid atomic transfers and balance checks pass tests; desktop/mobile Chromium uses a simulated signer and matching receipt fixtures. Requires the owner’s wallet and room keys. Drop vault remains deferred.
 
 - [ ] Tor helper Mac ZIP launcher: verify Finder double-click startup and macOS security prompts on Intel and Apple Silicon Macs with Node.js and manually connected Tor. Seventeen focused tests pass, including single-launch/prerequisite/failure checks and exact ZIP sources/executable permissions; desktop/phone Chromium downloads match the shipped files. Real macOS/Tor execution is unavailable in this sandbox.

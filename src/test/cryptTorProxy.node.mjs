@@ -21,6 +21,21 @@ let ca, upstream, socks, proxy, socksPort, proxyPort;
 const track = s => { sockets.add(s); s.on('close', () => sockets.delete(s)); return s; };
 const listen = s => new Promise(r => s.listen(0, '127.0.0.1', () => r(s.address().port)));
 
+test('Tor-off errors use Antelope shape for wallet calls and preserve history error strings', async () => {
+  const stopped = createProxyServer({ torPorts: [] });
+  const port = await listen(stopped);
+  try {
+    for (const path of ['/v1/chain/get_raw_abi', '/v1/chain/send_transaction']) {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', body: '{}' });
+      assert.equal(response.status, 503);
+      assert.match((await response.json()).error.what, /Tor is not running/);
+    }
+    const response = await fetch(`http://127.0.0.1:${port}/v2/history/get_actions?account=crypt.cheese`);
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /Tor is not running/);
+  } finally { stopped.closeAllConnections(); await new Promise(resolve => stopped.close(resolve)); }
+});
+
 before(async () => {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', join(folder, 'key.pem'), '-out', join(folder, 'cert.pem'), '-days', '1', '-subj', '/CN=history.invalid', '-addext', 'subjectAltName=DNS:history.invalid'], { stdio: 'ignore' });
   ca = readFileSync(join(folder, 'cert.pem'));
@@ -162,7 +177,7 @@ test('malformed broadcast JSON is rejected before using Tor', async () => {
   const before = upstreamRequests.length;
   const response = await fetch(`http://127.0.0.1:${proxyPort}/v1/chain/send_transaction`, { method: 'POST', body: 'not-json' });
   assert.equal(response.status, 400);
-  assert.match((await response.json()).error, /not forwarded/);
+  assert.match((await response.json()).error.what, /not forwarded/);
   assert.equal(upstreamRequests.length, before);
 });
 

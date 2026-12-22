@@ -346,7 +346,12 @@ export function createProxyServer({ torPorts = TOR_PORTS, upstreams = UPSTREAMS,
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
     res.setHeader('Access-Control-Expose-Headers', 'X-Buoy-Delivery');
     res.setHeader('Cache-Control', 'no-store');
-    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    const send = (code, obj) => {
+      // Wallet clients expect Antelope's error.what, while history/media callers expect a string.
+      const wallet = req.method === 'POST' && (req.url || '').startsWith('/v1/chain/');
+      const body = wallet && typeof obj.error === 'string' ? { ...obj, error: { what: obj.error } } : obj;
+      res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body));
+    };
 
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.method === 'GET' && req.url === '/v2/helper') return send(200, { helper: 'cheesecrypt-tor', version: HELPER_VERSION, features: ['history', 'broadcast', 'atomic', 'ipfs', 'chain', 'respect', 'isolation', 'rotation', 'prep', 'atomic-list', 'resilience', 'youtube', 'anchor-relay'] });

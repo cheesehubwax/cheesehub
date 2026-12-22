@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { saveCustomEndpoint, savePrivacyGateChoice } from '@/lib/cryptNetworkPrivacy';
 import { CryptConfirmDialog } from './CryptConfirmDialog';
+import { CryptTorWalletStatus } from './CryptTorWalletStatus';
 
 /** Available before wallet unlock; public routing requires a fresh, explicit warning confirmation. */
 export function CryptTorRecovery({ onPublic, disabled = false }: { onPublic?: () => void; disabled?: boolean }) {
   const [confirm, setConfirm] = useState(false);
   return <section aria-label="Tor helper recovery" className="space-y-3 rounded-md border border-cheese/30 p-3 text-left text-xs text-muted-foreground">
+    <CryptTorWalletStatus disabled={disabled} />
     <p className="font-semibold text-foreground">🧅 Start your Tor helper</p>
     <p>Install Node.js 18 or newer. On Windows, save the helper and launcher in the same folder. On Mac, use the ZIP download below; it includes the matching helper and launcher. Open Tor Browser yourself, connect it, then double-click your launcher and leave its window open. Neither launcher starts or installs Tor.</p>
     <div className="flex flex-wrap gap-x-4 gap-y-2">

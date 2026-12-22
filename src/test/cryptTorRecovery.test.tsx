@@ -7,11 +7,12 @@ import { loadCustomEndpoint, loadCustomOnly, loadPrivacyGateChoice, saveCustomEn
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
-it('keeps exclusive routing on opening and cancelling the warning, without making network requests', () => {
+it('keeps exclusive routing on opening and cancelling the warning, without requesting a wallet or public server', async () => {
   saveCustomEndpoint('http://localhost:8088', true);
-  const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+  const fetcher = vi.fn().mockRejectedValue(new TypeError('Failed to fetch')); vi.stubGlobal('fetch', fetcher);
   const onPublic = vi.fn();
   render(<CryptTorRecovery onPublic={onPublic} />);
+  expect(await screen.findByText(/Cannot reach your Tor helper/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('internet address (IP)');
   expect(loadCustomOnly()).toBe(true);
@@ -19,13 +20,16 @@ it('keeps exclusive routing on opening and cancelling the warning, without makin
   expect(loadCustomEndpoint()).toBe('http://localhost:8088');
   expect(loadCustomOnly()).toBe(true);
   expect(onPublic).not.toHaveBeenCalled();
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0][0]).toBe('http://localhost:8088/v1/chain/get_info');
 });
 
-it('changes to public routing only after confirmation and preserves unrelated device data', () => {
+it('changes to public routing only after confirmation and preserves unrelated device data', async () => {
   saveCustomEndpoint('http://localhost:8088', true);
   localStorage.setItem('private-backup-sentinel', 'keep');
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
   const onPublic = vi.fn(); render(<CryptTorRecovery onPublic={onPublic} />);
+  expect(await screen.findByText(/Cannot reach your Tor helper/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
   fireEvent.click(screen.getByRole('button', { name: 'Use public servers & continue' }));
   expect(loadCustomEndpoint()).toBeNull();
@@ -35,10 +39,12 @@ it('changes to public routing only after confirmation and preserves unrelated de
   expect(onPublic).toHaveBeenCalledOnce();
 });
 
-it('offers recovery while locked without invoking wallet unlock', () => {
+it('offers recovery while locked without invoking wallet unlock', async () => {
   saveCustomEndpoint('http://localhost:8088', true);
   const onLock = vi.fn();
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
   render(<CryptLockGate account="alice" canLock busy={false} restoring={false} onLock={onLock} onRestore={vi.fn()} unlock />);
+  expect(await screen.findByText(/Cannot reach your Tor helper/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(onLock).not.toHaveBeenCalled();
