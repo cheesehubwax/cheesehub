@@ -10,7 +10,6 @@ import { Loader2, RefreshCw, Eye, ShoppingCart, CheckCircle2, Pencil } from "luc
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { extractIpfsHash, raceIpfsImage } from "@/lib/ipfsGateways";
 import { sanitizeUrl } from "@/lib/sanitizeUrl";
-import { RentSlotDialog } from "./RentSlotDialog";
 import { BulkRentDialog, BulkSlotSelection } from "./BulkRentDialog";
 import { BulkEditBannerDialog } from "./BulkEditBannerDialog";
 import { EditBannerDialog } from "./EditBannerDialog";
@@ -134,7 +133,7 @@ function LiveCountdown({ slotTime }: { slotTime: number }) {
 export function SlotCalendar() {
   const { slotGroups, pricing, isLoading, refetch } = useBannerSlots();
   const { accountName } = useWax();
-  const [rentTarget, setRentTarget] = useState<{ time: number; position: number; isJoining?: boolean } | null>(null);
+  const [rentTarget, setRentTarget] = useState<BulkSlotSelection | null>(null);
   const [editTarget, setEditTarget] = useState<BannerSlot | null>(null);
   const [removeTarget, setRemoveTarget] = useState<BannerSlot | null>(null);
   const [reinstateTarget, setReinstateTarget] = useState<BannerSlot | null>(null);
@@ -271,7 +270,7 @@ export function SlotCalendar() {
                           <SlotBadge slot={slot} accountName={accountName} />
                         </div>
                         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                          {selectable && !selected && <Button size="sm" className="bg-cheese hover:bg-cheese-dark text-primary-foreground text-xs h-7" onClick={() => setRentTarget({ time: slot.time, position: slot.position, isJoining })}>{isJoining ? "Join" : "Rent"}</Button>}
+                          {selectable && !selected && <Button size="sm" className="bg-cheese hover:bg-cheese-dark text-primary-foreground text-xs h-7" onClick={() => setRentTarget({ time: slot.time, position: slot.position, isJoining, rentalMode: isJoining ? "shared" : "exclusive" })}>{isJoining ? "Join" : "Rent"}</Button>}
                           {slot.isOnChain && !slot.suspended && (slot.user === accountName || slot.sharedUser === accountName) && isWithinBuffer(slot.time, MIN_RENT_BUFFER_HOURS) && <Button size="sm" variant="outline" className="border-cheese/30 text-cheese text-xs h-7" onClick={() => setEditTarget(slot)}>Edit</Button>}
                           {isAdmin && slot.isOnChain && slot.user !== BANNER_CONTRACT && <Button size="sm" variant="outline" className="border-green-500/50 text-green-600 text-xs h-7 hover:bg-green-500/10" onClick={() => setPreviewTarget(slot)}><Eye className="h-3 w-3 mr-1" />Preview</Button>}
                           {isAdmin && slot.isOnChain && slot.user !== BANNER_CONTRACT && !slot.suspended && <Button size="sm" variant="destructive" className="text-xs h-7" onClick={() => setRemoveTarget(slot)}>Remove</Button>}
@@ -324,7 +323,7 @@ export function SlotCalendar() {
         </div>
       )}
 
-      {rentTarget && <RentSlotDialog open={!!rentTarget} onOpenChange={(open) => !open && setRentTarget(null)} startTime={rentTarget.time} position={rentTarget.position} waxPricePerDay={pricing.waxPerDay} isJoining={rentTarget.isJoining || false} onSuccess={refetch} />}
+      {rentTarget && <BulkRentDialog open onOpenChange={(open) => !open && setRentTarget(null)} selections={[rentTarget]} waxPricePerDay={pricing.waxPerDay} onRemoveSlot={() => setRentTarget(null)} onUpdateSlotMode={(_time, _position, rentalMode) => setRentTarget(prev => prev ? { ...prev, rentalMode } : null)} onSuccess={refetch} />}
       <BulkRentDialog open={bulkDialogOpen} onOpenChange={setBulkDialogOpen} selections={selectedSlots} waxPricePerDay={pricing.waxPerDay} onRemoveSlot={removeSlotFromSelection} onUpdateSlotMode={updateSlotMode} onSuccess={handleBulkSuccess} />
       <BulkEditBannerDialog open={bulkEditDialogOpen} onOpenChange={setBulkEditDialogOpen} slots={selectedEditSlots} onRemoveSlot={removeEditSlotFromSelection} onSuccess={handleBulkSuccess} />
       {editTarget && <EditBannerDialog open={!!editTarget} onOpenChange={(open) => !open && setEditTarget(null)} slot={editTarget} onSuccess={refetch} />}
