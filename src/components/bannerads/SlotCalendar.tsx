@@ -5,10 +5,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Loader2, RefreshCw, Eye, ShoppingCart, CheckCircle2, Pencil } from "lucide-react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { IPFS_GATEWAYS } from "@/lib/ipfsGateways";
+import { extractIpfsHash, raceIpfsImage } from "@/lib/ipfsGateways";
 import { sanitizeUrl } from "@/lib/sanitizeUrl";
 import { RentSlotDialog } from "./RentSlotDialog";
 import { BulkRentDialog, BulkSlotSelection } from "./BulkRentDialog";
@@ -21,41 +21,43 @@ import { getContentFingerprint, isReviewValid, toggleReview } from "@/lib/adRevi
 import { OpenMojiIcon } from '@/components/OpenMojiIcon';
 
 function PreviewBannerImage({ ipfsHash, label }: { ipfsHash: string; label: string }) {
-  const [gatewayIdx, setGatewayIdx] = useState(0);
-  if (!ipfsHash) return null;
-  const imgUrl = `${IPFS_GATEWAYS[gatewayIdx]}${ipfsHash}`;
-  return (
-    <div className="space-y-1">
-      <p className="text-xs text-muted-foreground font-medium">{label}</p>
-      <img src={imgUrl} alt={label} className="w-full h-auto rounded-md border border-border/50 object-cover"
-        onError={() => { if (gatewayIdx < IPFS_GATEWAYS.length - 1) setGatewayIdx((i) => i + 1); }} />
-    </div>
-  );
+  const [result, setResult] = useState<{ url: string } | null | undefined>();
+  useEffect(() => {
+    let active = true;
+    setResult(undefined);
+    const hash = extractIpfsHash(ipfsHash.trim());
+    if (!hash) setResult(null);
+    else raceIpfsImage(hash, 8000).then(value => { if (active) setResult(value); });
+    return () => { active = false; };
+  }, [ipfsHash]);
+  if (result === undefined) return <p role="status" className="text-sm text-muted-foreground">Loading banner…</p>;
+  if (!result) return <p role="status" className="text-sm text-destructive">Banner could not be loaded. It has not been reviewed.</p>;
+  return <img src={result.url} alt={label} className="w-full h-auto rounded-md border border-border/50 object-contain" onError={() => setResult(null)} />;
 }
 
-function PreviewBannerDialog({ open, onOpenChange, slot }: { open: boolean; onOpenChange: (o: boolean) => void; slot: BannerSlot }) {
-  const hasShared = slot.rentalType === "shared" && !!slot.sharedUser;
+export function PreviewBannerDialog({ open, onOpenChange, slot }: { open: boolean; onOpenChange: (o: boolean) => void; slot: BannerSlot }) {
+  const shared = slot.rentalType === "shared";
+  const renters = [{ title: shared ? "Primary renter" : "Renter", user: slot.user, hash: slot.ipfsHash, url: slot.websiteUrl }];
+  if (shared && slot.sharedUser) renters.push({ title: "Shared renter", user: slot.sharedUser, hash: slot.sharedIpfsHash || "", url: slot.sharedWebsiteUrl || "" });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Eye className="h-5 w-5 text-cheese" />
             Preview — Pos {slot.position}, {formatSlotDateUTC(slot.time)}
           </DialogTitle>
+          <DialogDescription>Inspect every renter’s banner and website for this slot.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <div className="rounded-lg bg-muted/50 p-3 text-sm space-y-1">
-            <p><span className="text-muted-foreground">Renter:</span> <span className="font-mono font-medium">{slot.user}</span></p>
-            {slot.websiteUrl && <p><span className="text-muted-foreground">URL:</span> <a href={sanitizeUrl(slot.websiteUrl)} target="_blank" rel="noopener noreferrer" className="text-cheese hover:underline break-all">{slot.websiteUrl}</a></p>}
-            {hasShared && <p><span className="text-muted-foreground">Shared renter:</span> <span className="font-mono font-medium">{slot.sharedUser}</span></p>}
-            {hasShared && slot.sharedWebsiteUrl && <p><span className="text-muted-foreground">Shared URL:</span> <a href={sanitizeUrl(slot.sharedWebsiteUrl)} target="_blank" rel="noopener noreferrer" className="text-cheese hover:underline break-all">{slot.sharedWebsiteUrl}</a></p>}
-          </div>
-          {slot.ipfsHash && <PreviewBannerImage ipfsHash={slot.ipfsHash} label={`Banner by ${slot.user}`} />}
-          {hasShared && slot.sharedIpfsHash && <PreviewBannerImage ipfsHash={slot.sharedIpfsHash} label={`Banner by ${slot.sharedUser}`} />}
-          {!slot.ipfsHash && !(hasShared && slot.sharedIpfsHash) && (
-            <p className="text-sm text-muted-foreground text-center py-4">No banner images uploaded yet.</p>
-          )}
+          {renters.map(renter => (
+            <section key={renter.title} aria-label={renter.title} className="rounded-lg border border-border/50 bg-muted/30 p-3 space-y-3">
+              <h3 className="text-sm font-semibold">{renter.title}: <span className="font-mono">{renter.user}</span></h3>
+              {renter.url ? <p className="text-sm break-all">Website: <a href={sanitizeUrl(renter.url)} target="_blank" rel="noopener noreferrer" className="text-cheese hover:underline">{renter.url}</a></p> : <p className="text-sm text-muted-foreground">No website provided.</p>}
+              {renter.hash ? <PreviewBannerImage ipfsHash={renter.hash} label={`Banner by ${renter.user}`} /> : <p role="status" className="text-sm text-destructive">⚠️ No banner uploaded yet by {renter.user}.</p>}
+            </section>
+          ))}
+          {shared && !slot.sharedUser && <p className="text-sm text-muted-foreground">Shared half is open — the {slot.position === 1 ? "WaxEDGE" : "GPK Collection Manager"} standby banner is used.</p>}
         </div>
       </DialogContent>
     </Dialog>
