@@ -111,7 +111,7 @@ export default function Privacy() {
             NFT artwork, audio, video and banner advertisements can be loaded from AtomicHub, public IPFS gateways, user-linked hosts or other third-party media services. Those requests expose ordinary connection information to the host serving the content. Public IPFS content may also be copied or pinned by other parties. Third-party embeds and sites may use their own cookies or browser storage under their own policies.
           </p>
           <p className={paragraphClass}>
-            YouTube playback is initiated only after you choose to play. CHEESECrypt offers independent Invidious or Piped mirrors first; a mirror still receives your IP address and video request. Choosing direct YouTube playback connects to Google after a specific warning. The farm tutorial similarly loads YouTube’s player only after its play control is used. Opening an external link is a separate interaction with that website.
+            YouTube playback is initiated only after you choose to play. CHEESECrypt uses independent Invidious or Piped mirrors only, with no direct YouTube playback option or fallback. If the mirrors cannot play a video, it remains unavailable. A mirror still receives your IP address and video request; using a mirror is not a guarantee about its own third-party connections. The farm tutorial similarly loads YouTube’s player only after its play control is used. Opening an external link is a separate interaction with that website.
           </p>
         </PolicySection>
 

@@ -141,7 +141,7 @@ const faqGroups: FaqGroup[] = [
         id: 'text-only',
         question: 'Why is CHEESECrypt strictly text-only?',
         answer: (
-          <p>This avoids carrying user-uploaded files, voice recordings and permanent user-made media on chain. Pictures, music and sound effects are references to existing third-party-hosted WAX NFTs; video is a YouTube link. Those third-party requests can have their own privacy risks, and YouTube playback always requires an explicit play choice.</p>
+          <p>This avoids carrying user-uploaded files, voice recordings and permanent user-made media on chain. Pictures, music and sound effects are references to existing third-party-hosted WAX NFTs; video is a YouTube link. Those third-party requests can have their own privacy risks, and YouTube playback requires an explicit play choice and uses private mirrors only. If mirrors fail, the video does not play; there is no direct YouTube fallback. Mirrors still see connection information, and using one is not a guarantee about its own third-party connections.</p>
         ),
       },
     ],

@@ -1,8 +1,7 @@
 import { resolveYoutubeRoute, type MediaRoute } from './cryptMediaProxy';
 /**
  * YouTube links inside decrypted CHEESECrypt text. Links are only parsed locally; nothing is fetched
- * until the reader presses play. Playback tiers: Invidious (default), Piped, then direct YouTube
- * (youtube-nocookie) only after an explicit IP-exposure warning.
+ * until the reader presses play. Playback uses Invidious (default) and Piped mirrors only; no direct YouTube fallback.
  *
  * Titles travel inside the encrypted message: the sender may add one right after the link as
  * ` 〔Title〕`, so readers see it without any network request. Older clients just show it as text.
@@ -86,8 +85,8 @@ export function withYoutubeTitle(text: string, url: string, rawTitle: string): s
     : s.link.url + (s.link.title ? ` 〔${s.link.title}〕` : s.link.url === url ? ` 〔${title}〕` : '')).join('');
 }
 
-export type YoutubeTier = 'invidious' | 'piped' | 'direct';
-export const YOUTUBE_TIERS: YoutubeTier[] = ['invidious', 'piped', 'direct'];
+export type YoutubeTier = 'invidious' | 'piped';
+export const YOUTUBE_TIERS: YoutubeTier[] = ['invidious', 'piped'];
 /** Curated origins only: never take a mirror host from message content. Public availability varies. */
 export const PRIVATE_YOUTUBE_MIRRORS = [
   { id: 'tiekoetter', tier: 'invidious', host: 'https://invidious.tiekoetter.com' },
@@ -114,14 +113,12 @@ export function nextPrivateMirror(index: number): number {
 }
 
 export function embedUrl(link: YoutubeLink, tier: YoutubeTier): string {
-  const id = encodeURIComponent(link.id);
-  const s = link.start > 0 ? link.start : 0;
   const mirror = PRIVATE_YOUTUBE_MIRRORS.find(m => m.tier === tier);
-  if (mirror) return privateVideoUrl(link, mirror, true);
-  return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1${s ? `&start=${s}` : ''}`;
+  if (!mirror) throw new Error('Only private YouTube mirrors are supported');
+  return privateVideoUrl(link, mirror, true);
 }
 
-/** The next tier to try; direct YouTube is never chosen without the reader's confirmation. */
+/** No tier beyond the private mirrors; exhaustion never selects YouTube. */
 export function nextTier(t: YoutubeTier): YoutubeTier | null {
   const i = YOUTUBE_TIERS.indexOf(t);
   return YOUTUBE_TIERS[i + 1] ?? null;

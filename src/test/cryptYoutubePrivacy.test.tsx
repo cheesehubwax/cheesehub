@@ -50,24 +50,24 @@ describe('private YouTube playback consent', () => {
       expect(frame).not.toBeNull();
       expect(new URL(frame?.getAttribute('src') ?? '').origin).toBe(PRIVATE_YOUTUBE_MIRRORS[i % PRIVATE_YOUTUBE_MIRRORS.length].host);
       if (frame) fireEvent.error(frame);
-      expect(container.querySelector('iframe')?.getAttribute('src')).not.toContain('youtube-nocookie');
+      expect(container.querySelector('iframe')).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('Video unavailable on this privacy mirror');
       fireEvent.click(screen.getByRole('button', { name: /Switch mirror/ }));
     }
   });
-  it('requires explicit confirmation every time before contacting Google', () => {
+  it('never offers direct playback even after every mirror fails', () => {
     const { container } = mount();
     fireEvent.click(screen.getByRole('button', { name: 'Play video privately' }));
-    fireEvent.click(screen.getByRole('button', { name: /Last resort/ }));
-    expect(container.querySelector('iframe')?.getAttribute('src')).not.toContain('youtube-nocookie');
-    fireEvent.click(screen.getByRole('button', { name: 'Keep private' }));
-    expect(container.querySelector('iframe')?.getAttribute('src')).not.toContain('youtube-nocookie');
-    fireEvent.click(screen.getByRole('button', { name: /Last resort/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Play on YouTube anyway' }));
-    expect(container.querySelector('iframe')?.getAttribute('src')).toBe('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90');
+    for (let i = 0; i < PRIVATE_YOUTUBE_MIRRORS.length; i++) {
+      const frame = container.querySelector('iframe');
+      expect(frame).not.toBeNull();
+      fireEvent.error(frame!);
+      expect(container.querySelector('iframe')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Last resort|Play on YouTube anyway/ })).not.toBeInTheDocument();
+      if (i < PRIVATE_YOUTUBE_MIRRORS.length - 1) fireEvent.click(screen.getByRole('button', { name: /Switch mirror/ }));
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Stop video' }));
     expect(container.querySelector('iframe')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Play video privately' }));
-    expect(container.querySelector('iframe')?.getAttribute('src')).toContain(PRIVATE_YOUTUBE_MIRRORS[0].host);
   });
   it('suppresses referrers and restricts iframe navigation permissions', () => {
     const { container } = mount();

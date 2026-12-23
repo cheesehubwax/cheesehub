@@ -163,7 +163,7 @@ function AboutBody() {
           <><B>Reactions:</B> 👍 👎 ❤️ 🔥 😂 🧀 🚀 💩, encrypted so only the chat sees them.</>,
           <><B>Text only:</B> no voice notes, audio recordings, file uploads, photos, screenshots or video files. Pictures are existing WAX NFTs and video is a YouTube link, both hosted by third parties.</>,
           <><B>NFTs:</B> share pictures, music and sound effects from your own WAX wallet.</>,
-          <><B>YouTube:</B> links stay encrypted; videos load only when you press ▶️ Play, through private mirrors first.</>,
+          <><B>YouTube:</B> links stay encrypted; videos load only when you press ▶️ Play, through private mirrors only. If mirrors fail, it does not play; there is no direct YouTube fallback.</>,
           <><B>Direct wallet-to-wallet tips:</B> use /tip 100 cheese in a reply — CHEESE goes straight to the author.</>,
           <><B>Rain:</B> /rain 50 4 shares CHEESE between the last four unique eligible room chatters, with no time cutoff. Use /rain 50 hole 4 or /rain 50 xcheese 4 for other tokens; names are case-insensitive. Review recipients before approving direct public payments in Anchor. The command appears before the completed rain card; recipients get a blue @ alert that jumps to it. Message fees remain in CHEESE.</>,
           <><B>Search, names & avatars:</B> search runs on your screen only; set a name, pixel avatar and private nicknames.</>,

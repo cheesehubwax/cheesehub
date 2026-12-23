@@ -17,14 +17,14 @@ describe('cryptYoutube', () => {
     expect(s.map(x => x.type)).toEqual(['text', 'youtube', 'text']);
     expect(s[2]).toEqual({ type: 'text', text: ', nice' });
   });
-  it('defaults to Invidious, then Piped, then direct YouTube', () => {
+  it('supports only Invidious and Piped and rejects direct playback', () => {
     const l = parseYoutubeUrl('https://youtu.be/dQw4w9WgXcQ');
     if (!l) throw new Error('Expected a valid link');
     expect(embedUrl(l, 'invidious')).toContain('invidious.tiekoetter.com/embed/dQw4w9WgXcQ');
     expect(nextTier('invidious')).toBe('piped');
     expect(embedUrl(l, 'piped')).toContain('piped.video/embed/dQw4w9WgXcQ');
-    expect(nextTier('piped')).toBe('direct');
-    expect(embedUrl(l, 'direct')).toContain('youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(nextTier('piped')).toBeNull();
+    expect(() => embedUrl(l, 'direct' as never)).toThrow('Only private YouTube mirrors are supported');
   });
   it('keeps mirror cycling private even after the last mirror', () => {
     expect(nextPrivateMirror(PRIVATE_YOUTUBE_MIRRORS.length - 1)).toBe(0);

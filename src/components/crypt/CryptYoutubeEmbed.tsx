@@ -1,15 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { resolveYoutubeRoute } from '@/lib/cryptMediaProxy';
 import { getAudioPlayer } from '@/lib/musicPlayer';
 import { announcePlaying, CRYPT_NOW_PLAYING } from '@/lib/cryptAudio';
-import { embedUrl, nextPrivateMirror, PRIVATE_YOUTUBE_MIRRORS, routedYoutubeThumbnail, privateVideoUrl, type YoutubeLink } from '@/lib/cryptYoutube';
+import { nextPrivateMirror, PRIVATE_YOUTUBE_MIRRORS, routedYoutubeThumbnail, privateVideoUrl, type YoutubeLink } from '@/lib/cryptYoutube';
 
 /** No remote image, probe or iframe before the reader taps play or "Preview picture"; failures never silently connect to Google. */
 export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
-  const [selection, setSelection] = useState<number | 'direct' | null>(null);
-  const [warn, setWarn] = useState(false);
+  const [selection, setSelection] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [thumb, setThumb] = useState(false);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
@@ -39,7 +38,7 @@ export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
     return () => { window.removeEventListener(CRYPT_NOW_PLAYING, stop); unsubscribe(); };
   }, [source]);
   useEffect(() => { if (selection === null) setExpanded(false); }, [selection]);
-  useEffect(() => { setSelection(null); setWarn(false); setThumb(false); setThumbFailed(false); }, [link.id, link.start]);
+  useEffect(() => { setSelection(null); setFailed(false); setThumb(false); setThumbFailed(false); }, [link.id, link.start]);
 
   useEffect(() => {
     let active = true;
@@ -53,18 +52,19 @@ export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
     return () => { active = false; };
   }, [thumb, link.id]);
 
-  const play = (choice: number | 'direct') => {
+  const play = (choice: number) => {
     getAudioPlayer().pause();
     announcePlaying(source);
-    setWarn(false);
+    setFailed(false);
     setSelection(choice);
   };
-  const src = selection === 'direct' ? embedUrl(link, 'direct') : privateVideoUrl(link, mirror, true);
+  const src = privateVideoUrl(link, mirror, true);
 
   const frame = (
     <iframe key={src} src={src} title={link.title ?? `Video ${link.id}`} className="aspect-video w-full rounded"
       allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="no-referrer"
-      sandbox="allow-scripts allow-same-origin allow-presentation" />
+      sandbox="allow-scripts allow-same-origin allow-presentation"
+      ref={node => { if (node) node.onerror = () => setFailed(true); }} />
   );
 
   return (
@@ -85,10 +85,10 @@ export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
             }}>
             <div hidden={!expanded} className="mb-4 pr-8">
               <h2 id={titleId} className="text-lg font-semibold text-primary">▶️ {link.title ?? 'YouTube video'}</h2>
-              <p className="text-sm text-muted-foreground">{selection === 'direct' ? '⚠️ Google direct' : `🛡️ ${new URL(mirror.host).hostname}`}</p>
+              <p className="text-sm text-muted-foreground">{`🛡️ ${new URL(mirror.host).hostname}`}</p>
               <Button type="button" variant="ghost" size="icon" className="absolute right-2 top-2 h-7 w-7" aria-label="Close expanded video" title="Close expanded video" onClick={() => setExpanded(false)}>✕</Button>
             </div>
-            {frame}
+            {failed ? <p role="status" className="p-3 text-sm text-muted-foreground">Video unavailable on this privacy mirror. Try another mirror; there is no direct YouTube fallback.</p> : frame}
           </dialog>
         </>
       ) : (
@@ -110,14 +110,14 @@ export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
       {selection !== null && (
         <div className="mt-1 space-y-1 text-[11px]">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <span className="min-w-0 break-all text-muted-foreground">{selection === 'direct' ? '⚠️ Google direct' : `🛡️ ${new URL(mirror.host).hostname}`}</span>
+            <span className="min-w-0 break-all text-muted-foreground">{`🛡️ ${new URL(mirror.host).hostname}`}</span>
             <div className="flex shrink-0 items-center">
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" title="Expand video" aria-label="Expand video" onClick={() => setExpanded(true)}>⛶</Button>
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" title="Stop video" aria-label="Stop video" onClick={() => setSelection(null)}>⏹️</Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1">
-            <Button type="button" variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal px-2 text-[11px]" onClick={() => play(typeof selection === 'number' ? nextPrivateMirror(selection) : 0)}>🔄 Switch mirror</Button>
+            <Button type="button" variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal px-2 text-[11px]" onClick={() => play(nextPrivateMirror(selection))}>🔄 Switch mirror</Button>
             {typeof selection === 'number' && <Button type="button" variant="outline" size="sm" className="h-auto min-h-7 whitespace-normal px-2 text-[11px]" onClick={() => {
               const piped = PRIVATE_YOUTUBE_MIRRORS.findIndex(m => m.tier === 'piped');
               if (piped >= 0) play(piped);
@@ -126,22 +126,11 @@ export function CryptYoutubeEmbed({ link }: { link: YoutubeLink }) {
               <a href={privateVideoUrl(link, mirror, false)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={() => setSelection(null)}>↗ Open private mirror</a>
             </Button>
           </div>
-          <p className="text-muted-foreground">Public mirrors may be unavailable. The mirror sees your IP; use Tor or a VPN for stronger privacy.</p>
-          {selection !== 'direct' && <Button type="button" variant="link" className="h-auto whitespace-normal p-0 text-[11px] text-muted-foreground" onClick={() => setWarn(true)}>⚠️ Last resort: YouTube direct</Button>}
+          <p className="text-muted-foreground">If the mirrors cannot play this video, it stays unavailable—there is no direct YouTube fallback. Use Switch mirror or Try Piped if the player shows an error. Mirrors see your IP unless a VPN covers the connection; the CHEESECrypt Tor helper does not carry this player.</p>
+
         </div>
       )}
-      <AlertDialog open={warn} onOpenChange={setWarn}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>⚠️ Connect directly to Google?</AlertDialogTitle>
-            <AlertDialogDescription>Playing directly shares your IP address and video request with Google. YouTube’s privacy-enhanced domain does not hide your IP. Try the other private mirrors or open a mirror in a new tab first.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep private</AlertDialogCancel>
-            <AlertDialogAction onClick={() => play('direct')}>Play on YouTube anyway</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+
     </div>
   );
 }
