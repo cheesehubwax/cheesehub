@@ -138,6 +138,8 @@ import { CryptKeyAgeBanner } from '@/components/crypt/CryptKeyAgeBanner';
 import { CryptKeyRotationCard } from '@/components/crypt/CryptKeyRotationCard';
 import { CryptRotateDialog } from '@/components/crypt/CryptRotateDialog';
 import { forgetInstantKey } from '@/lib/cryptInstant';
+import { clearCopiedChatText, setClipboardCleanupNotice } from '@/lib/cryptClipboard';
+import { announceClipboardCleanup } from '@/components/crypt/CryptClipboardSetting';
 import { loadHardening, loadIdleMinutes, loadShield, saveHardening, saveIdleMinutes, saveShield, type IdleMinutes, type LockHardening } from '@/lib/cryptPanicLock';
 import { clearLockedEnvelope } from '@/lib/cryptKeyLock';
 import { forgetVaultForAccount } from '@/lib/cryptVault';
@@ -212,11 +214,14 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const [hardening, setHardeningState] = useState<LockHardening>(loadHardening);
   const setHardening = useCallback((h: LockHardening) => { saveHardening(h); setHardeningState(h); }, []);
   const [locking, setLocking] = useState(false);
+  useEffect(() => { setClipboardCleanupNotice(announceClipboardCleanup); }, []);
   /** Shared by both locks: the key handling is identical, only what happens afterwards (`done`) differs. */
   const lockKeys = useCallback((title: string, done?: () => void) => {
     const h = loadHardening();
     // Overwrites every unlocked secret at once; the page stops using the key in the same step.
     wipeUnlockedSecrets();
+    // Best effort: the copied text is removed only if it is still on the clipboard and the browser allows the check.
+    void clearCopiedChatText();
     setLocking(true);
     forgetInstantKey(account);
     toast({ title });

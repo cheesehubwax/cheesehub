@@ -43,6 +43,9 @@ before(async () => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     upstreamRequests.push({ method: req.method, url: req.url, body: Buffer.concat(chunks).toString('utf8') });
+    // Upstream servers invite caching; the helper must never pass that on (checked below).
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', '"upstream"'); res.setHeader('Expires', 'Thu, 01 Jan 2099 00:00:00 GMT'); res.setHeader('Last-Modified', 'Thu, 01 Jan 2026 00:00:00 GMT');
     if (req.url === `/${CHANNEL}` && req.method === 'POST') { res.writeHead(200, { 'X-Buoy-Delivery': 'buffered', 'Set-Cookie': 'never=forwarded' }); res.end('Ok'); return; }
     if (req.url === '/stall') { res.writeHead(200); res.write('{'); return; }
     if (req.url === `/ipfs/${CID}/art.png`) { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(Buffer.from([137, 80, 78, 71])); return; }
@@ -406,4 +409,60 @@ test('reply sockets for other paths, or refused by the relay, never open', async
   assert.equal(destinations.length, seen, 'refused before Tor is used');
   // A well-formed channel the relay itself rejects is closed rather than left as an open tunnel.
   assert.equal(await open('/anchor-relay/00000000-0000-4000-8000-000000000000?v=2'), 'refused');
+});
+
+// Stage 10: every reply the helper can give tells the browser not to keep it, whatever the upstream said.
+const uncached = (response, label) => {
+  assert.equal(response.headers.get('cache-control'), 'no-store', label);
+  for (const name of ['etag', 'expires', 'last-modified', 'age']) assert.equal(response.headers.get(name), null, `${label}: ${name}`);
+};
+
+test('every forwarded reply is marked no-store and carries no upstream caching headers', async () => {
+  const base = `http://127.0.0.1:${proxyPort}`, signed = '{"signatures":[],"packed_trx":"00"}';
+  const replies = [
+    ['helper details', 200, '/v2/helper'],
+    ['preflight', 204, '/v1/chain/send_transaction', { method: 'OPTIONS' }],
+    ['history', 200, '/v2/history/get_actions?account=bob'],
+    ['broadcast accepted', 202, '/v1/chain/send_transaction', { method: 'POST', body: signed }],
+    ['broadcast rejected by the chain', 500, '/v1/chain/push_transaction', { method: 'POST', body: signed }],
+    ['chain read', 200, '/v1/chain/get_account', { method: 'POST', body: '{"account_name":"bob"}' }],
+    ['chain read error passed on', 500, '/v1/chain/get_currency_balance', { method: 'POST', body: '{"code":"x","account":"bob","symbol":"CHEESE"}' }],
+    ['NFT count', 200, '/atomic/v1/accounts/bob?collection_whitelist=cheesenftwax'],
+    ['Alcor positions', 200, '/alcor/v2/account/bob/positions'],
+    ['NFT details', 200, '/atomic/v1/assets/42'],
+    ['NFT picture', 200, `/ipfs/${CID}/art.png`],
+    ['video title', 200, '/youtube/title/dQw4w9WgXcQ'],
+    ['video picture', 200, '/youtube/thumbnail/dQw4w9WgXcQ'],
+    ['wallet link', 200, `/anchor-relay/${CHANNEL}`, { method: 'POST', body: 'sealed' }],
+    ['refused path', 403, '/v1/chain/get_info'],
+    ['malformed broadcast', 400, '/v1/chain/send_transaction', { method: 'POST', body: 'not-json' }],
+    ['malformed chain read', 400, '/v1/chain/get_account', { method: 'POST', body: 'nope' }],
+    ['empty wallet request', 400, `/anchor-relay/${CHANNEL}`, { method: 'POST' }],
+    ['unsafe media reply', 502, `/ipfs/${CID}/page.html`],
+    ['NFT list no server could answer', 502, '/atomic/v1/assets?owner=bob&page=1&limit=10&order=desc&sort=transferred'],
+  ];
+  for (const [label, status, path, init] of replies) {
+    const response = await fetch(base + path, init);
+    await response.arrayBuffer();
+    assert.equal(response.status, status, label);
+    uncached(response, label);
+  }
+});
+
+test('Tor-off errors are marked no-store on every kind of request', async () => {
+  const stopped = createProxyServer({ torPorts: [] });
+  const base = `http://127.0.0.1:${await listen(stopped)}`;
+  try {
+    for (const [path, init] of [
+      ['/v2/history/get_actions?account=bob'], ['/v1/chain/send_transaction', { method: 'POST', body: '{}' }],
+      ['/v1/chain/get_account', { method: 'POST', body: '{}' }], ['/atomic/v1/assets/42'], [`/ipfs/${CID}/art.png`],
+      ['/atomic/v1/accounts/bob'], ['/alcor/v2/account/bob/positions'], ['/youtube/title/dQw4w9WgXcQ'],
+      [`/anchor-relay/${CHANNEL}`, { method: 'POST', body: 'sealed' }],
+    ]) {
+      const response = await fetch(base + path, init);
+      await response.arrayBuffer();
+      assert.equal(response.status, 503, path);
+      uncached(response, path);
+    }
+  } finally { stopped.closeAllConnections(); await new Promise(resolve => stopped.close(resolve)); }
 });

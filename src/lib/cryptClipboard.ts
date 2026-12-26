@@ -1,7 +1,116 @@
+import { cryptStorage } from '@/lib/cryptStorage';
+
 /** Only availability is remembered, never clipboard plaintext. Reads require an explicit paste
  * or an already-granted browser permission when the user opens the composer menu. */
 export async function copyChatText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
+  await armCleanup(text);
+}
+
+/* ---- Best-effort cleanup of text copied with the chat's Copy menu ----
+ * One attempt 60 seconds after the copy and one on lock; a tab in the background waits for its next
+ * focus. Nothing polls or watches the clipboard. Only a salted fingerprint of the copied text is held
+ * (never a second plaintext copy) and it is overwritten once the attempt is settled. The clipboard is
+ * emptied only when the browser already allows reading it and its text still matches, so anything
+ * copied since is left alone. A copy made between that check and the overwrite can still be lost
+ * (browsers offer no atomic compare-and-clear), and clipboard history, cloud sync and other
+ * applications keep their own copies: never word this as guaranteed removal. */
+export const CLIPBOARD_CLEAR_MS = 60_000;
+/** cleared: emptied · changed: newer content kept · unavailable: the browser did not allow the check. */
+export type ClipboardCleanup = 'cleared' | 'changed' | 'unavailable';
+const CLEANUP_STORE = 'cheesecrypt-clipboard-cleanup';
+export const loadClipboardCleanup = () => { try { return cryptStorage.getItem(CLEANUP_STORE) !== '0'; } catch { return true; } };
+export function saveClipboardCleanup(on: boolean) {
+  try { cryptStorage.setItem(CLEANUP_STORE, on ? '1' : '0'); } catch { /* ignore */ }
+  if (!on) forgetCopied();
+}
+
+type Copied = { salt: Uint8Array; digest: Uint8Array; timer: ReturnType<typeof setTimeout> | null; unwait: (() => void) | null; onLock: boolean };
+let copied: Copied | null = null;
+let generation = 0;
+let notice: ((result: ClipboardCleanup, onLock: boolean) => void) | null = null;
+/** One listener (the page's notice); it stays registered so a cleanup after leaving the chat still reports. */
+export function setClipboardCleanupNotice(listener: typeof notice) { notice = listener; }
+
+async function fingerprint(text: string, salt: Uint8Array): Promise<Uint8Array> {
+  const bytes = new TextEncoder().encode(text);
+  const input = new Uint8Array(salt.length + bytes.length);
+  input.set(salt); input.set(bytes, salt.length);
+  try { return new Uint8Array(await crypto.subtle.digest('SHA-256', input)); }
+  finally { bytes.fill(0); input.fill(0); }
+}
+
+function forgetCopied() {
+  ++generation;
+  const entry = copied;
+  if (!entry) return;
+  copied = null;
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.unwait?.();
+  entry.salt.fill(0); entry.digest.fill(0);
+}
+
+async function armCleanup(text: string) {
+  forgetCopied();
+  if (!text || !loadClipboardCleanup()) return;
+  const mine = generation;
+  try {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const digest = await fingerprint(text, salt);
+    if (mine !== generation) { salt.fill(0); digest.fill(0); return; }
+    const entry: Copied = { salt, digest, timer: null, unwait: null, onLock: false };
+    entry.timer = setTimeout(() => { entry.timer = null; void attemptCleanup(entry); }, CLIPBOARD_CLEAR_MS);
+    copied = entry;
+  } catch { if (mine === generation) notice?.('unavailable', false); }
+}
+
+function settle(entry: Copied, result: ClipboardCleanup): ClipboardCleanup {
+  const onLock = entry.onLock;
+  if (copied === entry) forgetCopied();
+  notice?.(result, onLock);
+  return result;
+}
+
+/** A tab that is not in front cannot use the clipboard: make the one attempt when it next has focus. */
+function waitForFocus(entry: Copied): 'waiting' {
+  if (!entry.unwait) {
+    const retry = () => { entry.unwait = null; void attemptCleanup(entry); };
+    window.addEventListener('focus', retry, { once: true });
+    entry.unwait = () => { window.removeEventListener('focus', retry); entry.unwait = null; };
+  }
+  return 'waiting';
+}
+
+async function attemptCleanup(entry: Copied): Promise<ClipboardCleanup | 'waiting' | 'none'> {
+  if (copied !== entry) return 'none';
+  if (!document.hasFocus()) return waitForFocus(entry);
+  // Read only with permission already granted: an unprompted read would raise a browser prompt
+  // (or a paste button) a minute after the copy, with nothing explaining why.
+  let state = 'unknown';
+  try { state = (await navigator.permissions.query({ name: 'clipboard-read' as PermissionName })).state; } catch { /* browser has no such permission */ }
+  if (copied !== entry) return 'none';
+  if (state !== 'granted') return settle(entry, 'unavailable');
+  try {
+    const now = await fingerprint(await navigator.clipboard.readText(), entry.salt);
+    if (copied !== entry) { now.fill(0); return 'none'; }
+    const same = now.length === entry.digest.length && now.every((b, i) => b === entry.digest[i]);
+    now.fill(0);
+    if (!same) return settle(entry, 'changed');
+    await navigator.clipboard.writeText('');
+  } catch {
+    if (copied !== entry) return 'none';
+    return document.hasFocus() ? settle(entry, 'unavailable') : waitForFocus(entry);
+  }
+  return settle(entry, 'cleared');
+}
+
+/** Lock path: make the pending attempt now instead of waiting out the 60 seconds. */
+export async function clearCopiedChatText(): Promise<ClipboardCleanup | 'waiting' | 'none'> {
+  const entry = copied;
+  if (!entry) return 'none';
+  if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+  entry.onLock = true;
+  return attemptCleanup(entry);
 }
 
 export async function chatPasteAvailable(): Promise<boolean> {

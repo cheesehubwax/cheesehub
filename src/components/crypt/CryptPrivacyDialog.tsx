@@ -13,6 +13,7 @@ import {
 import { COLD_LOCK_WARNING, IDLE_OPTIONS, type IdleMinutes, type LockHardening } from '@/lib/cryptPanicLock';
 import { CryptConfirmDialog } from './CryptConfirmDialog';
 import { CryptAnchorTorPanel } from './CryptAnchorTor';
+import { CryptClipboardSetting } from './CryptClipboardSetting';
 import { loadAnchorTor } from '@/lib/cryptAnchorTor';
 import { useHiddenCryptGuidance } from '@/hooks/useCryptGuidance';
 import { CRYPT_GUIDANCE, showAllGuidance } from '@/lib/cryptGuidance';
@@ -114,6 +115,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               <input type="checkbox" checked={shieldOn} onChange={e => setShieldOn(e.target.checked)} />
               Blur messages when I switch tabs or minimise
             </label>
+            <CryptClipboardSetting />
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={hardening.cold} onChange={e => {
                 if (!e.target.checked) { setHardening({ ...hardening, cold: false }); return; }
