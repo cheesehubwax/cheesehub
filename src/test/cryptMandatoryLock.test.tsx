@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { webcrypto } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { keyView, plainKeyFile, secretB64 } from './cryptTestKeys';
 import type { Session } from '@wharfkit/session';
 import { clearSessionKeys, generateKey, loadContacts, loadKey, saveContact } from '@/lib/cheeseCrypt';
 import { loadLockedEnvelope, LOCK_TX_EXPIRATION, saveLockedEnvelope, sealKey, clearVerifiedKeys } from '@/lib/cryptKeyLock';
 import { Messenger } from '@/pages/CheeseCrypt';
+import { copyChatText, saveClipboardCleanup } from '@/lib/cryptClipboard';
 
 const calls = vi.hoisted(() => ({ pay: vi.fn(), sign: vi.fn(), download: vi.fn(), fetch: vi.fn(), findPayment: vi.fn() }));
 vi.mock('@/hooks/useWaxTransaction', () => ({ useWaxTransaction: () => ({ executeTransaction: calls.pay }) }));
@@ -14,6 +16,27 @@ vi.mock('@/lib/cheeseCrypt', async original => ({ ...await original<typeof impor
 vi.mock('@/lib/cryptVault', async original => ({ ...await original<typeof import('@/lib/cryptVault')>(), recallVault: async () => null }));
 vi.mock('@/components/crypt/cryptDownload', async original => ({ ...await original<typeof import('@/components/crypt/cryptDownload')>(), download: calls.download }));
 const session = { actor: 'alice', permission: 'active', permissionLevel: { actor: 'alice', permission: 'active' }, walletPlugin: { id: 'anchor' }, transact: calls.sign } as unknown as Session;
+const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+const permissionsDescriptor = Object.getOwnPropertyDescriptor(navigator, 'permissions');
+afterEach(() => {
+  saveClipboardCleanup(false);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const [key, descriptor] of [['clipboard', clipboardDescriptor], ['permissions', permissionsDescriptor]] as const) {
+    if (descriptor) Object.defineProperty(navigator, key, descriptor);
+    else Reflect.deleteProperty(navigator, key);
+  }
+});
+async function copiedBeforeLock() {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const write = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: vi.fn().mockResolvedValue('copied snippet'), writeText: write } });
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
+  saveClipboardCleanup(true);
+  await copyChatText('copied snippet');
+  return write;
+}
 const mount = (s = session) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={s} /></QueryClientProvider>);
 beforeEach(() => {
   localStorage.clear(); vi.clearAllMocks(); calls.fetch.mockResolvedValue([]);
@@ -107,6 +130,7 @@ it.each([false, true])('locking overwrites the unlocked key at once and stops dr
   const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={session} onLocked={onLocked} /></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Menu' });
   expect(key.secretKey.wiped).toBe(false);
+  const clipboardWrite = await copiedBeforeLock();
   // Same lock as the Lock now button and Esc Esc; the button itself only shows inside an open chat.
   await act(async () => { fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true }); });
   expect(key.secretKey.wiped).toBe(true);
@@ -114,6 +138,7 @@ it.each([false, true])('locking overwrites the unlocked key at once and stops dr
   // Nothing of the chat, and no unlock or setup prompt, is drawn while the lock completes.
   expect(view.container.querySelector('button')).toBeNull();
   await waitFor(() => expect(onLocked).toHaveBeenCalledTimes(1), { timeout: 3000 });
+  await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(''));
   expect(loadLockedEnvelope('alice') === null).toBe(cold);
   expect(calls.sign).not.toHaveBeenCalled();
 });
@@ -125,6 +150,7 @@ it.each([false, true])('idle auto-lock overwrites the key and locks only CHEESEC
   const onLocked = vi.fn(), onIdleLocked = vi.fn();
   const view = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Messenger account="alice" session={session} onLocked={onLocked} onIdleLocked={onIdleLocked} /></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Menu' });
+  const clipboardWrite = await copiedBeforeLock();
   // Default idle limit is 30 minutes: one second short does nothing, the full time locks.
   const start = Date.now();
   const clock = vi.spyOn(Date, 'now');
@@ -143,6 +169,7 @@ it.each([false, true])('idle auto-lock overwrites the key and locks only CHEESEC
   await act(async () => { fireEvent.keyDown(window, { key: 'L', ctrlKey: true, shiftKey: true }); });
   expect(onLocked).not.toHaveBeenCalled();
   expect(onIdleLocked).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(''));
   expect(loadLockedEnvelope('alice') === null).toBe(cold);
   // The page remounts the messenger with the same connected wallet: it lands on the unlock prompt, not in chat.
   view.unmount(); mount();

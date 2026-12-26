@@ -53,6 +53,7 @@ before(async () => {
     if (req.url === '/vi/dQw4w9WgXcQ/mqdefault.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); res.end(Buffer.from([255, 216, 255])); return; }
     if (req.url === '/api/v1/videos/dQw4w9WgXcQ?fields=title') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ title: 'Song', ignored: 'not forwarded' })); return; }
     res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/atomicassets/v1/assets?owner=bob&page=1&limit=10&order=desc&sort=transferred') { res.end(JSON.stringify({ success: true, data: [] })); return; }
     if (req.url === '/atomicassets/v1/assets/42') { res.end(JSON.stringify({ success: true, data: { asset_id: '42' } })); return; }
     if (req.url === '/v1/chain/get_account') { res.end(JSON.stringify({ account_name: JSON.parse(upstreamRequests.at(-1).body).account_name, created: '2020-01-01T00:00:00.000' })); return; }
     if (req.url === '/v1/chain/get_currency_balance') { res.writeHead(500); res.end(JSON.stringify({ error: { what: 'no contract' } })); return; }
@@ -427,6 +428,7 @@ test('every forwarded reply is marked no-store and carries no upstream caching h
     ['broadcast rejected by the chain', 500, '/v1/chain/push_transaction', { method: 'POST', body: signed }],
     ['chain read', 200, '/v1/chain/get_account', { method: 'POST', body: '{"account_name":"bob"}' }],
     ['chain read error passed on', 500, '/v1/chain/get_currency_balance', { method: 'POST', body: '{"code":"x","account":"bob","symbol":"CHEESE"}' }],
+    ['NFT list', 200, '/atomic/v1/assets?owner=bob&page=1&limit=10&order=desc&sort=transferred'],
     ['NFT count', 200, '/atomic/v1/accounts/bob?collection_whitelist=cheesenftwax'],
     ['Alcor positions', 200, '/alcor/v2/account/bob/positions'],
     ['NFT details', 200, '/atomic/v1/assets/42'],
@@ -439,7 +441,7 @@ test('every forwarded reply is marked no-store and carries no upstream caching h
     ['malformed chain read', 400, '/v1/chain/get_account', { method: 'POST', body: 'nope' }],
     ['empty wallet request', 400, `/anchor-relay/${CHANNEL}`, { method: 'POST' }],
     ['unsafe media reply', 502, `/ipfs/${CID}/page.html`],
-    ['NFT list no server could answer', 502, '/atomic/v1/assets?owner=bob&page=1&limit=10&order=desc&sort=transferred'],
+    ['NFT list no server could answer', 502, '/atomic/v1/assets?owner=alice&page=1&limit=10&order=desc&sort=transferred'],
   ];
   for (const [label, status, path, init] of replies) {
     const response = await fetch(base + path, init);
