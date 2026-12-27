@@ -30,9 +30,7 @@ export class TranslationUnavailable extends Error {
 export async function detectTranslationLanguage(text: string): Promise<LanguageDetection | null> {
   const sample = text.trim().slice(0, MAX_TRANSLATION_CHARS);
   if (!/[\p{L}]/u.test(sample)) return null;
-  const languages = translationLanguage;
-  const allowed = (['en', 'de', 'es', 'fr', 'it', 'nl', 'ru', 'zh', 'ja'] as TranslationLanguage[]).map(code => languages(code).franc);
-  const ranked = francAll(sample, { only: allowed, minLength: 3 });
+  const ranked = francAll(sample, { minLength: 3 });
   const [code, confidence] = ranked[0] ?? ['und', 0];
   const language = (['en', 'de', 'es', 'fr', 'it', 'nl', 'ru', 'zh', 'ja'] as TranslationLanguage[])
     .find(item => translationLanguage(item).franc === code);
@@ -74,7 +72,7 @@ async function translateWithBrowser(
   catch { return null; }
   if (availability === 'unavailable') return null;
   const key = pairKey('browser', source, target);
-  if (!allowDownload && availability !== 'available' && !readyPairs().includes(key)) {
+  if (!allowDownload && availability !== 'available') {
     throw new TranslationDownloadRequired('browser', translationSteps(source, target));
   }
   onProgress?.({ engine: 'browser', status: availability === 'available' ? 'loading' : 'downloading', stepIndex: 0, stepCount: 1 });
@@ -172,17 +170,17 @@ async function translateWithBundle(
 }
 
 /** Translate only in this browser/worker. Never send plaintext to a translation service. */
-export async function translateOnDevice({ text, source, target, allowDownload = false, onProgress }: {
-  text: string; source: TranslationLanguage; target: TranslationLanguage; allowDownload?: boolean;
+export async function translateOnDevice({ text, source, target, allowDownload = false, approvedEngine, onProgress }: {
+  text: string; source: TranslationLanguage; target: TranslationLanguage; allowDownload?: boolean; approvedEngine?: TranslationEngine;
   onProgress?: (progress: TranslationProgress) => void;
 }): Promise<TranslationResult> {
   const clean = text.trim();
   if (!clean || clean.length > MAX_TRANSLATION_CHARS) throw new TranslationUnavailable('This message is empty or too long for the on-device translator.');
   if (source === target) return { text: clean, source, target, engine: 'browser' };
   const steps = translationSteps(source, target);
-  const builtIn = await translateWithBrowser(clean, source, target, allowDownload, onProgress);
+  const builtIn = await translateWithBrowser(clean, source, target, allowDownload && approvedEngine !== 'bundle', onProgress);
   if (builtIn !== null) return { text: builtIn, source, target, engine: 'browser' };
-  const translated = await translateWithBundle(clean, steps, allowDownload, onProgress);
+  const translated = await translateWithBundle(clean, steps, allowDownload && approvedEngine !== 'browser', onProgress);
   return { text: translated, source, target, engine: 'bundle' };
 }
 

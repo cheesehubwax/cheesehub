@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   detectTranslationLanguage, registerTranslationClient, translateOnDevice,
   TranslationDownloadRequired, TranslationUnavailable,
-  type LanguageDetection, type TranslationProgress, type TranslationResult,
+  type LanguageDetection, type TranslationEngine, type TranslationProgress, type TranslationResult,
 } from '@/lib/cryptTranslation';
 import {
   languageName, TRANSLATION_LANGUAGES, useTranslationSettings,
@@ -44,7 +44,7 @@ export function CryptMessageTranslation({ text }: { text: string }) {
   }, [text, target]);
   useEffect(() => () => { generation.current += 1; }, []);
 
-  const start = useCallback(async (manual: boolean, allowDownload = false, override?: SourceChoice) => {
+  const start = useCallback(async (manual: boolean, allowDownload = false, override?: SourceChoice, approvedEngine?: TranslationEngine) => {
     const run = ++generation.current;
     const choice = override ?? sourceChoice;
     setStatus('busy'); setError(''); setRequired(null); setResult(null); setProgress(null);
@@ -70,7 +70,7 @@ export function CryptMessageTranslation({ text }: { text: string }) {
         return;
       }
       const translated = await translateOnDevice({
-        text, source, target, allowDownload,
+        text, source, target, allowDownload, approvedEngine,
         onProgress: update => { if (run === generation.current) setProgress(update); },
       });
       if (run !== generation.current) return;
@@ -111,7 +111,7 @@ export function CryptMessageTranslation({ text }: { text: string }) {
   </div>;
 
   return <div ref={root} className="mt-1.5 max-w-full text-xs" aria-live="polite">
-    {status === 'idle' && <button type="button" className="font-medium text-cheese underline underline-offset-2" onClick={() => void start(true)}>
+    {(status === 'idle' || status === 'hidden') && <button type="button" className="font-medium text-cheese underline underline-offset-2" onClick={() => void start(true)}>
       🌐 Translate to {languageName(target)}
     </button>}
     {status === 'busy' && <p className="text-muted-foreground" role="status">
@@ -127,8 +127,8 @@ export function CryptMessageTranslation({ text }: { text: string }) {
           <p className="mt-1 text-[11px]">Hugging Face receives your IP address and the requested language pair, never the message. This download is not covered by the Tor helper; a whole-device VPN can cover its network path. An unreachable exclusive helper blocks the download.</p>
         </> : <p className="mt-1">Your browser may download its own language pack. The message stays on this device; the browser provider receives the pack request.</p>}
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button type="button" size="sm" className="h-7 text-xs" onClick={() => void start(true, true)}>Download &amp; translate</Button>
-          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setStatus('idle'); setRequired(null); }}>Not now</Button>
+          <Button type="button" size="sm" className="h-7 text-xs" onClick={() => void start(true, true, undefined, required.engine)}>Download &amp; translate</Button>
+          <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => { setStatus('hidden'); setRequired(null); }}>Not now</Button>
         </div>
       </>}
       {sourceSelector}

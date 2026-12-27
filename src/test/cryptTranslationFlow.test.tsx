@@ -66,7 +66,16 @@ describe('message translation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download & translate' }));
     await screen.findByText('Good morning');
     expect(translateMock).toHaveBeenCalledTimes(2);
-    expect(translateMock).toHaveBeenLastCalledWith(expect.objectContaining({ allowDownload: true }));
+    expect(translateMock).toHaveBeenLastCalledWith(expect.objectContaining({ allowDownload: true, approvedEngine: 'bundle' }));
+  });
+  it('does not restart automatic translation after declining a download', async () => {
+    saveTranslationSettings({ target: 'en', auto: true });
+    translateMock.mockRejectedValue(new TranslationDownloadRequired('bundle', translationSteps('de', 'en')));
+    render(<CryptMessageTranslation text="Guten Morgen" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review language download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    await screen.findByRole('button', { name: /Translate to English/ });
+    expect(translateMock).toHaveBeenCalledTimes(1);
   });
   it('offers a local two-pack explanation for non-English pairs', async () => {
     saveTranslationSettings({ target: 'fr', auto: false });

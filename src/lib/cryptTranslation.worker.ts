@@ -12,6 +12,19 @@ type ProgressStatus = 'downloading' | 'loading' | 'translating';
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 env.remoteHost = 'https://huggingface.co';
 env.allowRemoteModels = false;
+// Transformers requires this flag even for cache-only reads in a browser.
+// No model files are served by the app: avoid SPA HTML being mistaken for them.
+env.allowLocalModels = true;
+const modelPath = '/cheesecrypt-local-models/';
+env.localModelPath = modelPath;
+const networkFetch = scope.fetch.bind(scope);
+scope.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(input instanceof Request ? input.url : String(input), scope.location.href);
+  if (url.origin === scope.location.origin && url.pathname.startsWith(modelPath)) {
+    return Promise.resolve(new Response(null, { status: 404 }));
+  }
+  return networkFetch(input, init);
+}) as typeof fetch;
 env.useBrowserCache = true;
 env.useWasmCache = true;
 env.logLevel = LogLevel.ERROR;

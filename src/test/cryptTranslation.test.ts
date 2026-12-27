@@ -42,6 +42,9 @@ describe('local detection and translation boundaries', () => {
     expect((await detectTranslationLanguage('你好，今天早上你好吗？'))?.language).toBe('zh');
     expect((await detectTranslationLanguage('おはようございます。今日は元気ですか？'))?.language).toBe('ja');
   });
+  it('does not force unsupported Portuguese text into a supported language', async () => {
+    expect(await detectTranslationLanguage('Olá, gostaria de saber como você está hoje e se podemos conversar amanhã pela manhã. Muito obrigado pela sua ajuda e pela compreensão.')).toBeNull();
+  });
   it('does not start a worker when source and preferred language match', async () => {
     const worker = vi.fn();
     vi.stubGlobal('Worker', worker);
@@ -53,6 +56,23 @@ describe('local detection and translation boundaries', () => {
     vi.stubGlobal('Translator', { availability: vi.fn().mockResolvedValue('downloadable'), create });
     await expect(translateOnDevice({ text: 'Guten Tag', source: 'de', target: 'en' })).rejects.toBeInstanceOf(TranslationDownloadRequired);
     expect(create).not.toHaveBeenCalled();
+  });
+  it('requires approval again if a previously ready browser pack is no longer available', async () => {
+    localStorage.setItem('cheesecrypt-translation-ready-v1', '["browser:de:en"]');
+    const create = vi.fn();
+    vi.stubGlobal('Translator', { availability: vi.fn().mockResolvedValue('downloadable'), create });
+    await expect(translateOnDevice({ text: 'Guten Tag', source: 'de', target: 'en' })).rejects.toBeInstanceOf(TranslationDownloadRequired);
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('does not approve a different host when the browser download fails', async () => {
+    vi.stubGlobal('Translator', { availability: vi.fn().mockResolvedValue('downloadable'), create: vi.fn().mockRejectedValue(new Error('failed')) });
+    const postMessage = vi.fn(function(message) {
+      expect(message.allowDownload).toBe(false);
+      this.onmessage({ data: { id: message.id, type: 'error', code: 'download-required' } });
+    });
+    vi.stubGlobal('Worker', class { postMessage = postMessage; onmessage; terminate() {} });
+    await expect(translateOnDevice({ text: 'Guten Tag', source: 'de', target: 'en', allowDownload: true, approvedEngine: 'browser' })).rejects.toBeInstanceOf(TranslationDownloadRequired);
+    expect(postMessage).toHaveBeenCalled();
   });
   it('uses an available built-in translator without a network request', async () => {
     const translate = vi.fn().mockResolvedValue('Good morning');

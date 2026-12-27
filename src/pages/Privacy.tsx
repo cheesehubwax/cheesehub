@@ -148,7 +148,7 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="9. Retention, deletion and your choices">
+        <PolicySection title="10. Retention, deletion and your choices">
           <ul className={listClass}>
             <li><strong className="text-foreground">On your device:</strong> use the feature’s clear or removal controls, delete your locked backups where appropriate, or clear the site’s browser data. Keep a backup first if you may need the information later.</li>
             <li><strong className="text-foreground">On WAX:</strong> CHEESEHub cannot delete, recall or rewrite historical transactions, ciphertext or account names. Dedicated key publications and public room listings (including their embedded public keys) also remain in history; unlisting a room does not erase its earlier listing.</li>
