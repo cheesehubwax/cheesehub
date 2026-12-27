@@ -1,3 +1,6 @@
 # Current work
-- [ ] Verify downloaded translation packs work after reload without model-host requests.
-- [ ] Add translation model credits and complete regression checks.
+- [x] Verify downloaded translation packs work after reload without model-host requests.
+- [x] Add translation model credits; 36 focused tests and desktop/mobile consent checks pass.
+- [x] Full-suite check completed: 1,767 passed, 15 failed in unchanged sidebar/group/helper/NFT areas; translation tests pass.
+
+Remaining verification: actual Firefox/Safari devices and real Tor/Anchor sessions are unavailable in this sandbox.
