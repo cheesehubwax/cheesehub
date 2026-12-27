@@ -305,3 +305,39 @@
 #wharfkit-web-ui dialog::backdrop {
   z-index: 999998 !important;
 }
+
+/* CHEESECrypt display cover (set by useCryptDisplayCover while the tab is hidden): everything on the page,
+   portalled dialogs and toasts included, turns invisible behind one opaque layer. Opacity (not display or
+   visibility) keeps focus, drafts and running players intact. Top-layer dialogs escape ancestor opacity. */
+html[data-crypt-cover] body > *,
+html[data-crypt-cover] dialog,
+html[data-crypt-cover] [popover] {
+  opacity: 0 !important;
+}
+html[data-crypt-cover] dialog::backdrop,
+html[data-crypt-cover] [popover]::backdrop {
+  opacity: 0 !important;
+}
+html[data-crypt-cover] body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background: hsl(var(--background));
+}
+
+/* CHEESECrypt print hiding (always on for that page): browser printing and Save as PDF omit the page,
+   including dialogs and toasts rendered outside the chat. Does not affect screenshots. */
+@media print {
+  html[data-crypt-print-hidden] body > * {
+    display: none !important;
+  }
+  html[data-crypt-print-hidden] body::after {
+    content: 'This page is hidden from printing.';
+    display: block;
+    padding: 2rem;
+    color: #000;
+    background: #fff;
+    font: 14px sans-serif;
+  }
+}

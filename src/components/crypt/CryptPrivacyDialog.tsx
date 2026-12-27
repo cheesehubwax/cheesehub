@@ -112,10 +112,11 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
                 </Button>
               ))}
             </div>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={shieldOn} onChange={e => setShieldOn(e.target.checked)} />
-              Blur messages when I switch tabs or minimise
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={shieldOn} onChange={e => setShieldOn(e.target.checked)} />
+              <span>Cover the page when I switch tabs or minimise <span className="block text-xs">On unless you turn it off. A solid cover hides chats, names, avatars and pop-ups; drafts and the open chat stay as they were. Best effort: your browser or device may capture a preview before the cover appears, and no web page can stop screenshots, screen recording or cameras.</span></span>
             </label>
+            <p><span className="text-foreground">Printing:</span> printing this page or saving it as a PDF always leaves it out, pop-ups included. This doesn't affect screenshots.</p>
             <CryptClipboardSetting />
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={hardening.cold} onChange={e => {

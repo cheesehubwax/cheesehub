@@ -17,7 +17,8 @@ export function loadIdleMinutes(): IdleMinutes {
   } catch { return DEFAULT_IDLE_MINUTES; }
 }
 export const saveIdleMinutes = (m: IdleMinutes) => { try { cryptStorage.setItem(IDLE_STORE, String(m)); } catch { /* ignore */ } };
-export const loadShield = () => { try { return cryptStorage.getItem(SHIELD_STORE) === '1'; } catch { return false; } };
+/** Tab cover: on unless this device saved an explicit off (owner rule, 2026-12-27); an earlier saved choice is kept. */
+export const loadShield = () => { try { return cryptStorage.getItem(SHIELD_STORE) !== '0'; } catch { return true; } };
 export const saveShield = (on: boolean) => { try { cryptStorage.setItem(SHIELD_STORE, on ? '1' : '0'); } catch { /* ignore */ } };
 
 /** True once `minutes` of inactivity have fully passed. 0 never expires. */

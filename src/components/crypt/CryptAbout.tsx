@@ -182,7 +182,7 @@ function AboutBody() {
           <><B>Anchor through Tor:</B> when ticked, the browser’s Anchor request and reply link use helper v1.9 with no direct fallback. It is unticked by default and remembers your choice. The Windows launcher is only partial: Anchor’s own relay remains outside Tor. Keep a whole-device VPN connected on the device running Anchor; this page cannot verify it.</>,
           <>Every part is padded to the same size, so a short "ok" looks like a long message.</>,
           <>Verify compares a safety number with a friend to prove no one is impersonating either of you. Once marked verified, a ⚠️ warning appears if their key ever changes.</>,
-          <><B>Screen shield:</B> blurs chats while you’re away from the tab; returning reveals them without unlocking.</>,
+          <><B>Screen shield:</B> on by default, a solid cover hides the page while you’re away from the tab; returning reveals it without unlocking. Printing or saving as PDF always leaves the page out. Best effort: it can’t stop screenshots, recordings or a preview captured before the cover appears.</>,
           <><B>Key masking:</B> while unlocked, your messaging key, old keys and Quantum Shield keys are held scrambled in this tab's memory and pieced together only for the instant a message is locked or opened.</>,
           <><B>Panic lock:</B> Lock now, Esc twice or Ctrl/Cmd+Shift+L clears chats and session keys, overwrites your unlocked keys in this tab's memory straight away, signs your wallet out of CHEESEHub and jumps to the home page.</>,
           <><B>Auto-lock:</B> after your chosen idle time, CHEESECrypt alone locks the same way — your wallet stays connected to the rest of CHEESEHub. Unlock with one free Anchor signature.</>,

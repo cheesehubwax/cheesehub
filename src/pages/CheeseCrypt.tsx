@@ -140,6 +140,7 @@ import { CryptRotateDialog } from '@/components/crypt/CryptRotateDialog';
 import { forgetInstantKey } from '@/lib/cryptInstant';
 import { clearCopiedChatText, setClipboardCleanupNotice } from '@/lib/cryptClipboard';
 import { announceClipboardCleanup } from '@/components/crypt/CryptClipboardSetting';
+import { useCryptDisplayCover, useCryptPrintHiding } from '@/hooks/useCryptDisplayCover';
 import { loadHardening, loadIdleMinutes, loadShield, saveHardening, saveIdleMinutes, saveShield, type IdleMinutes, type LockHardening } from '@/lib/cryptPanicLock';
 import { clearLockedEnvelope } from '@/lib/cryptKeyLock';
 import { forgetVaultForAccount } from '@/lib/cryptVault';
@@ -174,6 +175,7 @@ const CheeseCrypt = () => {
   }, [logout, navigate]);
   /** Idle auto-lock: remounts the messenger onto its unlock prompt; the wallet stays connected and the page stays put. */
   const onIdleLocked = useCallback(() => setLockNonce(n => n + 1), []);
+  useCryptPrintHiding();
 
   return (
     <Layout>
@@ -319,8 +321,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const keyLocked = !!lockedFile && !!candidateKey && lockedFile.account === account && lockedFile.publicKey === candidateKey.publicKey && isVerifiedKey(candidateKey);
   const canLock = isAnchorSession(session) && String(session.actor) === account;
   const key = keyLocked && canLock && !locking ? candidateKey : null;
-  const away = useCryptAutoLock(!!key, idleMinutes, panicLock, idleLock);
-  const shielded = shieldOn && away;
+  useCryptAutoLock(!!key, idleMinutes, panicLock, idleLock);
+  useCryptDisplayCover(shieldOn && !!key);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const currentSession = useRef(session);
@@ -2646,8 +2648,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
 
   return (
     <CryptTrustContext.Provider value={account}>
-    <div className={cn('w-full rounded-lg border border-cheese/20 bg-card/80 overflow-hidden flex flex-col md:grid h-[80dvh] min-h-[480px] md:grid-cols-[240px_1fr] md:grid-rows-[auto_1fr]', shielded && 'blur-xl select-none pointer-events-none')}
-      aria-hidden={shielded || undefined}>
+    <div className={cn('w-full rounded-lg border border-cheese/20 bg-card/80 overflow-hidden flex flex-col md:grid h-[80dvh] min-h-[480px] md:grid-cols-[240px_1fr] md:grid-rows-[auto_1fr]')}>
       {fileInput}
       {setupApprovalDialog}
       <Dialog open={!!pendingRain && pendingRain.chat === active && pendingRain.draft === text} onOpenChange={o => { if (!o) setPendingRain(null); }}>
