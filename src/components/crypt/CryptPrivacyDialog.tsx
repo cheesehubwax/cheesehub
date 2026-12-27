@@ -168,7 +168,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={footprint.pad} onChange={e => setFootprintState(saveFootprint({ ...loadFootprint(), pad: e.target.checked }))} />
               <span><span className="text-foreground">Pad message sizes</span>
-                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 16 or 20 parts, hiding the exact length. Applies to private chats and shared-key rooms. Each filler part costs the same as a real part (0.0101 CHEESE when paid; free text uses more of the daily free budget). A one-part message is unchanged.</span></span>
+                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8, 14 or 20 parts, hiding the exact length. Applies to private chats and shared-key rooms. At most 5 filler parts are added: up to 0.0505 CHEESE extra when paid, or 0.0500 CHEESE extra from the daily free budget. Padded text remains eligible for free messaging while the budget covers it. This limits the extra padding cost, not the whole message. A one-part message is unchanged.</span></span>
             </label>
           </PrivacySection>
           {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral (Burner) Chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}

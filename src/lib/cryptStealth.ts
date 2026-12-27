@@ -66,7 +66,7 @@ export function adoptStealth(s: FootprintSettings, account: string, friends: rea
 }
 
 /** Size classes for text sends, in parts. */
-export const PAD_BUCKETS = [1, 2, 4, 8, 16, MAX_PARTS] as const;
+export const PAD_BUCKETS = [1, 2, 4, 8, 14, MAX_PARTS] as const;
 /** Smallest size class that holds `parts`; a send already above every class is left as it is. */
 export function padTarget(parts: number): number {
   if (!Number.isInteger(parts) || parts < 1) return parts;
