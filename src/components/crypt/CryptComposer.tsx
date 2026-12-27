@@ -12,7 +12,7 @@ import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { chatPasteAvailable, copyChatText, insertChatText, pasteChatText } from '@/lib/cryptClipboard';
 import { toast } from '@/hooks/use-toast';
-import { PAD_LIMIT_WARNING, type paddedMessageSize } from '@/lib/cryptStealth';
+import type { paddedMessageSize } from '@/lib/cryptStealth';
 
 /** Message composer: reply bar, text box and footer (counter, NFT, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
@@ -185,7 +185,7 @@ export function CryptComposer({
         </span>
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAttachingNft(true); }}>🖼️ Attach NFT</Button>
       </div>
-      {tooLong && measured?.padded && <p role="alert" className="text-xs text-destructive">{PAD_LIMIT_WARNING}</p>}
+      {tooLong && measured?.padded && <p role="alert" className="text-xs text-destructive">{measured.warning}</p>}
       {delay && <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-cheese/50 bg-muted px-2 py-1 text-xs">
         <span className="flex-1">{delay.scheduled
           ? <>⏰ Queued — sending automatically in {formatLeft(delay.left)} (at {new Date(delay.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). Keep this tab open on this chat.</>

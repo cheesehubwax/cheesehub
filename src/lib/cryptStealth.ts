@@ -7,7 +7,8 @@
  * nothing is looked up per account. The sender stays visible (they sign the transaction), and so does the
  * time and the number of parts.
  *
- * Size padding: extra filler parts round a send up to a fixed size class, so the number of parts no longer
+ * Size padding (a per-chat choice; a shared-key room's owner may set the room default, which each member can
+ * override): extra filler parts round a send up to a fixed size class, so the number of parts no longer
  * tracks the exact length. A filler is an ordinary encrypted part whose text is an unknown CG2 control, which
  * every decoder (current and earlier) already drops without showing it.
  */
@@ -20,12 +21,18 @@ import { isBurnerNotice } from '@/lib/cryptBurner';
 export const STEALTH_TO = KEY_PUBLISH_TO;
 
 export type StealthChoice = 'on' | 'off';
-/** `stealth` holds `account|friend` keys. A missing key means "not chosen": off until that friend writes this way. */
-export interface FootprintSettings { stealth: Record<string, StealthChoice>; pad: boolean }
+export type PadChoice = 'on' | 'off';
+/**
+ * `stealth` holds `account|friend` keys. A missing key means "not chosen": off until that friend writes this way.
+ * `pad` holds `account|friend` and `account|group:<room id>` keys. A missing key means "not chosen": off in a
+ * private chat, and the owner's room default in a shared-key room.
+ */
+export interface FootprintSettings { stealth: Record<string, StealthChoice>; pad: Record<string, PadChoice> }
 export const FOOTPRINT_EVENT = 'cheesecrypt-footprint-changed';
 const FOOTPRINT_KEY = 'cheesecrypt-chain-footprint';
 const MAX_CHATS = 2000;
-export const DEFAULT_FOOTPRINT: FootprintSettings = { stealth: {}, pad: false };
+export const DEFAULT_FOOTPRINT: FootprintSettings = { stealth: {}, pad: {} };
+const PAD_CHAT = /^[a-z1-5.]{1,12}\|(?:[a-z1-5.]{1,12}|group:[a-f0-9]{16})$/;
 
 export function normalizeFootprint(raw: unknown): FootprintSettings {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as { stealth?: unknown; pad?: unknown } : {};
@@ -34,11 +41,17 @@ export function normalizeFootprint(raw: unknown): FootprintSettings {
     for (const [k, v] of Object.entries(r.stealth as Record<string, unknown>).slice(0, MAX_CHATS))
       if (/^[a-z1-5.]{1,12}\|[a-z1-5.]{1,12}$/.test(k) && (v === 'on' || v === 'off')) stealth[k] = v;
   }
-  return { stealth, pad: r.pad === true };
+  // The earlier all-chats switch (a boolean) is not carried over: padding is chosen per chat only.
+  const pad: Record<string, PadChoice> = {};
+  if (r.pad && typeof r.pad === 'object' && !Array.isArray(r.pad)) {
+    for (const [k, v] of Object.entries(r.pad as Record<string, unknown>).slice(0, MAX_CHATS))
+      if (PAD_CHAT.test(k) && (v === 'on' || v === 'off')) pad[k] = v;
+  }
+  return { stealth, pad };
 }
 export function loadFootprint(): FootprintSettings {
-  try { const raw = cryptStorage.getItem(FOOTPRINT_KEY); return raw ? normalizeFootprint(JSON.parse(raw)) : { stealth: {}, pad: false }; }
-  catch { return { stealth: {}, pad: false }; }
+  try { const raw = cryptStorage.getItem(FOOTPRINT_KEY); return raw ? normalizeFootprint(JSON.parse(raw)) : { stealth: {}, pad: {} }; }
+  catch { return { stealth: {}, pad: {} }; }
 }
 export function saveFootprint(s: FootprintSettings): FootprintSettings {
   const n = normalizeFootprint(s);
@@ -65,20 +78,36 @@ export function adoptStealth(s: FootprintSettings, account: string, friends: rea
   return { ...s, stealth };
 }
 
+/** This device's own padding choice for one chat (`chat` is the friend's account or `group:<room id>`). */
+export const padChoice = (s: FootprintSettings, account: string, chat: string): PadChoice | undefined => s.pad[`${account}|${chat}`];
+export const setChatPad = (s: FootprintSettings, account: string, chat: string, on: boolean): FootprintSettings =>
+  ({ ...s, pad: { ...s.pad, [`${account}|${chat}`]: on ? 'on' : 'off' } });
+/**
+ * Whether padding applies in a chat: this device's own choice always wins; without one, a shared-key room
+ * follows its owner's default (`byRoom`) and every other chat stays unpadded.
+ */
+export function chatPadding(s: FootprintSettings, account: string, chat: string, roomDefault = false): { on: boolean; byRoom: boolean } {
+  const own = padChoice(s, account, chat);
+  return own ? { on: own === 'on', byRoom: false } : { on: roomDefault, byRoom: roomDefault };
+}
+
 /** Size classes for text sends, in parts. */
 export const MAX_PADDED_PARTS = 10;
 export const PAD_BUCKETS = [1, 2, 4, 8, MAX_PADDED_PARTS] as const;
 export const PAD_LIMIT_WARNING = 'Delete some text to fit within the 10-part padded message limit.';
 /** Preserve wrapper overhead from the conversation's size estimate. Count real UTF-8 parts, not characters. */
-export function paddedMessageSize(size: { bytes: number; parts: number; maxBytes: number }, padded: boolean) {
+/** Shown instead when padding is on only because the room's owner made it the default. */
+export const PAD_ROOM_DEFAULT_WARNING = `${PAD_LIMIT_WARNING} Message padding is on by default in this room. You can switch it off for yourself in this room's ⋯ menu → Privacy.`;
+export const padLimitWarning = (byRoom: boolean) => byRoom ? PAD_ROOM_DEFAULT_WARNING : PAD_LIMIT_WARNING;
+export function paddedMessageSize(size: { bytes: number; parts: number; maxBytes: number }, padded: boolean, byRoom = false) {
   const maxParts = padded ? MAX_PADDED_PARTS : MAX_PARTS;
   const maxBytes = size.maxBytes - (MAX_PARTS - maxParts) * PART_BODY_BYTES;
   const tooLong = size.bytes > maxBytes || size.parts > maxParts;
-  return { ...size, maxBytes, maxParts, tooLong, padded, fillerParts: padded && !tooLong ? padCount(size.parts || 1) : 0 };
+  return { ...size, maxBytes, maxParts, tooLong, padded, warning: padded ? padLimitWarning(byRoom) : '', fillerParts: padded && !tooLong ? padCount(size.parts || 1) : 0 };
 }
 /** Sender-side check before encrypting; never silently send an oversized message without its requested padding. */
-export function assertPaddedParts(parts: number, padded: boolean) {
-  if (padded && parts > MAX_PADDED_PARTS) throw new Error(PAD_LIMIT_WARNING);
+export function assertPaddedParts(parts: number, padded: boolean, byRoom = false) {
+  if (padded && parts > MAX_PADDED_PARTS) throw new Error(padLimitWarning(byRoom));
 }
 /** Smallest size class that holds `parts`; a send already above every class is left as it is. */
 export function padTarget(parts: number): number {

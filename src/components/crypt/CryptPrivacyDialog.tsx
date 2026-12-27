@@ -52,6 +52,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
   const [jitter, setJitterState] = useState<SendJitter>(() => loadSendJitter());
   const [footprint, setFootprintState] = useState<FootprintSettings>(() => loadFootprint());
   const stealthChats = Object.values(footprint.stealth).filter(v => v === 'on').length;
+  const paddedChats = Object.values(footprint.pad).filter(v => v === 'on').length;
   const [minDraft, setMinDraft] = useState('');
   const [maxDraft, setMaxDraft] = useState('');
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -162,14 +163,11 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               <p className="text-xs">Applies to messages and edits. While waiting you can press Send now or Cancel.</p>
             </div>}
           </PrivacySection>
-          <PrivacySection value="footprint" title="👻 Chain footprint" description={`Stealth delivery in ${stealthChats} private chat${stealthChats === 1 ? '' : 's'} · Size padding ${footprint.pad ? 'on' : 'off'}`}>
+          <PrivacySection value="footprint" title="👻 Chain footprint" description={`Stealth delivery in ${stealthChats} private chat${stealthChats === 1 ? '' : 's'} · Size padding in ${paddedChats} chat${paddedChats === 1 ? '' : 's'}`}>
             <p><span className="text-foreground">Stealth delivery</span> is switched on per private chat, from the chat's ⋯ menu → 🛡️ Privacy. Messages, reactions and edits in that chat are then addressed to eosio.null instead of your friend, the same way shared-key rooms send, so the chain no longer names who you are writing to. Your friend's CHEESECrypt finds them in the shared activity every user reads.</p>
             <p className="text-xs">What still shows: your own account sends something, when, and how many parts. Earlier direct messages, tips, group and room traffic you share with that friend, and adding them as a friend remain public, so it works best from the first message. Tips are switched off in a stealth chat, and profile updates and bulk key-change notices skip those friends. A friend who writes to you this way switches your side on too. On a new device, stealth messages you received reach back only as far as the recent shared activity.</p>
-            <label className="flex items-start gap-2">
-              <input type="checkbox" className="mt-1" checked={footprint.pad} onChange={e => setFootprintState(saveFootprint({ ...loadFootprint(), pad: e.target.checked }))} />
-              <span><span className="text-foreground">Pad message sizes</span>
-                <span className="block text-xs">Adds filler parts so a text is sent as 1, 2, 4, 8 or 10 parts, hiding the exact length. Applies to private chats and shared-key rooms. Padded messages are limited to 10 real parts; delete some text if the counter turns red. Unpadded messages keep the 20-part limit. At most 3 filler parts are added: up to 0.0303 CHEESE extra when paid, or 0.0300 CHEESE extra from the daily free budget. Padded text remains eligible for free messaging while the budget covers it. This limits the extra padding cost, not the whole message. A one-part message is unchanged.</span></span>
-            </label>
+            <p><span className="text-foreground">Size padding</span> is switched on per chat too: open a private chat's or a shared-key room's ⋯ menu → 🛡️ Privacy → 📏 Pad message sizes. Filler parts then send a text as 1, 2, 4, 8 or 10 parts, hiding its exact length. A room's owner can make padding that room's default; you can still switch it off (or on) for yourself there.</p>
+            <p className="text-xs">In a padded chat a message is limited to 10 parts; delete some text if the counter turns red. Other chats keep the 20-part limit. At most 3 filler parts are added: up to 0.0303 CHEESE extra when paid, or 0.0300 CHEESE extra from the daily free budget. Padded text remains eligible for free messaging while the budget covers it. This limits the extra padding cost, not the whole message. A one-part message is unchanged. If you switch padding off in a room that pads by default, your own message lengths show; other members' stay hidden.</p>
           </PrivacySection>
           {burnerSlot && <PrivacySection value="burner" title="🔥 Ephemeral (Burner) Chats" description="Who may propose a temporary chat to you.">{burnerSlot}</PrivacySection>}
           {quantumSlot && <PrivacySection value="quantum" title="⚛️ Quantum Shield" description="Post-quantum hybrid encryption for private chats.">{quantumSlot}</PrivacySection>}

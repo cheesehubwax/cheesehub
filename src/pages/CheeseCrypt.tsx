@@ -100,9 +100,9 @@ import { encodeAdmin, encodeFounder, encodeCollapse, encodeReport, encodeModerat
 import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collectReports, loadSeenReports, reportKey, saveSeenReports, deriveModeration, founderBadges, MAX_FOUNDERS, loadModerationMemos, mergeModerationMemos, moderateMessages, mutedUntil, restrictedAt, roomRole, saveModerationMemos } from '@/lib/cryptModeration';
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
-import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
-import { adoptStealth, assertPaddedParts, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, paddedMessageSize, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
-import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
+import { collectRoomKeys, collectRoomKeyOffs, collectRoomPadDefaults, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
+import { adoptStealth, assertPaddedParts, chatPadding, setChatPad, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, paddedMessageSize, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
+import { encodeRoomKeyOff, encodeRoomPad, memberKey } from '@/lib/cryptInviteGroups';
 import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
 import { CryptRoomShieldBar, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
 import type { MaskedKey } from '@/lib/cryptMaskedKey';
@@ -946,6 +946,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   }, [listings, invites, account]);
   const roomKeyOffs = useMemo(() => collectRoomKeyOffs(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
   const roomKeysNow = useMemo(() => currentRoomKeys(roomKeyList, roomKeyOffs), [roomKeyList, roomKeyOffs]);
+  // Owners' size-padding defaults for shared-key rooms (authenticated owner notices; my own choice per room overrides).
+  const roomPadDefaults = useMemo(() => collectRoomPadDefaults(allGroupEvents, invites, account), [allGroupEvents, invites, account]);
   // The shared-stream reads above run on every live check only while I hold a room key.
   useEffect(() => { setHoldsRoomKey(roomKeyList.length > 0); }, [roomKeyList]);
   const roomEntries = useMemo(() => {
@@ -977,9 +979,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     saveRoomProfiles(account, next); setRoomProfiles(next);
   }, [allGroupEvents, invites, account, roomProfiles, moderation]);
   useEffect(() => {
-    const controlTxs = new Set(allGroupEvents.filter(e => (e.control.kind === 'invite' || e.control.kind === 'admission') || e.control.kind === 'add' || e.control.kind === 'readmit' || e.control.kind === 'leave' || e.control.kind === 'joined' || e.control.kind === 'room' || e.control.kind === 'mute' || e.control.kind === 'ban' || e.control.kind === 'policy' || e.control.kind === 'admin' || e.control.kind === 'founder' || e.control.kind === 'collapse' || e.control.kind === 'report' || e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off' || e.control.kind === 'pin').filter(e => {
+    const controlTxs = new Set(allGroupEvents.filter(e => (e.control.kind === 'invite' || e.control.kind === 'admission') || e.control.kind === 'add' || e.control.kind === 'readmit' || e.control.kind === 'leave' || e.control.kind === 'joined' || e.control.kind === 'room' || e.control.kind === 'mute' || e.control.kind === 'ban' || e.control.kind === 'policy' || e.control.kind === 'admin' || e.control.kind === 'founder' || e.control.kind === 'collapse' || e.control.kind === 'report' || e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off' || e.control.kind === 'roompad' || e.control.kind === 'pin').filter(e => {
       if ((e.control.kind === 'invite' || e.control.kind === 'admission')) return invites[e.control.invite.id]?.creator === e.from;
-      if (e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off') return invites[e.control.id]?.creator === e.from && !!eventFromMember(e, invites, account);
+      if (e.control.kind === 'roomkey' || e.control.kind === 'roomkey-off' || e.control.kind === 'roompad') return invites[e.control.id]?.creator === e.from && !!eventFromMember(e, invites, account);
       return !!eventFromMember(e, invites, account);
     }).map(e => e.txId));
     const next = mergeModerationMemos(savedControls, memos.filter(m => controlTxs.has(m.txId)));
@@ -1430,8 +1432,9 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const recipients = (editingMessage ? originalRecipients : currentRecipients).filter(a => activeModeration?.bans[a] === undefined);
   const missingKeys = activeInvite || burnPeer ? [] : recipients.filter(m => !contacts[m]);
   rainScope.current += `|${JSON.stringify([currentRecipients, blocked, activeModeration, activeInvite ? roomKeysNow[activeInvite.invite.id]?.epoch : null])}`;
-  // Stealth delivery and size padding (cryptStealth.ts). Padding covers the single-copy sends only: private
-  // chats and shared-key rooms; per-member group copies are left as they are.
+  // Stealth delivery and size padding (cryptStealth.ts). Padding is chosen per chat and covers the single-copy
+  // sends only: private chats and shared-key rooms; per-member group copies are left as they are. A shared-key
+  // room follows its owner's default until this device chooses for that room.
   const privateChat = !!active && !activeInvite && !activeGroup && !burnPeer;
   const stealthHere = privateChat && isStealthChat(footprint, account, active);
   // An ephemeral thread always uses stealth delivery, whatever the ordinary chat with that account does.
@@ -1440,10 +1443,16 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const burnerHere = burnPeer ? burner.statusFor(burnPeer) : null;
   const burnerLive = burnerHere?.state.phase === 'active' ? burnerHere.state : null;
   const burnerKey = burnPeer && burnerLive ? burner.sendKey(burnPeer) : null;
-  const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
+  const padCapable = singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id]);
+  const roomPadDefault = !!activeInvite && roomPadDefaults[activeInvite.invite.id] === true;
+  // An ephemeral thread follows the padding choice of the ordinary chat with that account.
+  const padState = chatPadding(footprint, account, burnPeer ?? active ?? '', roomPadDefault);
+  const paddingHere = padCapable && padState.on;
+  const padByRoom = paddingHere && padState.byRoom;
+  const fillerFor = (n: number) => paddingHere ? padCount(n) : 0;
   /** Sealed parts of one private-chat or ephemeral-thread send plus its filler; `riding` counts notice parts already in the transaction. */
   const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
-    assertPaddedParts(partCount(textOut), footprint.pad);
+    assertPaddedParts(partCount(textOut), paddingHere, padByRoom);
     if (burnPeer && !burnerKey) throw new Error('This Ephemeral (Burner) Chat has ended.');
     // An ephemeral thread seals everything with its session key; an ordinary chat never does.
     const seal = (t: string) => burnPeer && burnerKey ? sealBurnerMemo(t, burnerKey) : encryptDirectMemo(t, contacts[to], k.secretKey);
@@ -1451,7 +1460,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return [...memos, ...padMemos(fillerFor(memos.length + riding), seal)];
   };
   const sealRoomSend = (rk: RoomKey, textOut: string) => {
-    assertPaddedParts(partCount(encodeGroupText(rk.room, textOut)), footprint.pad);
+    assertPaddedParts(partCount(encodeGroupText(rk.room, textOut)), paddingHere, padByRoom);
     const memos = sealRoomText(rk, account, textOut);
     return [...memos, ...padMemos(fillerFor(memos.length), t => sealRoomPart(rk, account, t))];
   };
@@ -2208,6 +2217,19 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     } catch (e) { toast({ title: 'Could not send the room key', description: (e as Error).message, variant: 'destructive' }); }
     finally { setBusy(false); }
   };
+  /** Members who receive owner notices for a room: everyone still in it who is not removed. */
+  const roomNoticeMembers = (v: InviteGroupView) => v.invite.members.map(m => m.account).filter(a => a !== account && moderation[v.invite.id]?.bans[a] === undefined && !v.left.includes(a));
+  /**
+   * Owner: make size padding the room default (or stop). A private notice to each member, never public; it
+   * only sets the default, and each member's own choice in that room still wins on their device.
+   */
+  const sendRoomPad = async (id: string, on: boolean) => {
+    const v = viewById(id);
+    if (!key || busy || !v || !v.isCreator || v.status !== 'joined' || !roomKeysNow[id] || (roomPadDefaults[id] === true) === on) return;
+    const to = roomNoticeMembers(v);
+    if (!to.length) { toast({ title: 'Nobody else is in this room yet' }); return; }
+    if (await sendCg2(to, keysOf(v.invite), encodeRoomPad(id, on), on ? 'Padding is now this room\'s default' : 'Padding is no longer this room\'s default')) await refresh();
+  };
   /**
    * Room key copies for a Quantum Shield room, each sealed under that member's shield link (`extra` holds links
    * accepted in this same transaction). Reuses the current key for `newcomers` while it is shielded; otherwise
@@ -2521,7 +2543,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     const deltaTo = retained ? [...to, r.from] : to;
     // Quantum Shield: the accept notice for the requester's key, plus the shielded room key copies.
     const shieldCost = shield.quantum ? (shield.ready === 'offer' ? parseFloat(groupMessageCost(pq.acceptParts, 1)) : 0) + parseFloat(groupMessageCost(1, shieldedKeyCopies(updated, v, [r.from], [r.from]))) : 0;
-    return { v, updated, payload, delta, deltaTo, policy, snapshot, profiles, to, shield, cost: `${(shieldCost + parseFloat(cg2Cost(payload, 1)) + (deltaTo.length ? parseFloat(cg2Cost(delta, deltaTo.length)) : 0) + parseFloat(cg2Cost(policy, to.length + 1)) + parseFloat(cg2Cost(snapshot, 1)) + (profiles ? parseFloat(cg2Cost(profiles, 1)) : 0)).toFixed(4)} CHEESE` };
+    const padDefault = roomPadDefaults[updated.id] === true && roomKeysNow[updated.id] ? encodeRoomPad(updated.id, true) : null;
+    return { v, updated, payload, delta, deltaTo, policy, snapshot, profiles, to, shield, padDefault, cost: `${(shieldCost + (padDefault ? parseFloat(cg2Cost(padDefault, 1)) : 0) + parseFloat(cg2Cost(payload, 1)) + (deltaTo.length ? parseFloat(cg2Cost(delta, deltaTo.length)) : 0) + parseFloat(cg2Cost(policy, to.length + 1)) + parseFloat(cg2Cost(snapshot, 1)) + (profiles ? parseFloat(cg2Cost(profiles, 1)) : 0)).toFixed(4)} CHEESE` };
   };
   const confirmJoin = async () => {
     if (!acceptingJoin || busy) return false;
@@ -2545,6 +2568,8 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
       } else keyActions = roomKeysNow[plan.updated.id] ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyControl(plan.updated.id, roomKeysNow[plan.updated.id].epoch, roomKeysNow[plan.updated.id].key), [permission])
         : roomKeyOffs.some(off => off.room === plan.updated.id) ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), encodeRoomKeyOff(plan.updated.id, latestRoomKeyEpoch(plan.updated.id, roomKeyList, roomKeyOffs)), [permission]) : [];
     } catch (e) { toast({ title: 'Quantum Shield', description: (e as Error).message, variant: 'destructive' }); return false; }
+    // A newcomer learns the room's padding default in the same transaction (only sent while it is on).
+    if (plan.padDefault) keyActions.push(...buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.padDefault, [permission]));
     const actions = [...buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.payload, [permission]), ...(plan.deltaTo.length ? buildCg2Actions(key, plan.deltaTo, keysOf(plan.updated), plan.delta, [permission]) : []), ...buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.snapshot, [permission]), ...(plan.profiles ? buildCg2Actions(key, [acceptingJoin.from], keysOf(plan.updated), plan.profiles, [permission]) : []), ...buildCg2Actions(key, [...plan.to, acceptingJoin.from], keysOf(plan.updated), plan.policy, [permission]),
       ...keyActions];
     setBusy(true);
@@ -2585,7 +2610,6 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const typed = tipLine ?? text;
   const body = replyingTo && text.trim() ? encodeReply(replyingTo, typed) : typed;
   const outgoing = editingMessage && body.trim() ? encodeEdit(editTarget(editingMessage), body) : body;
-  const paddingHere = footprint.pad && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id]));
   const measureDraft = (draft: string) => {
     const tip = isTipCommand(draft) ? parseTipCommand(draft) : null;
     const typedDraft = tip?.ok && replyingTo && replyingTo.author !== account
@@ -2594,7 +2618,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     const payload = editingMessage && replyDraft.trim() ? encodeEdit(editTarget(editingMessage), replyDraft) : replyDraft;
     const estimate = activeInvite ? inviteTextSize(activeInvite.invite.id, payload) : activeGroup ? groupMessageSize(activeGroup, payload)
       : { bytes: plaintextBytes(payload), parts: partCount(payload), maxBytes: MAX_MESSAGE_BYTES };
-    return paddedMessageSize(estimate, paddingHere);
+    return paddedMessageSize(estimate, paddingHere, padByRoom);
   };
   const { bytes, parts, maxBytes, tooLong, fillerParts } = measureDraft(text);
   const copies = activeGroup || activeInvite ? recipients.length : 1;
@@ -2903,6 +2927,10 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
         admins={activeModeration?.admins ?? []}
         onReportRoom={activeListing && activeListing.creator !== account ? () => setReportingRoom(activeListing) : undefined}
         verify={active ? verifyState(verifiedKeys, active, contacts[active]) : undefined}
+        padding={active && !burnPeer && padCapable && (activeInvite ? activeInvite.status === 'joined' : !!contacts[active])
+          ? { on: paddingHere, byRoom: padByRoom, roomDefault: roomPadDefault, onChange: on => setFootprint(saveFootprint(setChatPad(loadFootprint(), account, active, on))) } : undefined}
+        roomPadding={activeInvite && activeInvite.isCreator && activeInvite.status === 'joined' && roomKeysNow[activeInvite.invite.id]
+          ? { on: roomPadDefault, cost: cg2Cost(encodeRoomPad(activeInvite.invite.id, true), roomNoticeMembers(activeInvite).length), onChange: on => void sendRoomPad(activeInvite.invite.id, on) } : undefined}
         stealth={privateChat && active && contacts[active] ? { on: stealthHere, onChange: on => setFootprint(saveFootprint(setChatStealth(loadFootprint(), account, active, on))) } : undefined}
         burner={privateChat && active && contacts[active] && ['none', 'lost'].includes(burner.statusFor(active).state.phase) && !burner.statusFor(active).incoming
           ? { onStart: () => { if (hiddenGuidance.includes('burner-start')) void startBurner(active); else setBurnerStart({ peer: active }); } } : undefined}

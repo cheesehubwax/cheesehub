@@ -24,7 +24,7 @@ export interface InviteMember { account: string; publicKey: string }
 export interface InviteGroup { id: string; name: string; creator: string; created: number; members: InviteMember[]; avatar?: CryptAvatar; publicRoom?: boolean }
 export const MUTE_MINUTES = [15, 60, 360, 1440] as const;
 export type MuteMinutes = typeof MUTE_MINUTES[number];
-export type Cg2Kind = 'invite' | 'admission' | 'add' | 'readmit' | 'msg' | 'joined' | 'leave' | 'meta' | 'friend' | 'friend-ok' | 'join' | 'join-no' | 'room' | 'mute' | 'ban' | 'policy' | 'admin' | 'collapse' | 'report' | 'profiles' | 'founder' | 'roomkey' | 'roomkey-off' | 'pin';
+export type Cg2Kind = 'invite' | 'admission' | 'add' | 'readmit' | 'msg' | 'joined' | 'leave' | 'meta' | 'friend' | 'friend-ok' | 'join' | 'join-no' | 'room' | 'mute' | 'ban' | 'policy' | 'admin' | 'collapse' | 'report' | 'profiles' | 'founder' | 'roomkey' | 'roomkey-off' | 'roompad' | 'pin';
 export type Cg2 =
   | { kind: 'invite'; invite: InviteGroup }
   /** `note`: optional short text from the creator when accepting a join request. */
@@ -43,6 +43,8 @@ export type Cg2 =
   | { kind: 'roomkey'; id: string; epoch: number; key: string }
   /** Owner-only: retire shared sending without deleting historical keys. */
   | { kind: 'roomkey-off'; id: string; epoch: number }
+  /** Owner's size-padding default for a shared-key room; members may override it on their own device. */
+  | { kind: 'roompad'; id: string; on: boolean }
   /** Owner/admin: collapse the message by `member` whose edit digest (cryptEdits.editTarget) is `target`. */
   | { kind: 'collapse'; id: string; member: string; target: string }
   /** Owner/admin pin state; target is the original content-and-transaction digest, never an excerpt. */
@@ -161,6 +163,7 @@ export function encodeRoomKeyOff(id: string, epoch: number) {
   if (!Number.isSafeInteger(epoch) || epoch < 1 || epoch > 1_000_000) throw new Error('Invalid room key epoch');
   return wire('roomkey-off', { i: checkId(id), e: epoch });
 }
+export const encodeRoomPad = (id: string, on: boolean) => wire('roompad', { i: checkId(id), e: on === true });
 export function encodeCollapse(id: string, author: string, target: string) {
   if (!ACCOUNT.test(author) || !/^[a-f0-9]{64}$/.test(target)) throw new Error('Invalid collapse');
   return wire('collapse', { i: checkId(id), a: author, h: target });
@@ -239,6 +242,7 @@ export function parseCg2(text: string | null | undefined): Cg2 | null {
   if (kind === 'admin') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.e === 'boolean' ? { kind, id, member: body.a, on: body.e } : null;
   if (kind === 'roomkey') return Number.isSafeInteger(body.e) && (body.e as number) >= 1 && (body.e as number) <= 1_000_000 && validPublicKey(body.k) ? { kind, id, epoch: body.e as number, key: body.k as string } : null;
   if (kind === 'roomkey-off') return Number.isSafeInteger(body.e) && (body.e as number) >= 1 && (body.e as number) <= 1_000_000 && body.k === undefined ? { kind, id, epoch: body.e as number } : null;
+  if (kind === 'roompad') return typeof body.e === 'boolean' ? { kind, id, on: body.e } : null;
   if (kind === 'founder') return typeof body.a === 'string' && ACCOUNT.test(body.a) ? { kind, id, member: body.a } : null;
   if (kind === 'collapse') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.h === 'string' && /^[a-f0-9]{64}$/.test(body.h) ? { kind, id, member: body.a, target: body.h } : null;
   if (kind === 'pin') return typeof body.a === 'string' && ACCOUNT.test(body.a) && typeof body.h === 'string' && /^[a-f0-9]{64}$/.test(body.h) && typeof body.e === 'boolean' && typeof body.t === 'number' && Number.isSafeInteger(body.t) && body.t > 0 ? { kind, id, member: body.a, target: body.h, on: body.e, messageTime: body.t } : null;

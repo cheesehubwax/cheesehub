@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@wharfkit/session';
 import { decryptMemo, encryptMemo, generateKey, saveContact, type ChainMemo } from '@/lib/cheeseCrypt';
-import { isStealthChat, loadFootprint, saveFootprint, setChatStealth } from '@/lib/cryptStealth';
+import { isStealthChat, loadFootprint, saveFootprint, setChatPad, setChatStealth } from '@/lib/cryptStealth';
 import { Messenger } from '@/pages/CheeseCrypt';
 
 const calls = vi.hoisted(() => ({ transact: vi.fn(), fetch: vi.fn(), stream: vi.fn() }));
@@ -76,7 +76,7 @@ describe('stealth delivery in a private chat', () => {
   });
 
   it('size padding adds filler parts to a long private message and none to a short one', async () => {
-    saveFootprint({ ...loadFootprint(), pad: true });
+    saveFootprint(setChatPad(loadFootprint(), 'bob', 'alice', true));
     mount();
     fireEvent.click(await screen.findByRole('button', { name: /^alice/ }));
     const box = await screen.findByPlaceholderText('Message alice');
@@ -91,5 +91,17 @@ describe('stealth delivery in a private chat', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Send$/ }));
     await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(2));
     expect(sentCopies(1)).toHaveLength(1);
+  });
+
+  it('padding chosen for another chat adds no filler here', async () => {
+    saveFootprint(setChatPad(loadFootprint(), 'bob', 'carol', true));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /^alice/ }));
+    fireEvent.change(await screen.findByPlaceholderText('Message alice'), { target: { value: 'x'.repeat(300) } });
+    await screen.findByText(/3 parts/);
+    expect(screen.queryByText(/filler/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Send$/ }));
+    await waitFor(() => expect(calls.transact).toHaveBeenCalledTimes(1));
+    expect(sentCopies(0)).toHaveLength(3);
   });
 });

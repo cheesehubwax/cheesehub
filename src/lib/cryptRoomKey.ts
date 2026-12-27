@@ -112,6 +112,24 @@ export function collectRoomKeyOffs(events: readonly Cg2Event[], invites: Record<
   });
 }
 
+/**
+ * The owner's newest size-padding default per room, from authenticated owner controls only (incoming, or my own
+ * as owner). It is a default: each member's own per-chat choice overrides it on their device. Same-time
+ * conflicting copies resolve to off.
+ */
+export function collectRoomPadDefaults(events: readonly Cg2Event[], invites: Record<string, InviteGroup>, me: string): Record<string, boolean> {
+  const at: Record<string, number> = {};
+  const out: Record<string, boolean> = {};
+  for (const e of events) {
+    if (e.control.kind !== 'roompad') continue;
+    const g = eventFromMember(e, invites, me);
+    if (!g || e.from !== g.creator) continue;
+    const held = at[g.id];
+    if (held === undefined || e.time > held || (e.time === held && !e.control.on)) { at[g.id] = e.time; out[g.id] = e.control.on; }
+  }
+  return out;
+}
+
 /** Include retired epochs so re-enabling never reuses an old key's epoch. */
 export function latestRoomKeyEpoch(room: string, keys: readonly RoomKey[], offs: readonly RoomKeyOff[]): number {
   return [...keys, ...offs].reduce((epoch, k) => k.room === room ? Math.max(epoch, k.epoch) : epoch, 0);

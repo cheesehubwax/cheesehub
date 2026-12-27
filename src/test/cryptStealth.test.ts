@@ -40,8 +40,8 @@ describe('stealth delivery settings', () => {
     expect(adoptStealth(next, 'bob.wam', ['carol.wam'])).toBe(next);
   });
   it('drops malformed saved values', () => {
-    expect(normalizeFootprint({ stealth: { 'alice.wam|bob.wam': 'on', 'BAD|x': 'on', 'a|b': 'maybe' }, pad: 'yes' })).toEqual({ stealth: { 'alice.wam|bob.wam': 'on' }, pad: false });
-    expect(normalizeFootprint(null)).toEqual({ stealth: {}, pad: false });
+    expect(normalizeFootprint({ stealth: { 'alice.wam|bob.wam': 'on', 'BAD|x': 'on', 'a|b': 'maybe' }, pad: 'yes' })).toEqual({ stealth: { 'alice.wam|bob.wam': 'on' }, pad: {} });
+    expect(normalizeFootprint(null)).toEqual({ stealth: {}, pad: {} });
   });
 });
 
