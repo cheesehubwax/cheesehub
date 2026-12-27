@@ -108,6 +108,9 @@ export default function Privacy() {
 
         <PolicySection title="6. NFTs, banner images, video and external links">
           <p className={paragraphClass}>
+            CHEESECrypt offers an optional “Click to load media” control under Privacy → Media loading, off by default. When enabled, NFT pictures, details and wallet NFT previews wait for your click, and sound effects do not autoplay. Pixel avatars are drawn locally. Clicking retains your existing helper routing; it can still reveal content identifiers and request timing to a gateway, and your IP address on direct connections. This cannot undo earlier requests or eliminate all tracking risk.
+          </p>
+          <p className={paragraphClass}>
             NFT artwork, audio, video and banner advertisements can be loaded from AtomicHub, public IPFS gateways, user-linked hosts or other third-party media services. Those requests expose ordinary connection information to the host serving the content. Public IPFS content may also be copied or pinned by other parties. Third-party embeds and sites may use their own cookies or browser storage under their own policies.
           </p>
           <p className={paragraphClass}>

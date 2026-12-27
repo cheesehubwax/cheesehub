@@ -14,6 +14,7 @@ import { COLD_LOCK_WARNING, IDLE_OPTIONS, type IdleMinutes, type LockHardening }
 import { CryptConfirmDialog } from './CryptConfirmDialog';
 import { CryptAnchorTorPanel } from './CryptAnchorTor';
 import { CryptClipboardSetting } from './CryptClipboardSetting';
+import { CryptMediaSetting } from './CryptMediaSetting';
 import { loadAnchorTor } from '@/lib/cryptAnchorTor';
 import { useHiddenCryptGuidance } from '@/hooks/useCryptGuidance';
 import { CRYPT_GUIDANCE, showAllGuidance } from '@/lib/cryptGuidance';
@@ -124,6 +125,9 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
               <span>Cold lock: forget the saved key on this device, on a panic lock or an auto-lock <span className="block text-xs">Friends, nicknames, avatars and settings stay. {COLD_LOCK_WARNING}</span></span>
             </label>
           </PrivacySection>
+          <PrivacySection value="media" title="🖼️ Media loading" description="Optional click-to-load NFT pictures and details.">
+            <CryptMediaSetting />
+          </PrivacySection>
           <PrivacySection value="delay" title="⏱️ Random send delay" description={jitter.mode === 'off' ? 'Off · No random delay.' : `${jitter.mode === 'all' ? 'All chats' : `Per chat · Active in ${jitter.chats.length} chats`} · ${jitter.minSeconds}–${jitter.maxSeconds}s`}>
             <p>Waits a random number of seconds before your wallet asks to sign, so the time your message lands on-chain doesn't line up neatly with the message you're replying to. The wait happens only in this tab: closing or locking it cancels unsent messages.</p>
             <div role="radiogroup" aria-label="Random send delay" className="space-y-1">
@@ -222,7 +226,7 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
           <p className="text-xs">Without Tor or a VPN, servers see your normal internet address. The helper protects only the connections described above; resource providers and wallet services may still see it. Sending, looking up a friend's key, timing, and the public record of who messaged whom still show your account.</p>
           </PrivacySection>
           <PrivacySection value="guidance" title="🔔 Warnings & tips" description={hiddenGuidance.length ? `${hiddenGuidance.length} hidden on this device.` : 'All warnings and tips are showing.'}>
-            <p>Warnings and tips you ticked "don't show again" on stay hidden on this device only. The warning before playing a video directly on Google always asks.</p>
+            <p>Warnings and tips you ticked "don't show again" on stay hidden on this device only. YouTube videos always require an explicit play choice and use private mirrors only.</p>
             {hiddenGuidance.length > 0 && <ul className="list-disc space-y-1 pl-4 text-foreground">{hiddenGuidance.map(id => <li key={id}>{CRYPT_GUIDANCE[id]}</li>)}</ul>}
             <Button size="sm" variant="outline" disabled={!hiddenGuidance.length} onClick={showAllGuidance}>Show all warnings and tips again</Button>
           </PrivacySection>

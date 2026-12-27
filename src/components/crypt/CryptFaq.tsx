@@ -138,6 +138,13 @@ const faqGroups: FaqGroup[] = [
         ),
       },
       {
+        id: 'media-loading',
+        question: 'Can I stop NFT media loading automatically?',
+        answer: (
+          <p>Yes. In Privacy → Media loading, turn on “Click to load media”. NFT pictures, details and wallet previews then wait for your click; sound effects never autoplay while it is on. Local pixel avatars stay visible. It is off by default on this device, and does not change YouTube’s explicit-play, mirrors-only rule or your Tor helper routing. Loading can still reveal content and timing to a gateway, and your IP on a direct connection.</p>
+        ),
+      },
+      {
         id: 'text-only',
         question: 'Why is CHEESECrypt strictly text-only?',
         answer: (

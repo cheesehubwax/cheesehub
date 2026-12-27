@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { currentMediaRoute, fetchCryptAsset, MediaBlockedError, routedImageUrl } from '@/lib/cryptMediaProxy';
 import { announcePlaying, cryptAudio, mediaCandidates } from '@/lib/cryptAudio';
 import { formatTime, getAudioPlayer } from '@/lib/musicPlayer';
+import { useClickMedia } from '@/lib/cryptMediaConsent';
 
 function TrackControl({ trackKey, url, label, hiddenUntilHover }: { trackKey: string; url: string; label?: string; hiddenUntilHover?: boolean }) {
   const s = useSyncExternalStore(cryptAudio.subscribe, cryptAudio.getState);
@@ -92,6 +93,18 @@ function TxLink({ txId }: { txId: string }) {
  * `autoplayKey` identifies the message per account; played keys persist in cryptStorage.
  */
 export function CryptNftCard({ assetId, autoplayKey, txId }: { assetId: string; autoplayKey?: string; txId?: string }) {
+  const gated = useClickMedia();
+  // Consent belongs to this mounted card, never the query cache or another message.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  useEffect(() => { setLoadedId(null); }, [gated]);
+  if (gated && loadedId !== assetId) return <span className="block w-44 my-1 rounded-md border border-border bg-muted p-3 space-y-2">
+    <Button size="sm" variant="outline" onClick={() => setLoadedId(assetId)}>🖼️ Load NFT media</Button>
+    <span className="block text-xs text-muted-foreground">Picture and details stay hidden until you click. Sound will not autoplay.</span>
+  </span>;
+  return <LoadedCryptNftCard key={assetId} assetId={assetId} autoplayKey={autoplayKey} txId={txId} suppressAutoplay={gated} />;
+}
+
+function LoadedCryptNftCard({ assetId, autoplayKey, txId, suppressAutoplay }: { assetId: string; autoplayKey?: string; txId?: string; suppressAutoplay: boolean }) {
   const [open, setOpen] = useState(false);
   const [watchVideo, setWatchVideo] = useState(false);
   const { data, isLoading, error } = useQuery({ queryKey: ['crypt-nft', assetId], queryFn: () => fetchCryptAsset(assetId), staleTime: 3600_000 });
@@ -103,10 +116,10 @@ export function CryptNftCard({ assetId, autoplayKey, txId }: { assetId: string; 
   const videoOnly = !!video && audioTracks.length === 0;
   const sfxKey = `${assetId}:0`;
   useEffect(() => {
-    if (!autoplayKey || !data?.isSfx || !tracks.length || autoplayed.has(autoplayKey)) return;
+    if (suppressAutoplay || !autoplayKey || !data?.isSfx || !tracks.length || autoplayed.has(autoplayKey)) return;
     markAutoplayed(autoplayKey);
     cryptAudio.toggle(sfxKey, tracks[0].url);
-  }, [autoplayKey, data, tracks, sfxKey]);
+  }, [autoplayKey, data, tracks, sfxKey, suppressAutoplay]);
   const heading = data ? (data.title || data.name) : '';
   const hasImage = !!data?.image && data.image !== '/placeholder.svg';
   const picture = (cls: string) => hasImage ? <NftPicture src={data!.image} alt={data!.name} className={cls} />

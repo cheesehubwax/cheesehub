@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { MediaRoute, resolveMediaRoute, resolvePrepRoute, torMediaUrl } from '@/lib/cryptMediaProxy';
 import { fetchTorWalletNfts } from '@/lib/cryptWalletNfts';
 import { PixelAvatar } from './PixelAvatar';
+import { useClickMedia } from '@/lib/cryptMediaConsent';
 import { cn } from '@/lib/utils';
 import { MAX_CRYPT_BIO_LENGTH, MAX_CRYPT_NAME_LENGTH, parseCryptBio, parseCryptName } from '@/lib/cryptNames';
 import { Textarea } from '@/components/ui/textarea';
@@ -67,6 +68,17 @@ async function nftPixels(image: string): Promise<CryptAvatar> {
 }
 
 export function WalletAvatarPicker({ account, busy, onPick, fillHeight = false }: { account: string; busy: boolean; onPick: (nft: UserNFT) => void; fillHeight?: boolean }) {
+  const gated = useClickMedia();
+  const [loadedAccount, setLoadedAccount] = useState<string | null>(null);
+  useEffect(() => { setLoadedAccount(null); }, [gated]);
+  if (gated && loadedAccount !== account) return <div className="space-y-2 text-sm text-muted-foreground">
+    <Button variant="outline" disabled={busy} onClick={() => setLoadedAccount(account)}>Load wallet NFT previews</Button>
+    <p>This requests your wallet NFT list and artwork using your existing connection settings.</p>
+  </div>;
+  return <LoadedWalletAvatarPicker key={account} account={account} busy={busy} onPick={onPick} fillHeight={fillHeight} />;
+}
+
+function LoadedWalletAvatarPicker({ account, busy, onPick, fillHeight = false }: { account: string; busy: boolean; onPick: (nft: UserNFT) => void; fillHeight?: boolean }) {
   // Which path the wallet NFT list may take: a v1.6+ Tor helper, public (no or older helper) or blocked.
   const [listRoute, setListRoute] = useState<MediaRoute | null>(null);
   const [mediaRoute, setMediaRoute] = useState<MediaRoute | null>(null);

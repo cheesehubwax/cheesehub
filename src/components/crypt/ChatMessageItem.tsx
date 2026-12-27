@@ -16,6 +16,7 @@ import { CryptNftCard } from '@/components/crypt/CryptNftCard';
 import { CryptYoutubeEmbed } from '@/components/crypt/CryptYoutubeEmbed';
 import { splitYoutube } from '@/lib/cryptYoutube';
 import { fetchCryptAsset } from '@/lib/cryptMediaProxy';
+import { useClickMedia } from '@/lib/cryptMediaConsent';
 import { parseNftMessage } from '@/lib/cryptNft';
 import type { CryptAvatar } from '@/lib/cryptAvatar';
 import { PixelAvatar } from '@/components/crypt/PixelAvatar';
@@ -73,6 +74,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   onOpenProfile?: (account: string) => void;
 }) {
   const selectedText = useRef('');
+  const clickMedia = useClickMedia();
   const [canCopy, setCanCopy] = useState(false);
   const hidden = !!m.collapsed && !revealed;
   const reply = parseReply(m.text);
@@ -83,7 +85,7 @@ export function ChatMessageItem({ m, account, keyAvatar, avatars, contacts, acti
   const soloAssetId = segments && segments.length === 1 && segments[0].type === 'nft' ? segments[0].assetId : null;
   const { data } = useQuery({
     queryKey: ['crypt-nft', soloAssetId], queryFn: () => { if (!soloAssetId) throw new Error('Missing asset'); return fetchCryptAsset(soloAssetId); },
-    enabled: !!soloAssetId, staleTime: 3600_000,
+    enabled: !!soloAssetId && !clickMedia && !hidden, staleTime: 3600_000,
   });
   const bare = !!soloAssetId && !!data?.isSfx;
   const canReply = m.text != null && !hidden;

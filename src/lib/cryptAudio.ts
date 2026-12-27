@@ -60,6 +60,12 @@ function element(): HTMLAudioElement {
 }
 
 export const cryptAudio = {
+  /** Release pending media as well as playback when privacy settings hide the cards. */
+  stop() {
+    candidates = []; attempt = 0;
+    if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
+    set({ key: null, playing: false, loading: false, time: 0, duration: 0 });
+  },
   subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
   getState: () => state,
   /** Press play/pause on a track identified by `key`; switching keys restarts from the start. */
