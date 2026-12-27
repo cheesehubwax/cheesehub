@@ -101,7 +101,7 @@ import { applyCollapses, canCollapseAuthor, canMuteMember, collapsedKeys, collec
 import { applyEdits, canEdit, editTarget, encodeEdit, publicEditLog } from '@/lib/cryptEdits';
 import type { ConversationEntry } from '@/lib/cryptGroups';
 import { collectRoomKeys, collectRoomKeyOffs, currentRoomKeys, decodeRoomStream, latestRoomKeyEpoch, newRoomKeyBytes, ownedRoomKeys, ROOM_STREAM_TO, sealRoomPart, sealRoomText, type RoomKey } from '@/lib/cryptRoomKey';
-import { adoptStealth, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
+import { adoptStealth, assertPaddedParts, FOOTPRINT_EVENT, isStealthChat, loadFootprint, padCount, paddedMessageSize, padMemos, resolveStealthRows, saveFootprint, setChatStealth, stealthFriends, type StealthCache, type StealthResolved } from '@/lib/cryptStealth';
 import { encodeRoomKeyOff, memberKey } from '@/lib/cryptInviteGroups';
 import { buildShieldedCg2Actions, loadQuantumRooms, mergeQuantumRooms, saveQuantumRooms, shieldedRoomKeyEvents, type ShieldPair } from '@/lib/cryptRoomShield';
 import { CryptRoomShieldBar, type RoomShieldView } from '@/components/crypt/CryptRoomShieldBar';
@@ -1443,6 +1443,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const fillerFor = (n: number) => footprint.pad ? padCount(n) : 0;
   /** Sealed parts of one private-chat or ephemeral-thread send plus its filler; `riding` counts notice parts already in the transaction. */
   const sealDirectSend = (k: MessagingKey, to: string, textOut: string, riding = 0) => {
+    assertPaddedParts(partCount(textOut), footprint.pad);
     if (burnPeer && !burnerKey) throw new Error('This Ephemeral (Burner) Chat has ended.');
     // An ephemeral thread seals everything with its session key; an ordinary chat never does.
     const seal = (t: string) => burnPeer && burnerKey ? sealBurnerMemo(t, burnerKey) : encryptDirectMemo(t, contacts[to], k.secretKey);
@@ -1450,6 +1451,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
     return [...memos, ...padMemos(fillerFor(memos.length + riding), seal)];
   };
   const sealRoomSend = (rk: RoomKey, textOut: string) => {
+    assertPaddedParts(partCount(encodeGroupText(rk.room, textOut)), footprint.pad);
     const memos = sealRoomText(rk, account, textOut);
     return [...memos, ...padMemos(fillerFor(memos.length), t => sealRoomPart(rk, account, t))];
   };
@@ -2583,15 +2585,22 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
   const typed = tipLine ?? text;
   const body = replyingTo && text.trim() ? encodeReply(replyingTo, typed) : typed;
   const outgoing = editingMessage && body.trim() ? encodeEdit(editTarget(editingMessage), body) : body;
-  const size = activeInvite ? inviteTextSize(activeInvite.invite.id, outgoing) : activeGroup ? groupMessageSize(activeGroup, outgoing) : { bytes: plaintextBytes(outgoing), parts: partCount(outgoing), maxBytes: MAX_MESSAGE_BYTES };
-  const { bytes, parts, maxBytes } = size;
-  const tooLong = bytes > maxBytes || parts > MAX_PARTS;
+  const paddingHere = footprint.pad && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id]));
+  const measureDraft = (draft: string) => {
+    const tip = isTipCommand(draft) ? parseTipCommand(draft) : null;
+    const typedDraft = tip?.ok && replyingTo && replyingTo.author !== account
+      ? encodeTip({ recipient: replyingTo.author, amount: tip.amount, note: tip.note }) : draft;
+    const replyDraft = replyingTo && draft.trim() ? encodeReply(replyingTo, typedDraft) : typedDraft;
+    const payload = editingMessage && replyDraft.trim() ? encodeEdit(editTarget(editingMessage), replyDraft) : replyDraft;
+    const estimate = activeInvite ? inviteTextSize(activeInvite.invite.id, payload) : activeGroup ? groupMessageSize(activeGroup, payload)
+      : { bytes: plaintextBytes(payload), parts: partCount(payload), maxBytes: MAX_MESSAGE_BYTES };
+    return paddedMessageSize(estimate, paddingHere);
+  };
+  const { bytes, parts, maxBytes, tooLong, fillerParts } = measureDraft(text);
   const copies = activeGroup || activeInvite ? recipients.length : 1;
   // A shared-key room sends text as one copy to eosio.null.
   const textCopies = activeInvite && roomKeysNow[activeInvite.invite.id] ? 1 : copies;
   // Filler parts (size padding) are charged like any other part: private chats and shared-key rooms only.
-  const fillerParts = !footprint.pad ? 0
-    : !tooLong && (singleCopy || (!!activeInvite && !!roomKeysNow[activeInvite.invite.id])) ? padCount(parts || 1) : 0;
   const billedParts = (parts || 1) + fillerParts;
   const totalCost = !burnPeer && sponsorUnits >= billedParts * SPONSOR_PART_UNITS && !isTipCommand(text) && !isRainCommand(text) ? 'Free message'
     : activeGroup || activeInvite ? groupMessageCost(billedParts, textCopies, hasNft) : messageCost(billedParts, hasNft);
@@ -3079,7 +3088,7 @@ export function Messenger({ account, session, onLocked, onIdleLocked }: { accoun
             ) : (<>
               <CryptComposer account={account} active={burnPeer ?? active} activeGroup={activeGroup} activeInvite={activeInvite} nameFor={nameFor} mentionable={recipients}
                 replyingTo={replyingTo} setReplyingTo={setReplyingTo} composerRef={composerRef} text={text} setText={setText}
-                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} fillerParts={fillerParts}
+                tooLong={tooLong} bytes={bytes} maxBytes={maxBytes} parts={parts} copies={copies} fillerParts={fillerParts} measureDraft={measureDraft}
                 setAttachingNft={setAttachingNft} busy={busy} listHidden={listHidden} agreed={agreed} setAgreed={setAgreed}
                 totalCost={totalCost} send={() => void send()}
                 editing={!!editingMessage} cancelEdit={cancelEdit} editExpired={!!editingMessage && !canEdit(editingMessage, account, clock)}

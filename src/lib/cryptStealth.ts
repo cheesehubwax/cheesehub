@@ -12,7 +12,7 @@
  * every decoder (current and earlier) already drops without showing it.
  */
 import { cryptStorage } from '@/lib/cryptStorage';
-import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
+import { bytesToText, decryptMemoBytesAny, KEY_PUBLISH_TO, MAX_PARTS, PART_BODY_BYTES, MSG_PREFIX_V2, type ChainMemo, type MessagingKey } from '@/lib/cheeseCrypt';
 import { isChainMemo } from '@/lib/cryptHistoryValidation';
 import { isBurnerNotice } from '@/lib/cryptBurner';
 
@@ -66,7 +66,20 @@ export function adoptStealth(s: FootprintSettings, account: string, friends: rea
 }
 
 /** Size classes for text sends, in parts. */
-export const PAD_BUCKETS = [1, 2, 4, 8, 14, MAX_PARTS] as const;
+export const MAX_PADDED_PARTS = 10;
+export const PAD_BUCKETS = [1, 2, 4, 8, MAX_PADDED_PARTS] as const;
+export const PAD_LIMIT_WARNING = 'Delete some text to fit within the 10-part padded message limit.';
+/** Preserve wrapper overhead from the conversation's size estimate. Count real UTF-8 parts, not characters. */
+export function paddedMessageSize(size: { bytes: number; parts: number; maxBytes: number }, padded: boolean) {
+  const maxParts = padded ? MAX_PADDED_PARTS : MAX_PARTS;
+  const maxBytes = size.maxBytes - (MAX_PARTS - maxParts) * PART_BODY_BYTES;
+  const tooLong = size.bytes > maxBytes || size.parts > maxParts;
+  return { ...size, maxBytes, maxParts, tooLong, padded, fillerParts: padded && !tooLong ? padCount(size.parts || 1) : 0 };
+}
+/** Sender-side check before encrypting; never silently send an oversized message without its requested padding. */
+export function assertPaddedParts(parts: number, padded: boolean) {
+  if (padded && parts > MAX_PADDED_PARTS) throw new Error(PAD_LIMIT_WARNING);
+}
 /** Smallest size class that holds `parts`; a send already above every class is left as it is. */
 export function padTarget(parts: number): number {
   if (!Number.isInteger(parts) || parts < 1) return parts;

@@ -12,11 +12,12 @@ import { SCHEDULE_PRESETS, formatLeft, nextLocalTime, secondsLeft } from '@/lib/
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { chatPasteAvailable, copyChatText, insertChatText, pasteChatText } from '@/lib/cryptClipboard';
 import { toast } from '@/hooks/use-toast';
+import { PAD_LIMIT_WARNING, type paddedMessageSize } from '@/lib/cryptStealth';
 
 /** Message composer: reply bar, text box and footer (counter, NFT, price, Instant, Send). State lives in Messenger. */
 export function CryptComposer({
   account, active, activeGroup, activeInvite, nameFor, replyingTo, setReplyingTo, composerRef, text, setText,
-  tooLong, bytes, maxBytes, parts, copies, fillerParts = 0, setAttachingNft, busy, listHidden, agreed, setAgreed,
+  tooLong, bytes, maxBytes, parts, copies, fillerParts = 0, measureDraft, setAttachingNft, busy, listHidden, agreed, setAgreed,
   totalCost, send, editing, cancelEdit, editExpired, instantSlot, instantReady = false, openInstant, mentionable, walletOnly = false,
 }: {
   account: string; active: string; activeGroup: CryptGroup | undefined; activeInvite: InviteGroupView | undefined; nameFor: (id: string) => string;
@@ -25,6 +26,7 @@ export function CryptComposer({
   tooLong: boolean; bytes: number; maxBytes: number; parts: number; copies: number;
   /** Filler parts added by size padding (charged like any other part). */
   fillerParts?: number;
+  measureDraft?: (text: string) => ReturnType<typeof paddedMessageSize>;
   setAttachingNft: (v: boolean) => void; busy: boolean; listHidden: boolean; agreed: boolean; setAgreed: (v: boolean) => void;
   totalCost: string; send: () => void;
   editing?: boolean; cancelEdit?: () => void; editExpired?: boolean; instantSlot?: ReactNode;
@@ -36,6 +38,9 @@ export function CryptComposer({
 }) {
   // Instant local draft: keystrokes update only this box; the chat screen gets the text as a low-priority update.
   const [draft, setDraft] = useState(text);
+  const measured = measureDraft?.(draft);
+  if (measured) ({ tooLong, bytes, maxBytes, parts, fillerParts } = measured);
+  const tooLongRef = useRef(tooLong); tooLongRef.current = tooLong;
   // Values this box sent up that may still echo back late; an echo of our own typing must never overwrite the draft
   // (that would reset the textarea and snap the caret to the end mid-edit).
   const inFlight = useRef<string[]>([]);
@@ -49,14 +54,14 @@ export function CryptComposer({
   const push = (v: string) => { inFlight.current.push(v); if (inFlight.current.length > 200) inFlight.current.shift(); };
   const onType = (v: string) => { setDraft(v); push(v); startTransition(() => setText(v)); };
   // Send must use the newest text: commit the draft urgently, then send once the screen has it.
-  const sendNow = () => { if (draft === text) doSend(); else { push(draft); setText(draft); setSendQueued(true); } };
+  const sendNow = () => { if (tooLong) return; if (draft === text) doSend(); else { push(draft); setText(draft); setSendQueued(true); } };
   // Optional random send delay (Privacy settings) or a per-message scheduled time: count down locally against the
   // wall clock (so a throttled background tab still fires on time once it wakes), then run the same send. Leaving the chat cancels it.
   const [delay, setDelay] = useState<{ until: number; left: number; scheduled: boolean } | null>(null);
   const sendRef = useRef(send); sendRef.current = send;
   const startDelay = (ms: number, scheduled: boolean) => { const until = Date.now() + ms; setDelay({ until, left: secondsLeft(until), scheduled }); };
   const jitterHere = () => { const j = loadSendJitter(); return isJitterOnForChat(j, account, active) ? j : null; };
-  const doSend = () => { const j = jitterHere(); if (j) startDelay(pickJitterSeconds(j) * 1000, false); else send(); };
+  const doSend = () => { if (tooLongRef.current) return; const j = jitterHere(); if (j) startDelay(pickJitterSeconds(j) * 1000, false); else send(); };
   // Scheduling commits the newest draft first (same as Send), then starts the countdown.
   const [schedOpen, setSchedOpen] = useState(false);
   const [customTime, setCustomTime] = useState('');
@@ -65,20 +70,21 @@ export function CryptComposer({
   const [queuedSchedule, setQueuedSchedule] = useState<number | null>(null);
   const schedule = (until: number) => {
     setSchedOpen(false); setPick(null);
-    if (!instantReady || until <= Date.now()) return;
+    if (tooLong || !instantReady || until <= Date.now()) return;
     if (draft !== text) { push(draft); setText(draft); setQueuedSchedule(until); return; }
     setDelay({ until, left: secondsLeft(until), scheduled: true });
   };
-  useEffect(() => { if (queuedSchedule !== null && text === draft) { const until = queuedSchedule; setQueuedSchedule(null); setDelay({ until, left: secondsLeft(until), scheduled: true }); } }, [queuedSchedule, text, draft]);
+  useEffect(() => { if (queuedSchedule !== null && text === draft) { const until = queuedSchedule; setQueuedSchedule(null); if (!tooLongRef.current) setDelay({ until, left: secondsLeft(until), scheduled: true }); } }, [queuedSchedule, text, draft]);
   useEffect(() => {
     if (!delay) return;
-    if (delay.left <= 0) { setDelay(null); sendRef.current(); return; }
+    if (delay.left <= 0) { setDelay(null); if (!tooLongRef.current) sendRef.current(); return; }
     const t = setTimeout(() => setDelay(d => d && { ...d, left: secondsLeft(d.until) }), 1000);
     return () => clearTimeout(t);
   }, [delay]);
   useEffect(() => { setDelay(null); setQueuedSchedule(null); }, [active]);
   useEffect(() => { if (sendQueued && text === draft) { setSendQueued(false); doSend(); } }, [sendQueued, text, draft, send]);
   const pending = draft !== text;
+  const limitBlocked = tooLong && (!!measured || !pending);
   // "@" picker: offers only this chat's recipients, matched locally against the text before the caret.
   const [caret, setCaret] = useState<number | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
@@ -179,6 +185,7 @@ export function CryptComposer({
         </span>
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAttachingNft(true); }}>🖼️ Attach NFT</Button>
       </div>
+      {tooLong && measured?.padded && <p role="alert" className="text-xs text-destructive">{PAD_LIMIT_WARNING}</p>}
       {delay && <div role="status" className="flex flex-wrap items-center gap-2 rounded border border-cheese/50 bg-muted px-2 py-1 text-xs">
         <span className="flex-1">{delay.scheduled
           ? <>⏰ Queued — sending automatically in {formatLeft(delay.left)} (at {new Date(delay.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). Keep this tab open on this chat.</>
@@ -192,7 +199,7 @@ export function CryptComposer({
         {instantSlot}
         <Popover open={schedOpen} onOpenChange={o => { setSchedOpen(o); if (!o) setPick(null); }}>
           <PopoverTrigger asChild>
-            <Button size="sm" variant="outline" className="h-8 px-2" aria-label="Schedule send" title={editing ? 'Edits send straight away' : 'Schedule send'} disabled={!(!busy && !sendQueued && queuedSchedule === null && !delay && agreed && !editing && !!draft.trim() && !(!pending && tooLong))}>⏰</Button>
+            <Button size="sm" variant="outline" className="h-8 px-2" aria-label="Schedule send" title={editing ? 'Edits send straight away' : 'Schedule send'} disabled={busy || sendQueued || queuedSchedule !== null || !!delay || !agreed || !!editing || !draft.trim() || limitBlocked}>⏰</Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-64 space-y-2 text-xs">
             <p className="font-semibold">⏰ Schedule this message</p>
@@ -221,7 +228,7 @@ export function CryptComposer({
             </>}
           </PopoverContent>
         </Popover>
-        <Button size="sm" disabled={busy || sendQueued || !!delay || !agreed || !draft.trim() || (!pending && tooLong) || editExpired} onClick={sendNow}
+        <Button size="sm" disabled={busy || sendQueued || !!delay || !agreed || !draft.trim() || limitBlocked || editExpired} onClick={sendNow}
           className="bg-cheese text-primary-foreground hover:bg-cheese/90">{editing ? 'Save edit' : 'Send'}</Button>
       </div>
     </div>

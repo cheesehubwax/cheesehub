@@ -46,20 +46,20 @@ describe('stealth delivery settings', () => {
 });
 
 describe('size padding', () => {
-  it('rounds a text up to 1, 2, 4, 8, 14 or 20 parts and leaves one part alone', () => {
-    expect([...PAD_BUCKETS]).toEqual([1, 2, 4, 8, 14, 20]);
-    expect(Array.from({ length: 20 }, (_, i) => padTarget(i + 1))).toEqual([1, 2, 4, 4, 8, 8, 8, 8, 14, 14, 14, 14, 14, 14, 20, 20, 20, 20, 20, 20]);
-    expect([1, 3, 5, 9, 14, 15, 20].map(padCount)).toEqual([0, 1, 3, 5, 0, 5, 0]);
+  it('rounds a text up to 1, 2, 4, 8 or 10 parts and leaves one part alone', () => {
+    expect([...PAD_BUCKETS]).toEqual([1, 2, 4, 8, 10]);
+    expect(Array.from({ length: 10 }, (_, i) => padTarget(i + 1))).toEqual([1, 2, 4, 4, 8, 8, 8, 8, 10, 10]);
+    expect([1, 3, 5, 9, 10].map(padCount)).toEqual([0, 1, 3, 1, 0]);
     expect(padTarget(25)).toBe(25);
     expect(padTarget(0)).toBe(0);
   });
-  it('adds at most five filler parts across every supported message size', () => {
-    const fillers = Array.from({ length: 20 }, (_, i) => padCount(i + 1));
-    expect(Math.max(...fillers)).toBe(5);
-    expect(Math.max(...fillers) * 101).toBe(505); // CHEESE units, precision 4: 0.0505 paid.
-    expect(Math.max(...fillers) * 100).toBe(500); // 0.0500 sponsor budget.
+  it('adds at most three filler parts across every supported message size', () => {
+    const fillers = Array.from({ length: 10 }, (_, i) => padCount(i + 1));
+    expect(Math.max(...fillers)).toBe(3);
+    expect(Math.max(...fillers) * 101).toBe(303); // CHEESE units, precision 4: 0.0303 paid.
+    expect(Math.max(...fillers) * 100).toBe(300); // 0.0300 sponsor budget.
   });
-  it.each([[9, 14], [14, 14], [15, 20], [20, 20]])('keeps a %i-part padded send sponsored as %i parts when fully covered', (parts, target) => {
+  it.each([[5, 8], [8, 8], [9, 10], [10, 10]])('keeps a %i-part padded send sponsored as %i parts when fully covered', (parts, target) => {
     const seal = (t: string) => encryptDirectMemo(t, b.publicKey, a.secretKey);
     const memos = [...Array.from({ length: parts }, () => seal('text')), ...padMemos(padCount(parts), seal)];
     const routed = routeCryptActions(buildSendMessageActions('alice.wam', STEALTH_TO, memos, auth), { payfee: true }) as { name: string; data: Record<string, unknown> }[];
