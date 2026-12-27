@@ -15,6 +15,7 @@ import { CryptConfirmDialog } from './CryptConfirmDialog';
 import { CryptAnchorTorPanel } from './CryptAnchorTor';
 import { CryptClipboardSetting } from './CryptClipboardSetting';
 import { CryptMediaSetting } from './CryptMediaSetting';
+import { CryptTranslationSetting } from './CryptTranslationSetting';
 import { loadAnchorTor } from '@/lib/cryptAnchorTor';
 import { useHiddenCryptGuidance } from '@/hooks/useCryptGuidance';
 import { CRYPT_GUIDANCE, showAllGuidance } from '@/lib/cryptGuidance';
@@ -128,6 +129,9 @@ export function CryptPrivacyDialog({ open, onOpenChange, mode, setMode, loadFull
           </PrivacySection>
           <PrivacySection value="media" title="🖼️ Media loading" description="Optional click-to-load NFT pictures and details.">
             <CryptMediaSetting />
+          </PrivacySection>
+          <PrivacySection value="translation" title="🌐 On-device translation" description="Choose a language, translate manually or auto-translate after decryption.">
+            <CryptTranslationSetting />
           </PrivacySection>
           <PrivacySection value="delay" title="⏱️ Random send delay" description={jitter.mode === 'off' ? 'Off · No random delay.' : `${jitter.mode === 'all' ? 'All chats' : `Per chat · Active in ${jitter.chats.length} chats`} · ${jitter.minSeconds}–${jitter.maxSeconds}s`}>
             <p>Waits a random number of seconds before your wallet asks to sign, so the time your message lands on-chain doesn't line up neatly with the message you're replying to. The wait happens only in this tab: closing or locking it cancels unsent messages.</p>

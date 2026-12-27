@@ -127,7 +127,19 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="8. CHEESECrypt message content and metadata">
+        <PolicySection title="8. CHEESECrypt on-device translation">
+          <p className={paragraphClass}>
+            Optional manual and automatic translation runs only after supported messages are decrypted. Translation uses the browser's built-in on-device translator when available, or explicitly approved OPUS-MT language packs running locally in a background worker on browsers including Firefox and Safari. Original text stays visible; translated text is held in the open page rather than saved as a translation history.
+          </p>
+          <p className={paragraphClass}>
+            A missing downloadable language direction requires a separate approval and is approximately 90–123 MB. Hugging Face receives the model request, ordinary connection information such as your IP address, and the requested language pair; message text is not included in model downloads or sent to a cloud translation service. Model files are cached for offline use until browser data is cleared. These downloads are not routed through CHEESECrypt's Tor helper, and an unreachable exclusive helper blocks a new download. A whole-device VPN is required if you want that download's network path covered.
+          </p>
+          <p className={paragraphClass}>
+            Unsupported pairs, unavailable models and failed translations leave the original message in place. There is no cloud plaintext fallback. Machine translation can be wrong and should not be the sole basis for financial or safety decisions.
+          </p>
+        </PolicySection>
+
+        <PolicySection title="9. CHEESECrypt message content and metadata">
           <p className={paragraphClass}>
             CHEESECrypt encrypts and decrypts supported message content in your browser. CHEESEHub operates no message server or central message database and has no master key for reading private messages. Recipients, their devices and anyone they share content with can still retain or disclose plaintext.
           </p>
@@ -148,7 +160,7 @@ export default function Privacy() {
           </p>
         </PolicySection>
 
-        <PolicySection title="10. Security, updates and contact">
+        <PolicySection title="11. Security, updates and contact">
           <p className={paragraphClass}>
             No software or network path is guaranteed secure. Protect your wallet and device, keep locked backups, use a clean browser profile and review every transaction. CHEESEHub cannot recover lost wallet or messaging keys and cannot decrypt messages for you.
           </p>

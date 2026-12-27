@@ -138,6 +138,17 @@ const faqGroups: FaqGroup[] = [
         ),
       },
       {
+        id: 'on-device-translation',
+        question: 'Can CHEESECrypt translate messages without sending them away?',
+        answer: (
+          <>
+            <p>Yes. Privacy → On-device translation sets your preferred language and optional auto-translation (off by default). Ordinary decrypted text also has a manual Translate action. The original stays visible above a labelled translation, and you can correct a wrong detected language.</p>
+            <p>A supported browser may use its built-in on-device translator. Otherwise, including on Firefox and Safari, explicitly approved OPUS-MT language packs run locally in a background worker. Each English↔language direction is about 90–123 MB and is cached for offline use; two packs can translate another pair through English. Hugging Face receives the pack request, your IP address and language pair, never message text. Those downloads are outside the Tor helper, and an unreachable exclusive helper blocks them.</p>
+            <p>Translations stay in the open page's memory and disappear on lock. Unsupported pairs or failures keep the original text; CHEESECrypt never falls back to cloud text translation. Translations can be inaccurate, so check the original and do not rely on a translation alone for money or safety.</p>
+          </>
+        ),
+      },
+      {
         id: 'media-loading',
         question: 'Can I stop NFT media loading automatically?',
         answer: (

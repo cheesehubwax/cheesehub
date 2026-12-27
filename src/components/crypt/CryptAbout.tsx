@@ -167,6 +167,7 @@ function AboutBody() {
           <><B>Direct wallet-to-wallet tips:</B> use /tip 100 cheese in a reply — CHEESE goes straight to the author.</>,
           <><B>Rain:</B> /rain 50 4 shares CHEESE between the last four unique eligible room chatters, with no time cutoff. Use /rain 50 hole 4 or /rain 50 xcheese 4 for other tokens; names are case-insensitive. Review recipients before approving direct public payments in Anchor. The command appears before the completed rain card; recipients get a blue @ alert that jumps to it. Message fees remain in CHEESE.</>,
           <><B>Search, names & avatars:</B> search runs on your screen only; set a name, pixel avatar and private nicknames.</>,
+          <><B>On-device translation:</B> translate decrypted ordinary text manually or automatically into your preferred language. The original stays visible; missing language packs need explicit download approval, and there is no cloud text-translation fallback. Translations may be inaccurate.</>,
           <><B>Instant Messaging:</B> sends free messages without Anchor popups using a restricted WharfKit session key — no transfers. Kept only in this tab, cleared on panic lock and expired after four idle hours; setup requires Anchor approval.</>,
           <>✔ means in a block, ✔✔ means permanent.</>,
         ]} />

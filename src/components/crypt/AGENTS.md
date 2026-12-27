@@ -1,3 +1,5 @@
+- CHEESECrypt translation runs only after decryption: built-in on-device APIs first, then explicitly approved cached OPUS-MT packs in a WebAssembly worker (local runtime assets, no cloud plaintext fallback). Keep originals visible and results memory-only; model downloads disclose host/language-pair exposure and fail closed when an exclusive helper is unreachable.
+
 # Crypt components
 
 - The Windows Tor launcher starts only the version-matched local helper after a manual Tor reminder; never install/start/stop Tor or retry the helper, because Tor startup stays under the user's control.

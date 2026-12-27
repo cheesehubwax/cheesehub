@@ -27,7 +27,6 @@ Combined working list for security/privacy and community/features. Open tasks on
 - [ ] CHEESECrypt privacy Stage 9 — standalone Telegram notification companion: user-run, read-only and without wallet/signing keys or a CHEESEHub relay. Send generic alerts only, never plaintext or sender identities. Review activity-timing exposure to Telegram and how blind alerts work for stealth/shared-room traffic before implementation; do not promise zero metadata leakage.
 
 
-- [ ] CHEESECrypt on-device translation: let each reader choose a preferred language and translate decrypted messages locally (for example German or Mandarin → English, with English replies translated on the other reader's device). Send only the original encrypted message; keep the original available alongside a clearly labelled translation. Offer manual translation and optional auto-translation. Never send decrypted text to a remote translation service. First verify browser/device support, language coverage, model downloads and performance; unsupported devices keep showing the original, with no cloud fallback. Translation can be inaccurate and is not suitable as the sole basis for financial or safety decisions. This is a planned feature, not implemented.
 
 - [ ] CHEESECrypt room owner rekey: let a room owner swap a member's pinned key after key rotation (until then rooms keep the member's old key).
 
