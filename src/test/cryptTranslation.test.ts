@@ -86,6 +86,14 @@ describe('local detection and translation boundaries', () => {
     expect(translate).toHaveBeenCalledWith('Guten Morgen');
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('blocks a new built-in pack while the exclusive helper is unreachable', async () => {
+    saveCustomEndpoint('http://localhost:8088', true);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    const create = vi.fn();
+    vi.stubGlobal('Translator', { availability: vi.fn().mockResolvedValue('downloadable'), create });
+    await expect(translateOnDevice({ text: 'Guten Tag', source: 'de', target: 'en', allowDownload: true, approvedEngine: 'browser' })).rejects.toBeInstanceOf(TranslationUnavailable);
+    expect(create).not.toHaveBeenCalled();
+  });
   it('blocks a new model download while the exclusive helper is unreachable', async () => {
     saveCustomEndpoint('http://localhost:8088', true);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));

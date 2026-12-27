@@ -61,6 +61,13 @@ function markReady(engine: TranslationEngine, source: string, target: string) {
   cryptStorage.setItem(READY_KEY, JSON.stringify([...new Set([key, ...readyPairs()])].slice(0, 100)));
 }
 
+async function checkDownloadPath() {
+  if (!loadCustomOnly()) return;
+  const endpoint = loadCustomEndpoint();
+  const reachable = endpoint ? await checkHistoryEndpoint(endpoint) : { ok: false };
+  if (!reachable.ok) throw new TranslationUnavailable('Your private server is unreachable, so the language download is blocked. Reconnect it or use the already downloaded pack offline.');
+}
+
 async function translateWithBrowser(
   text: string, source: TranslationLanguage, target: TranslationLanguage, allowDownload: boolean,
   onProgress?: (progress: TranslationProgress) => void,
@@ -75,6 +82,7 @@ async function translateWithBrowser(
   if (!allowDownload && availability !== 'available') {
     throw new TranslationDownloadRequired('browser', translationSteps(source, target));
   }
+  if (allowDownload && availability !== 'available') await checkDownloadPath();
   onProgress?.({ engine: 'browser', status: availability === 'available' ? 'loading' : 'downloading', stepIndex: 0, stepCount: 1 });
   let session = browserSessions.get(key);
   if (!session) {
@@ -152,11 +160,7 @@ async function translateWithBundle(
   text: string, steps: TranslationStep[], allowDownload: boolean,
   onProgress?: (progress: TranslationProgress) => void,
 ): Promise<string> {
-  if (allowDownload && loadCustomOnly()) {
-    const endpoint = loadCustomEndpoint();
-    const reachable = endpoint ? await checkHistoryEndpoint(endpoint) : { ok: false };
-    if (!reachable.ok) throw new TranslationUnavailable('Your private server is unreachable, so the language download is blocked. Reconnect it or use the already downloaded pack offline.');
-  }
+  if (allowDownload) await checkDownloadPath();
   onProgress?.({ engine: 'bundle', status: 'checking', stepIndex: 0, stepCount: steps.length });
   const id = ++workerSequence;
   return new Promise<string>((resolve, reject) => {
